@@ -215,7 +215,7 @@ Migrations run automatically on startup.
 
 ### Pickle payloads (opt-in)
 
-Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker. See `pickle.md` for a short rundown.
+Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker: unpickling runs code chosen by whoever can publish to the broker.
 
 ### Authentication
 
@@ -253,7 +253,7 @@ Every login issues short-lived access tokens plus refresh tokens. You can adjust
 ### One-command sandbox (recommended for issue fixes)
 
 On macOS or Linux, install [uv](https://docs.astral.sh/uv/getting-started/installation/),
-Node.js 20.19+ (or 22.12+) and Docker with Compose, then start Docker and run:
+Node.js 22.22+ (26 recommended, see `.nvmrc`) and Docker with Compose, then start Docker and run:
 
 ```bash
 make local
@@ -302,61 +302,39 @@ For an agent handoff, provide the issue and ask it to run `make local`, implemen
 the change, and verify with `make test-e2e`. Existing project commands remain
 available below for development against your own broker or OAuth provider.
 
-### Prerequisites
+### Against your own broker
 
-- Python 3.11+
-- Poetry
-- Node.js 22.22+ (24 or 26 LTS recommended)
-- Celery broker (RabbitMQ or Redis)
-
-### Installation
+Requires Python 3.11+, Node.js 22.22+ (26 recommended), a Celery broker, and either
+[uv](https://docs.astral.sh/uv/) or Poetry. Install dependencies as described in
+[AGENTS.md](AGENTS.md#setup), then:
 
 ```bash
-cd agent && poetry install
-cd ../frontend && npm install
+export CELERY_BROKER_URL=redis://localhost:6379/0   # or your RabbitMQ URL
+make dev        # backend on :8765, UI with hot reload on http://127.0.0.1:3000/ui/
 ```
 
-### Run
+`make dev` stores data in `agent/kanchi.db` unless you set `DATABASE_URL`, and writes logs to
+`agent/kanchi.log`.
 
-```bash
-# Use our makefile:
-make dev
-
-# Or manually:
-
-# Terminal 1: Backend
-cd agent && poetry run python app.py
-
-# Terminal 2: Frontend
-cd frontend && npm run dev
-```
-
-### Testing Environment
+### Load-testing environment
 
 ```bash
 cd scripts/test-celery-app
-make start          # Start RabbitMQ, Redis, Workers
-make test-mixed     # Generate test tasks
+make start          # RabbitMQ, Redis, three workers and beat
+make test-mixed     # Generate a mixed load for 60 seconds
 ```
 
 ## Contributing
 
-### Backend
+See [CONTRIBUTING.md](CONTRIBUTING.md). Before opening a pull request, run:
 
 ```bash
-cd agent
-poetry run black .              # Format
-poetry run ruff check .         # Lint
-poetry run alembic revision --autogenerate -m "description"  # Migration
+make check   # ruff check, ruff format --check, frontend lint and typecheck
+make test    # backend pytest and frontend unit tests
 ```
 
-### Frontend
-
-```bash
-cd frontend
-npm run build                   # Build
-npx swagger-typescript-api generate -p http://localhost:8765/openapi.json -o app/src/types -n api.ts --http-client axios
-```
+[AGENTS.md](AGENTS.md) lists every development command, the environment variables and how to
+create migrations and regenerate the frontend's API types.
 
 ## Getting Help
 
