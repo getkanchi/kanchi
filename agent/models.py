@@ -619,9 +619,6 @@ class TaskDailyStatsResponse(BaseModel):
     avg_runtime: float | None = None
     min_runtime: float | None = None
     max_runtime: float | None = None
-    p50_runtime: float | None = None
-    p95_runtime: float | None = None
-    p99_runtime: float | None = None
     first_execution: datetime | None = None
     last_execution: datetime | None = None
 

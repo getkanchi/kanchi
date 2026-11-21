@@ -498,9 +498,10 @@ class TaskDailyStatsDB(Base):
     avg_runtime = Column(Float)
     min_runtime = Column(Float)
     max_runtime = Column(Float)
-    p50_runtime = Column(Float)  # Median
-    p95_runtime = Column(Float)  # 95th percentile
-    p99_runtime = Column(Float)  # 99th percentile
+    # Never written (percentiles need every runtime of the day); not returned by the API.
+    p50_runtime = Column(Float)
+    p95_runtime = Column(Float)
+    p99_runtime = Column(Float)
 
     # Timestamps
     first_execution = Column(UTCDateTime())
@@ -531,9 +532,6 @@ class TaskDailyStatsDB(Base):
             "avg_runtime": self.avg_runtime,
             "min_runtime": self.min_runtime,
             "max_runtime": self.max_runtime,
-            "p50_runtime": self.p50_runtime,
-            "p95_runtime": self.p95_runtime,
-            "p99_runtime": self.p99_runtime,
             "first_execution": ensure_utc_isoformat(self.first_execution),
             "last_execution": ensure_utc_isoformat(self.last_execution),
         }

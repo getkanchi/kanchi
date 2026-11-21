@@ -201,8 +201,22 @@ class TestDailyStatsService(DatabaseTestCase):
         )
 
         stats = self.service.get_stats_for_date("tasks.example", date(2024, 6, 15))
-        self.assertGreater(stats.avg_runtime, 6.0)
-        self.assertLess(stats.avg_runtime, 10.0)
+        self.assertAlmostEqual(stats.avg_runtime, 8.0)
+
+    def test_avg_runtime_is_the_mean_of_two_successes(self):
+        for offset, runtime in enumerate((1.0, 3.0)):
+            self.service.update_daily_stats(
+                self.create_task_event(
+                    task_name="tasks.example",
+                    event_type="task-succeeded",
+                    timestamp=self.base_time + timedelta(seconds=offset),
+                    runtime=runtime,
+                )
+            )
+
+        stats = self.service.get_stats_for_date("tasks.example", date(2024, 6, 15))
+        self.assertAlmostEqual(stats.avg_runtime, 2.0)
+        self.assertNotIn("p50_runtime", stats.model_dump())
 
     def test_update_daily_stats_updates_first_execution(self):
         early_event = self.create_task_event(

@@ -43,6 +43,11 @@ class DailyStatsService:
 
         event_type = task_event.event_type
 
+        # Before the counters move: the running mean needs the number of runtimes it
+        # already holds, which is the number of successes counted so far.
+        if event_type == "task-succeeded" and task_event.runtime is not None:
+            self._update_runtime_stats(stats, task_event.runtime)
+
         if event_type == "task-received":
             stats.total_executions += 1
             stats.pending += 1
@@ -63,9 +68,6 @@ class DailyStatsService:
 
         if task_event.is_orphan:
             stats.orphaned += 1
-
-        if task_event.runtime is not None:
-            self._update_runtime_stats(stats, task_event.runtime)
 
         event_ts = task_event.timestamp
         if event_ts.tzinfo is None:
@@ -100,24 +102,23 @@ class DailyStatsService:
 
     def _update_runtime_stats(self, stats: TaskDailyStatsDB, runtime: float):
         """
-        Update runtime statistics (avg, min, max, percentiles).
+        Fold one successful execution's runtime into min, max and the running mean.
 
-        For percentiles, we use a simple approximation since we don't store
-        all individual runtimes. For accurate percentiles, query the raw task_events table.
+        Call it before ``succeeded`` is incremented for the same event: ``succeeded``
+        is then the number of runtimes already in the mean. Percentiles are not
+        computed (that needs every runtime of the day); the p50/p95/p99 columns stay
+        empty and the API does not return them.
         """
         if stats.min_runtime is None or runtime < stats.min_runtime:
             stats.min_runtime = runtime
         if stats.max_runtime is None or runtime > stats.max_runtime:
             stats.max_runtime = runtime
 
-        if stats.avg_runtime is None:
+        count = stats.succeeded or 0
+        if stats.avg_runtime is None or count <= 0:
             stats.avg_runtime = runtime
         else:
-            count = stats.succeeded
-            if count > 0:
-                stats.avg_runtime = ((stats.avg_runtime * count) + runtime) / (count + 1)
-            else:
-                stats.avg_runtime = runtime
+            stats.avg_runtime = ((stats.avg_runtime * count) + runtime) / (count + 1)
 
     def get_daily_stats(
         self,
