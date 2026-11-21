@@ -30,20 +30,26 @@ class EventHandler:
 
     def handle_task_event(self, task_event: TaskEvent):
         try:
-            try:
-                metrics_collector.record_task_event(task_event)
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.error(
-                    "Failed to record metrics for task event %s: %s",
-                    task_event.task_id,
-                    exc,
-                )
-
             with self.db_manager.get_session() as session:
+                task_service = TaskService(session)
+                try:
+                    # Before metrics, the registry and daily stats use the name.
+                    task_service.recover_task_name(task_event)
+                except Exception as exc:  # pylint: disable=broad-except
+                    logger.error("Failed to recover name of task %s: %s", task_event.task_id, exc)
+
+                try:
+                    metrics_collector.record_task_event(task_event)
+                except Exception as exc:  # pylint: disable=broad-except
+                    logger.error(
+                        "Failed to record metrics for task event %s: %s",
+                        task_event.task_id,
+                        exc,
+                    )
+
                 registry_service = TaskRegistryService(session)
                 registry_service.ensure_task_registered(task_event.task_name)
 
-                task_service = TaskService(session)
                 daily_stats_service = DailyStatsService(session)
 
                 task_service._enrich_task_with_retry_info(task_event)

@@ -37,6 +37,14 @@ from utils.payload_sanitizer import find_placeholder_paths
 logger = logging.getLogger(__name__)
 
 
+# Names a task event carries when Kanchi does not know the task's real name.
+PLACEHOLDER_TASK_NAMES = ("", "unknown")
+
+
+def is_placeholder_task_name(name: str | None) -> bool:
+    return not name or name in PLACEHOLDER_TASK_NAMES
+
+
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
@@ -64,6 +72,7 @@ class TaskService:
             Exception: If database operation fails
         """
         try:
+            self.recover_task_name(task_event)
             routing_key, queue = self._inherit_queue_info(task_event)
             args, kwargs = self._parse_task_arguments(task_event)
             self._log_payload_truncation(task_event, args, kwargs, task_event.result)
@@ -87,6 +96,37 @@ class TaskService:
             self.session.rollback()
             logger.error(f"Failed to save task event {task_event.task_id[:8]}: {e}")
             raise
+
+    def recover_task_name(self, task_event: TaskEvent) -> None:
+        """
+        Give a nameless event the name already stored for its task.
+
+        Only task-sent and task-received carry the name. For later events the monitor
+        looks it up in Celery's in-memory State, which keeps only recent tasks and is
+        rebuilt on every reconnect, so a long task or one spanning a reconnect arrives
+        as "unknown". Without this, that event renamed the stored task to "unknown".
+        """
+        if not is_placeholder_task_name(task_event.task_name) or not task_event.task_id:
+            return
+
+        name = (
+            self.session.query(TaskLatestDB.task_name)
+            .filter(TaskLatestDB.task_id == task_event.task_id)
+            .scalar()
+        )
+        if is_placeholder_task_name(name):
+            name = (
+                self.session.query(TaskEventDB.task_name)
+                .filter(
+                    TaskEventDB.task_id == task_event.task_id,
+                    TaskEventDB.task_name.isnot(None),
+                    TaskEventDB.task_name.notin_(PLACEHOLDER_TASK_NAMES),
+                )
+                .limit(1)
+                .scalar()
+            )
+        if not is_placeholder_task_name(name):
+            task_event.task_name = name
 
     def get_task_events(self, task_id: str) -> list[TaskEvent]:
         """

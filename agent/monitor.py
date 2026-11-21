@@ -73,14 +73,16 @@ class CeleryEventMonitor:
             if self.state:
                 self.state.event(event)
 
-            task_name = event.get("name", "unknown")
+            task_name = event.get("name")
             task_id = event.get("uuid", "")
             event_type = event.get("type", "")
 
-            if self.state and task_id:
+            # Only task-sent and task-received carry the name; Celery's State remembers
+            # it for recent tasks. When neither knows it, the event handler recovers the
+            # name stored for the task instead of renaming it "unknown".
+            if not task_name and self.state and task_id:
                 task = self.state.tasks.get(task_id)
-                if task and hasattr(task, "name"):
-                    task_name = task.name
+                task_name = getattr(task, "name", None) if task else None
 
             task_event = TaskEvent.from_celery_event(event, task_name)
 
