@@ -23,6 +23,7 @@ from event_handler import EventHandler
 from monitor import CeleryEventMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
+from security.headers import install_security_headers
 from worker_health_monitor import WorkerHealthMonitor
 
 logger = logging.getLogger(__name__)
@@ -161,6 +162,9 @@ def create_app() -> FastAPI:
             status_code=response.status_code,
             headers=headers,
         )
+
+    # Registered after the HTML rewriting above, so it wraps it and hashes the final page.
+    install_security_headers(app, connect_urls=[config.frontend_api_url, config.frontend_ws_url])
 
     from api.action_config_routes import create_router as create_action_config_router
     from api.auth_routes import create_router as create_auth_router
