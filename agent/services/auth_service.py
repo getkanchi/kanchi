@@ -149,14 +149,15 @@ class AuthService:
         provider: str,
         redirect_to: str | None = None,
         session_id: str | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, str]:
+        """Return the provider's authorization URL, the state and the browser binding."""
         provider_cfg = self.auth_manager.get_oauth_provider(provider)
         if not provider_cfg.is_available():
             raise AuthError(f"{provider_cfg.name.title()} OAuth is not configured")
 
         sanitized_redirect = self._sanitize_redirect_target(redirect_to)
 
-        state_token = self.auth_manager.create_oauth_state(
+        state_token, binding = self.auth_manager.create_oauth_state(
             provider,
             redirect_to=sanitized_redirect,
             session_id=session_id,
@@ -175,20 +176,20 @@ class AuthService:
             params["prompt"] = "consent"
 
         authorize_url = f"{provider_cfg.authorize_url}?{urlencode(params)}"
-        return authorize_url, state_token
+        return authorize_url, state_token, binding
 
     async def complete_oauth_login(
         self,
         provider: str,
         code: str,
         state: str,
-        session_id: str | None = None,
+        browser_binding: str | None,
     ) -> tuple[LoginResult, str | None]:
         provider_cfg = self.auth_manager.get_oauth_provider(provider)
         if not provider_cfg.is_available():
             raise AuthError(f"{provider_cfg.name.title()} OAuth is not configured")
 
-        state_payload = self.auth_manager.verify_oauth_state(provider, state)
+        state_payload = self.auth_manager.verify_oauth_state(provider, state, browser_binding)
         redirect_uri = self.auth_manager.build_oauth_redirect_uri(provider)
         session_from_state = state_payload.get("session_id")
         redirect_to = self._sanitize_redirect_target(state_payload.get("redirect_to"))
@@ -219,7 +220,7 @@ class AuthService:
             user,
             provider=provider_cfg.name,
             scopes=scopes,
-            session_id=session_id or session_from_state,
+            session_id=session_from_state,
         )
         return login_result, redirect_to
 

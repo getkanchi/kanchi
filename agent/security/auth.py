@@ -14,6 +14,13 @@ from config import Config
 
 from .tokens import TokenError, TokenManager, TokenPayload
 
+# Cookie that ties an OAuth state to the browser that started the flow.
+OAUTH_BINDING_COOKIE = "kanchi_oauth_binding"
+
+
+def _binding_digest(binding: str) -> str:
+    return hashlib.sha256(binding.encode("utf-8")).hexdigest()
+
 
 class AuthError(Exception):
     """Raised for authentication-related issues."""
@@ -172,10 +179,16 @@ class AuthManager:
         provider: str,
         redirect_to: str | None = None,
         session_id: str | None = None,
-    ) -> str:
+    ) -> tuple[str, str]:
+        """Return a signed state and the browser binding secret it is tied to.
+
+        The binding goes to the browser in a cookie; the state carries only its digest,
+        so a state seen by someone else (in a URL or a log) is useless without the cookie.
+        """
         ttl = timedelta(minutes=self.config.oauth_state_ttl_minutes or 5)
         nonce = secrets.token_urlsafe(16)
-        extra: dict[str, str] = {"prv": provider}
+        binding = secrets.token_urlsafe(32)
+        extra: dict[str, str] = {"prv": provider, "bnd": _binding_digest(binding)}
         if redirect_to:
             extra["redirect_to"] = redirect_to
         if session_id:
@@ -188,9 +201,11 @@ class AuthManager:
             scopes=(),
             extra=extra,
         )
-        return state_token
+        return state_token, binding
 
-    def verify_oauth_state(self, provider: str, state: str) -> dict[str, str]:
+    def verify_oauth_state(
+        self, provider: str, state: str, browser_binding: str | None
+    ) -> dict[str, str]:
         try:
             payload = self._state_token_manager.decode(state, expected_type="oauth_state")
         except TokenError as exc:
@@ -199,9 +214,15 @@ class AuthManager:
         if payload.user_id != provider:
             raise AuthError("OAuth state provider mismatch")
 
+        expected_binding = payload.raw.get("bnd")
+        if not expected_binding or not browser_binding:
+            raise AuthError("OAuth state does not belong to this browser")
+        if not hmac.compare_digest(str(expected_binding), _binding_digest(browser_binding)):
+            raise AuthError("OAuth state does not belong to this browser")
+
         resolved: dict[str, str] = {"nonce": payload.session_id}
         for key, value in payload.raw.items():
-            if key in {"nonce", "sid"}:
+            if key in {"nonce", "sid", "bnd"}:
                 continue
             resolved[key] = str(value)
         return resolved
