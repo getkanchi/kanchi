@@ -422,11 +422,10 @@ class TaskService:
             )
 
             if parent_rel:
-                if parent_rel.retry_chain:
-                    parent_rel.retry_chain.append(new_task_id)
-                else:
-                    parent_rel.retry_chain = [new_task_id]
-                parent_rel.total_retries += 1
+                # Assign a new list: retry_chain is a plain JSON column, so SQLAlchemy does
+                # not see an in-place append and the UPDATE would never be written.
+                parent_rel.retry_chain = [*(parent_rel.retry_chain or []), new_task_id]
+                parent_rel.total_retries = (parent_rel.total_retries or 0) + 1
             else:
                 parent_rel = RetryRelationshipDB(
                     task_id=original_task_id,
@@ -447,6 +446,19 @@ class TaskService:
                 event.retried_by = json.dumps(existing_retries)
                 event.has_retries = True
                 event.retry_count = len(existing_retries)
+
+            # The task list and the failed-tasks view read the task_latest snapshot.
+            latest = (
+                self.session.query(TaskLatestDB)
+                .filter(TaskLatestDB.task_id == original_task_id)
+                .one_or_none()
+            )
+            if latest is not None:
+                existing_retries = json.loads(latest.retried_by) if latest.retried_by else []
+                existing_retries.append(new_task_id)
+                latest.retried_by = json.dumps(existing_retries)
+                latest.has_retries = True
+                latest.retry_count = len(existing_retries)
 
             self.session.commit()
 
