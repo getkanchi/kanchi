@@ -82,21 +82,6 @@ export const useEnvironmentStore = defineStore('environment', () => {
     }
   }
 
-  async function fetchActiveEnvironment() {
-    try {
-      const data = await apiService.getActiveEnvironment()
-      activeEnvironment.value = data
-
-      if (data) {
-        localStorage.setItem('kanchi_active_environment', data.id)
-      } else {
-        localStorage.removeItem('kanchi_active_environment')
-      }
-    } catch (err: any) {
-      console.error('Error fetching active environment:', err)
-    }
-  }
-
   async function createEnvironment(envCreate: EnvironmentCreate) {
     loading.value = true
     error.value = null
@@ -212,7 +197,6 @@ export const useEnvironmentStore = defineStore('environment', () => {
     defaultEnvironment,
 
     fetchEnvironments,
-    fetchActiveEnvironment,
     createEnvironment,
     updateEnvironment,
     deleteEnvironment,

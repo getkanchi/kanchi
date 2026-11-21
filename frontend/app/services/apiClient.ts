@@ -680,14 +680,6 @@ class ApiService {
     return response.data
   }
 
-  async getActiveEnvironment(): Promise<any> {
-    const response = await this.api.request({
-      path: '/api/environments/active',
-      method: 'GET',
-    })
-    return response.data
-  }
-
   async getEnvironment(id: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/environments/${id}`,
@@ -718,21 +710,6 @@ class ApiService {
     await this.api.request({
       path: `/api/environments/${id}`,
       method: 'DELETE',
-    })
-  }
-
-  async activateEnvironment(id: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/environments/${id}/activate`,
-      method: 'POST',
-    })
-    return response.data
-  }
-
-  async deactivateAllEnvironments(): Promise<void> {
-    await this.api.request({
-      path: '/api/environments/deactivate-all',
-      method: 'POST',
     })
   }
 
