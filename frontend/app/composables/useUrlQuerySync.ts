@@ -7,7 +7,6 @@
 import { watch, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import type { ParsedFilter } from './useFilterParser'
-import type { TimeRange } from '~/components/TimeRangeFilter.vue'
 
 export interface UrlQueryState {
   search?: string | null

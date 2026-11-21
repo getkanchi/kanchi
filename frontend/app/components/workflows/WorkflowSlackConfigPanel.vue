@@ -378,7 +378,7 @@ function selectConfig(config: ActionConfigDefinition) {
   }
   if (config.id) {
     emit('select', config.id)
-    emit('request-close')
+    emit('requestClose')
   }
 }
 

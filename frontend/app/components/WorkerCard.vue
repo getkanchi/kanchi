@@ -196,9 +196,8 @@ const cardClasses = computed(() => {
     classes.push('bg-gradient-to-br from-card-base to-status-warning/5', 'border-status-warning/20')
   } else if (props.worker.loadavg && props.worker.loadavg[0] > 4) {
     classes.push('bg-gradient-to-br from-card-base to-status-warning/3', 'border-status-warning/10')
-  }
-  // Offline workers get subtle muted styling (not alarming)
-  else if (props.worker.status === 'offline') {
+  } else if (props.worker.status === 'offline') {
+    // Offline workers get subtle muted styling (not alarming)
     classes.push('opacity-75')
   }
 
@@ -208,12 +207,5 @@ const cardClasses = computed(() => {
 const formatLoadAvg = (loadavg?: number[]): string => {
   if (!loadavg || loadavg.length === 0) return 'N/A'
   return loadavg.map(l => l.toFixed(2)).join(', ')
-}
-
-const getResourceClass = (percent?: number): string => {
-  if (percent === undefined) return 'text-text-muted'
-  if (percent < 60) return ''
-  if (percent < 80) return 'text-yellow-500'
-  return 'text-red-500'
 }
 </script>

@@ -139,8 +139,7 @@ function removeChild(key: string | number) {
     emit('update:modelValue', props.modelValue.filter((_: any, index: number) => index !== key))
     return
   }
-  const next = { ...(props.modelValue || {}) }
-  delete next[String(key)]
+  const { [String(key)]: _removed, ...next } = props.modelValue || {}
   emit('update:modelValue', next)
 }
 

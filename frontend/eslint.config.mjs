@@ -6,6 +6,11 @@ export default withNuxt(
     ignores: ['app/src/types/**', 'playwright-report/**', 'test-results/**'],
   },
   {
+    // 173 explicit anys, mostly API payloads the hand-written client does not
+    // type. Replacing them is the typed-API migration, so they warn for now.
+    rules: { '@typescript-eslint/no-explicit-any': 'warn' },
+  },
+  {
     // Components that export cva variants use a plain <script> block next to
     // <script setup>. ESLint sees both blocks as one module, so import/first
     // flags the second block's imports and its autofix moves code between blocks.

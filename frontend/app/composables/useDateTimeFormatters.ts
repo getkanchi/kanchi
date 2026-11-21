@@ -87,8 +87,8 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
   })
 
   // Determine context label and color based on recency
-  let contextLabel = ''
-  let colorClass = 'text-gray-500'
+  let contextLabel: string
+  let colorClass: string
 
   if (seconds < 0) {
     // Future timestamp (clock skew)

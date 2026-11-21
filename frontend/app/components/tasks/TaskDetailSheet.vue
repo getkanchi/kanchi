@@ -282,7 +282,7 @@
               class="space-y-1.5"
             >
               <FailureCard
-                v-for="(failure, idx) in (showAllFailures ? failures : failures.slice(0, 3))"
+                v-for="failure in (showAllFailures ? failures : failures.slice(0, 3))"
                 :key="failure.task_id"
                 :failure="failure"
                 @rerun="handleRerunFailure"

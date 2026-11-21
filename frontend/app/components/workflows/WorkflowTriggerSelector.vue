@@ -142,7 +142,7 @@ import {
 import type { TriggerConfig } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
 
-const props = defineProps<{
+defineProps<{
   trigger?: TriggerConfig
 }>()
 

@@ -369,12 +369,11 @@
 import { ref, computed } from 'vue'
 import { useEnvironmentStore } from '~/stores/environment'
 import { MoreVertical } from 'lucide-vue-next'
-import type { Environment, EnvironmentCreate, EnvironmentUpdate } from '~/stores/environment'
+import type { Environment, EnvironmentUpdate } from '~/stores/environment'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '~/components/ui/dialog'

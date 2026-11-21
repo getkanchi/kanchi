@@ -217,7 +217,7 @@ const props = defineProps<{
   workers: WorkerInfo[]
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   update: [hostname: string, updates: Partial<WorkerInfo>]
 }>()
 
@@ -302,9 +302,8 @@ const summaryClasses = computed(() => {
   // Critical: ALL workers offline
   if (activeWorkersCount.value === 0) {
     classes.push('bg-gradient-to-r from-card-base to-status-error/5')
-  }
-  // Warning: High error rate
-  else if (totalErrors.value > 0) {
+  } else if (totalErrors.value > 0) {
+    // Warning: High error rate
     classes.push('bg-gradient-to-r from-card-base to-status-warning/5')
   }
 

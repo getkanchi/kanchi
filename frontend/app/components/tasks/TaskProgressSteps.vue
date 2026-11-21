@@ -62,9 +62,6 @@
 import { computed } from 'vue'
 import { Check } from 'lucide-vue-next'
 import type { TaskProgressSnapshotResponse, TaskProgressEventResponse } from '~/services/apiClient'
-import Tooltip from '~/components/ui/tooltip/Tooltip.vue'
-import { TooltipProvider, TooltipTrigger } from '~/components/ui/tooltip'
-import { ToolbarRoot } from 'reka-ui'
 
 type StepStatus = 'completed' | 'active' | 'pending'
 

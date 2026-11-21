@@ -233,7 +233,6 @@ import { useUrlQuerySync } from '~/composables/useUrlQuerySync'
 import type { UrlQueryState } from '~/composables/useUrlQuerySync'
 import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
 import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
-import { IconButton } from '~/components/common'
 
 const tasksStore = useTasksStore()
 const workersStore = useWorkersStore()

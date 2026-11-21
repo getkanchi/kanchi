@@ -47,7 +47,7 @@ import { Button } from '~/components/ui/button'
 import { X } from 'lucide-vue-next'
 import WorkflowSlackConfigPanel from '~/components/workflows/WorkflowSlackConfigPanel.vue'
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   open: boolean
   enableSelection?: boolean
 }>(), {

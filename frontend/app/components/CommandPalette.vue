@@ -4,7 +4,6 @@ import {
   Activity,
   Pause,
   RotateCcw,
-  Search,
 } from 'lucide-vue-next'
 
 import {
@@ -12,19 +11,15 @@ import {
   CommandEmpty,
   CommandGroup,
   CommandInput,
-  CommandItem,
   CommandList,
-  CommandSeparator, CommandShortcut,
 } from '~/components/ui/command'
-import Pill from '~/components/common/Pill.vue'
-import StatusPill from '~/components/StatusPill.vue'
 import { Badge } from '~/components/ui/badge'
 import { useBackendUrls } from '~/composables/useBackendUrls'
 
 const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
 const { apiUrl } = useBackendUrls()
 
-const props = defineProps<{
+defineProps<{
   isLiveMode?: boolean
 }>()
 

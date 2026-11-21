@@ -81,7 +81,9 @@ test('provider denial with no opener reaches the main tab and permits retry', as
 })
 
 test('popup blocking shows an actionable error without requesting authorization', async ({ page }) => {
-  await page.addInitScript(() => { window.open = () => null })
+  await page.addInitScript(() => {
+    window.open = () => null
+  })
   await openLogin(page)
   let authorizeRequests = 0
   page.on('request', (request) => {
@@ -96,7 +98,9 @@ test('popup blocking shows an actionable error without requesting authorization'
 test('popup is opened before a slow authorization request loses user activation', async ({ page }) => {
   await openLogin(page)
   let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
   await page.route('**/api/auth/oauth/google/authorize?**', async (route) => {
     await gate
     await route.continue()
@@ -130,7 +134,9 @@ test('unrelated windows and channels cannot complete a pending login', async ({ 
 test('cancelling a pending authorization closes the popup and allows a new login', async ({ page }) => {
   await openLogin(page)
   let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
   await page.route('**/api/auth/oauth/google/authorize?**', async (route) => {
     await gate
     await route.continue()

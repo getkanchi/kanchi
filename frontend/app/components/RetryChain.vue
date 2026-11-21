@@ -91,10 +91,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { RefreshCw, ArrowRight, ArrowUp, ArrowDown } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { ArrowRight, ArrowUp, ArrowDown } from 'lucide-vue-next'
 import StatusPill from './StatusPill.vue'
-import CopyButton from './CopyButton.vue'
 import UuidDisplay from './UuidDisplay.vue'
 
 interface Task {

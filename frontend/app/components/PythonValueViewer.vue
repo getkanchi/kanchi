@@ -28,7 +28,7 @@ const parsedValue = computed(() => {
   if (typeof props.value === 'string') {
     try {
       return JSON.parse(props.value)
-    } catch (e) {
+    } catch {
       // If it's not valid JSON, return as string
       return props.value
     }

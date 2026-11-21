@@ -736,7 +736,7 @@ const isTaskUrlCopied = computed(() => isCopied(shareCopyKey.value))
 function formatJson(data: any): string {
   try {
     return JSON.stringify(data, null, 2)
-  } catch (e) {
+  } catch {
     return String(data)
   }
 }

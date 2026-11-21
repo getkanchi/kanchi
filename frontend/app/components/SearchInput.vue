@@ -263,7 +263,6 @@ const {
   filtersToQueryString,
   getOperatorsForField,
   getSuggestionsForField,
-  isUUID,
   formatOperator,
 } = useFilterParser()
 

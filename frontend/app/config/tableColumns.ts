@@ -1,6 +1,5 @@
 import { h } from 'vue'
 import type { ColumnDef } from '@tanstack/vue-table'
-import { formatTime, calculateDuration } from '~/composables/useDateTimeFormatters'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import TaskName from '~/components/TaskName.vue'

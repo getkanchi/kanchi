@@ -6,7 +6,7 @@ import CopyButton from '~/components/CopyButton.vue'
 import PythonValueViewer from '~/components/PythonValueViewer.vue'
 import { Hash, Database, Cpu, AlertTriangle } from 'lucide-vue-next'
 
-const props = defineProps<{
+defineProps<{
   taskName: string
   statusLabel: string
   statusVariant: string
