@@ -15,20 +15,17 @@ class DailyStatsService:
     def __init__(self, session: Session):
         self.session = session
 
-    def update_daily_stats(self, task_event: TaskEvent):
-        event_date = task_event.timestamp.date()
-        task_name = task_event.task_name
-
+    def _get_or_create(self, task_name: str, day: date, timestamp: datetime) -> TaskDailyStatsDB:
         stats = (
             self.session.query(TaskDailyStatsDB)
-            .filter(TaskDailyStatsDB.task_name == task_name, TaskDailyStatsDB.date == event_date)
+            .filter(TaskDailyStatsDB.task_name == task_name, TaskDailyStatsDB.date == day)
             .first()
         )
 
         if not stats:
             stats = TaskDailyStatsDB(
                 task_name=task_name,
-                date=event_date,
+                date=day,
                 total_executions=0,
                 succeeded=0,
                 failed=0,
@@ -36,10 +33,26 @@ class DailyStatsService:
                 retried=0,
                 revoked=0,
                 orphaned=0,
-                first_execution=task_event.timestamp,
-                last_execution=task_event.timestamp,
+                first_execution=timestamp,
+                last_execution=timestamp,
             )
             self.session.add(stats)
+        return stats
+
+    def record_orphaned(self, task_name: str, orphaned_at: datetime) -> None:
+        """Count one task orphaned on ``orphaned_at``'s UTC day. The caller commits."""
+        orphaned_at = orphaned_at.astimezone(UTC) if orphaned_at.tzinfo else orphaned_at
+        stats = self._get_or_create(task_name, orphaned_at.date(), orphaned_at)
+        stats.orphaned = (stats.orphaned or 0) + 1
+        stats.updated_at = datetime.now(UTC)
+        # Visible to the next query in this session before the commit.
+        self.session.flush()
+
+    def update_daily_stats(self, task_event: TaskEvent):
+        event_date = task_event.timestamp.date()
+        task_name = task_event.task_name
+
+        stats = self._get_or_create(task_name, event_date, task_event.timestamp)
 
         event_type = task_event.event_type
 
@@ -66,8 +79,8 @@ class DailyStatsService:
             if stats.pending > 0:
                 stats.pending -= 1
 
-        if task_event.is_orphan:
-            stats.orphaned += 1
+        # Orphans are counted by record_orphaned when a worker is found gone; task events
+        # from Celery never carry the flag.
 
         event_ts = task_event.timestamp
         if event_ts.tzinfo is None:

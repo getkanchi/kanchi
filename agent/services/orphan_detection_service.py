@@ -5,8 +5,9 @@ from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from constants import NON_TERMINAL_EVENT_TYPES, EventType
-from database import TaskEventDB
+from database import TaskEventDB, TaskLatestDB
 from models import TaskEvent
+from services.daily_stats_service import DailyStatsService
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +59,14 @@ class OrphanDetectionService:
         self, orphaned_tasks: list[TaskEventDB], orphaned_at: datetime, grace_period_seconds: int
     ):
         task_ids = [task.task_id for task in orphaned_tasks]
+        values = {"is_orphan": True, "orphaned_at": orphaned_at}
 
         self.session.query(TaskEventDB).filter(TaskEventDB.task_id.in_(task_ids)).update(
-            {"is_orphan": True, "orphaned_at": orphaned_at}, synchronize_session=False
+            values, synchronize_session=False
+        )
+        # The task list, its state filter and the retention rules read task_latest.
+        self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id.in_(task_ids)).update(
+            values, synchronize_session=False
         )
 
         self.session.commit()
@@ -69,6 +75,15 @@ class OrphanDetectionService:
             f"Marked {len(orphaned_tasks)} tasks as orphaned for offline worker "
             f"(grace period: {grace_period_seconds}s)"
         )
+
+        try:
+            stats_service = DailyStatsService(self.session)
+            for task in orphaned_tasks:
+                stats_service.record_orphaned(task.task_name, orphaned_at)
+            self.session.commit()
+        except Exception as exc:  # pylint: disable=broad-except
+            self.session.rollback()
+            logger.error("Failed to count orphaned tasks in daily stats: %s", exc)
 
     def create_orphan_events(
         self, orphaned_tasks: list[TaskEventDB], orphaned_at: datetime
@@ -95,6 +110,8 @@ class OrphanDetectionService:
                 routing_key=task.routing_key,
                 args=task.args,
                 kwargs=task.kwargs,
+                is_orphan=True,
+                orphaned_at=orphaned_at,
             )
             orphan_events.append(orphan_event)
 

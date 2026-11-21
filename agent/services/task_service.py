@@ -13,6 +13,7 @@ from sqlalchemy import (
     case,
     desc,
     func,
+    not_,
     or_,
     select,
 )
@@ -1577,17 +1578,54 @@ class TaskService:
         return query
 
     def _apply_state_filter(self, query, operator: str, values: list[str], model=TaskEventDB):
-        """Apply state filter with operator support."""
+        """Apply a state filter with operator support.
 
-        def state_to_event_type(state: str) -> str | None:
-            try:
-                task_state = TaskState(state.upper())
-                event_type = STATE_TO_EVENT_MAP.get(task_state)
-                return event_type.value if event_type else None
-            except (ValueError, KeyError):
+        A task's state is what the task list shows: ORPHANED when the task is flagged
+        orphaned (no event of that type is ever stored), otherwise the state of its
+        event type. So the other states exclude orphaned tasks.
+        """
+        all_states = list(TaskState)
+
+        def states_for(value: str) -> list[TaskState]:
+            value = value.strip().upper()
+            if operator == "contains":
+                return [state for state in all_states if value in state.value]
+            if operator == "starts":
+                return [state for state in all_states if state.value.startswith(value)]
+            return [state for state in all_states if state.value == value]
+
+        def condition(state: TaskState):
+            if state == TaskState.ORPHANED:
+                return model.is_orphan.is_(True)
+            event_type = STATE_TO_EVENT_MAP.get(state)
+            if event_type is None:
                 return None
+            return and_(
+                model.event_type == event_type.value,
+                or_(model.is_orphan.is_(False), model.is_orphan.is_(None)),
+            )
 
-        return GenericFilter.apply(query, model.event_type, operator, values, state_to_event_type)
+        if not values:
+            return query
+        selected_values = (
+            values[:1] if operator in ("is", "", "not", "contains", "starts") else values
+        )
+        conditions = [
+            cond
+            for value in selected_values
+            for state in states_for(value)
+            if (cond := condition(state)) is not None
+        ]
+        if operator not in GenericFilter.VALID_OPERATORS + [""]:
+            logger.warning(f"Unknown operator '{operator}', returning unmodified query")
+            return query
+        if not conditions:
+            return query
+
+        matched = or_(*conditions)
+        if operator in ("not", "not_in"):
+            return query.filter(not_(matched))
+        return query.filter(matched)
 
     def _apply_sorting(self, query, sort_by: str | None, sort_order: str, model=TaskEventDB):
         """Apply sorting to a query."""

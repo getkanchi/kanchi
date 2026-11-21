@@ -104,18 +104,18 @@ class TestDailyStatsService(DatabaseTestCase):
         self.assertEqual(stats.revoked, 1)
         self.assertEqual(stats.pending, 0)
 
-    def test_update_daily_stats_increments_orphaned(self):
-        task_event = self.create_task_event(
-            task_name="tasks.example",
-            event_type="task-started",
-            timestamp=self.base_time,
-            is_orphan=True,
+    def test_record_orphaned_increments_orphaned(self):
+        self.service.update_daily_stats(
+            self.create_task_event(
+                task_name="tasks.example", event_type="task-started", timestamp=self.base_time
+            )
         )
-
-        self.service.update_daily_stats(task_event)
+        self.service.record_orphaned("tasks.example", self.base_time + timedelta(minutes=1))
+        self.service.record_orphaned("tasks.example", self.base_time + timedelta(minutes=2))
+        self.session.commit()
 
         stats = self.service.get_stats_for_date("tasks.example", date(2024, 6, 15))
-        self.assertEqual(stats.orphaned, 1)
+        self.assertEqual(stats.orphaned, 2)
 
     def test_update_daily_stats_updates_runtime_stats(self):
         task_event = self.create_task_event(
