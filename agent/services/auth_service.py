@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
 
@@ -18,6 +18,8 @@ from security.auth import (
 )
 
 logger = logging.getLogger(__name__)
+
+LAST_ACTIVE_WRITE_INTERVAL = timedelta(seconds=60)
 
 
 @dataclass
@@ -75,9 +77,13 @@ class AuthService:
         if not user.is_active:
             raise AuthError("User is inactive")
 
-        session_db.last_active = datetime.now(UTC)
-        session_db.access_token_expires_at = payload.expires_at
-        self.session.commit()
+        # Every authenticated request lands here; write last_active at most once a minute
+        # per session instead of committing on every request.
+        now = datetime.now(UTC)
+        last_active = self._normalize_timestamp(session_db.last_active)
+        if last_active is None or now - last_active >= LAST_ACTIVE_WRITE_INTERVAL:
+            session_db.last_active = now
+            self.session.commit()
 
         return AuthenticatedUser(
             id=user.id,

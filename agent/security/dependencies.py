@@ -31,14 +31,16 @@ def build_auth_dependencies(
 ) -> AuthDependencies:
     """Factory returning dependency callables bound to runtime state."""
 
-    async def require_user_dependency(request: Request) -> AuthenticatedUser:
-        user = await _resolve_user(request, config, db_manager, auth_manager, require=True)
+    # Synchronous on purpose: resolving a user queries the database, and FastAPI runs a
+    # plain def dependency in its thread pool instead of blocking the event loop.
+    def require_user_dependency(request: Request) -> AuthenticatedUser:
+        user = _resolve_user(request, config, db_manager, auth_manager, require=True)
         if not isinstance(user, AuthenticatedUser):
             raise HTTPException(status_code=401, detail="Authentication required")
         return user
 
-    async def optional_user_dependency(request: Request):
-        resolved = await _resolve_user(request, config, db_manager, auth_manager, require=False)
+    def optional_user_dependency(request: Request):
+        resolved = _resolve_user(request, config, db_manager, auth_manager, require=False)
         return resolved
 
     return AuthDependencies(
@@ -50,7 +52,7 @@ def build_auth_dependencies(
 def get_auth_dependency(app_state, *, require: bool):
     """Return a dependency callable bound to the application state."""
 
-    async def dependency(request: Request):
+    def dependency(request: Request):
         config = app_state.config or Config.from_env()
         if not config.auth_enabled:
             return AnonymousUser()
@@ -63,12 +65,12 @@ def get_auth_dependency(app_state, *, require: bool):
             if require
             else app_state.auth_dependencies.optional_user
         )
-        return await handler(request)  # type: ignore[func-returns-value]
+        return handler(request)
 
     return dependency
 
 
-async def _resolve_user(
+def _resolve_user(
     request: Request,
     config: Config,
     db_manager: DatabaseManager | None,

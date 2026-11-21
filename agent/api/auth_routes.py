@@ -60,7 +60,7 @@ def create_router(app_state) -> APIRouter:
             raise HTTPException(status_code=500, detail="Authentication not initialized")
         return AuthService(db_session, app_state.auth_manager)
 
-    async def require_authenticated_user(request: Request):
+    def require_authenticated_user(request: Request):
         deps = app_state.auth_dependencies
         config = get_config()
         if not deps:
@@ -69,7 +69,7 @@ def create_router(app_state) -> APIRouter:
                     status_code=500, detail="Authentication dependencies not initialized"
                 )
             raise HTTPException(status_code=404, detail="Authentication disabled")
-        return await deps.require_user(request)  # type: ignore[func-returns-value]
+        return deps.require_user(request)
 
     @router.get("/config", response_model=AuthConfigResponse)
     async def fetch_auth_config(config: Config = Depends(get_config)):

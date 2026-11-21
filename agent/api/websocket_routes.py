@@ -200,6 +200,28 @@ def create_router(app_state) -> APIRouter:
         except (AuthError, TokenError):
             return None
 
+    def load_recent_events(limit: int) -> list[Any]:
+        """Read recent events; synchronous, so callers run it in the thread pool."""
+        from services import TaskService
+
+        with app_state.db_manager.get_session() as session:
+            # WebSocket connections carry no environment; the frontend filters by
+            # environment itself (useEnvironmentMatcher), so all events are sent.
+            task_service = TaskService(session, active_env=None)
+            return list(task_service.get_recent_events(limit=limit, page=0)["data"])
+
+    async def send_recent_events(websocket: WebSocket, limit: int) -> int:
+        events = await run_in_threadpool(load_recent_events, limit)
+        filters = app_state.connection_manager.client_filters.get(websocket, {})
+        sent = 0
+        for event_data in events:
+            if _matches_filters(event_data, filters):
+                await app_state.connection_manager.send_personal_message(
+                    event_data.model_dump_json(), websocket
+                )
+                sent += 1
+        return sent
+
     async def handle_set_mode(websocket: WebSocket, message: dict[str, Any]):
         """Handle set_mode WebSocket message."""
         mode = message.get("mode", "live")
@@ -207,22 +229,7 @@ def create_router(app_state) -> APIRouter:
 
         events_sent = 0
         if mode == "static" and app_state.db_manager:
-            from services import TaskService
-
-            with app_state.db_manager.get_session() as session:
-                # NOTE: WebSocket connections don't have session ID in the handshake
-                # Environment filtering is handled on the client side via useEnvironmentMatcher
-                # The backend sends all events and the frontend filters them
-                task_service = TaskService(session, active_env=None)
-                recent_data = task_service.get_recent_events(limit=100, page=0)
-                for event_data in recent_data["data"]:
-                    filters = app_state.connection_manager.client_filters.get(websocket, {})
-                    # Apply client filters
-                    if _matches_filters(event_data, filters):
-                        await app_state.connection_manager.send_personal_message(
-                            event_data.model_dump_json(), websocket
-                        )
-                        events_sent += 1
+            events_sent = await send_recent_events(websocket, 100)
 
         mode_response = ModeChangedResponse(
             mode=mode,
@@ -237,24 +244,8 @@ def create_router(app_state) -> APIRouter:
         """Handle get_stored WebSocket message."""
         limit = stored_events_limit(message.get("limit"))
         events_sent = 0
-
         if app_state.db_manager:
-            from services import TaskService
-
-            with app_state.db_manager.get_session() as session:
-                # NOTE: WebSocket connections don't have session ID in the handshake
-                # Environment filtering is handled on the client side via useEnvironmentMatcher
-                # The backend sends all events and the frontend filters them
-                task_service = TaskService(session, active_env=None)
-                recent_data = task_service.get_recent_events(limit=limit, page=0)
-                for event_data in recent_data["data"]:
-                    filters = app_state.connection_manager.client_filters.get(websocket, {})
-                    # Apply client filters
-                    if _matches_filters(event_data, filters):
-                        await app_state.connection_manager.send_personal_message(
-                            event_data.model_dump_json(), websocket
-                        )
-                        events_sent += 1
+            events_sent = await send_recent_events(websocket, limit)
 
         stored_response = StoredEventsResponse(count=events_sent, timestamp=datetime.now(UTC))
         await app_state.connection_manager.send_personal_message(
