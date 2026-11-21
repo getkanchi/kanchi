@@ -29,6 +29,7 @@ from security.auth import (
     AuthenticatedUser,
     AuthError,
 )
+from security.rate_limit import LoginRateLimiter
 from services import AuthService
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 def create_router(app_state) -> APIRouter:
     router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+    login_limiter = LoginRateLimiter()
 
     def get_db():
         if not app_state.db_manager:
@@ -87,22 +90,37 @@ def create_router(app_state) -> APIRouter:
     @router.post("/basic/login", response_model=LoginResponse)
     def basic_login(
         payload: BasicLoginRequest,
+        request: Request,
         auth_service: AuthService = Depends(require_auth_service),
         config: Config = Depends(get_config),
     ):
         if not config.auth_basic_enabled:
             raise HTTPException(status_code=404, detail="Basic authentication disabled")
 
+        address = request.client.host if request.client else "unknown"
+        username = payload.username.strip()
+        wait = login_limiter.retry_after(address, username)
+        if wait is not None:
+            logger.warning("Basic login rate limited for client %s", log_safe(address))
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed sign-in attempts. Try again later.",
+                headers={"Retry-After": str(wait)},
+            )
+
         try:
             result = auth_service.basic_login(
-                payload.username.strip(),
+                username,
                 payload.password,
                 session_id=payload.session_id,
             )
         except AuthError as exc:
-            logger.warning("Basic login failed for user %s: %s", payload.username, exc)
+            login_limiter.record_failure(address, username)
+            # Never log the user name: people type their password into it by mistake.
+            logger.warning("Basic login failed from client %s", log_safe(address))
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+        login_limiter.record_success(address, username)
         return _login_result_to_response(result)
 
     @router.post("/refresh", response_model=LoginResponse)
