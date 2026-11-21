@@ -6,6 +6,7 @@ import re
 import threading
 from typing import Any
 
+from database import WorkflowDB
 from models import Condition, ConditionOperator, TaskEvent, WorkerEvent, WorkflowDefinition
 from services.workflow_catalog import EVENT_TRIGGER_MAP
 from services.workflow_executor import WorkflowExecutor
@@ -20,18 +21,46 @@ class WorkflowEngine:
     def __init__(self, db_manager, monitor_instance=None):
         self.db_manager = db_manager
         self.monitor_instance = monitor_instance
+        # Trigger types with at least one enabled workflow; None until first loaded.
+        self._enabled_triggers: frozenset[str] | None = None
+
+    def refresh_triggers(self) -> None:
+        """Reload the trigger types that have an enabled workflow.
+
+        Call it after any workflow is created, changed, enabled, disabled or deleted.
+        """
+        with self.db_manager.get_session() as session:
+            rows = (
+                session.query(WorkflowDB.trigger_type)
+                .filter(WorkflowDB.enabled.is_(True))
+                .distinct()
+                .all()
+            )
+        self._enabled_triggers = frozenset(row[0] for row in rows)
+        logger.debug("Workflow triggers in use: %s", sorted(self._enabled_triggers))
+
+    def has_workflows_for(self, trigger_type: str) -> bool:
+        if self._enabled_triggers is None:
+            try:
+                self.refresh_triggers()
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error("Could not load workflow triggers: %s", exc)
+                return True  # Fail open: evaluate rather than silently skip.
+        return trigger_type in self._enabled_triggers
 
     def process_event(self, event: TaskEvent | WorkerEvent):
         """
         Process an event and trigger matching workflows.
 
         This is called synchronously from EventHandler, but workflows
-        are executed asynchronously to avoid blocking.
+        are executed asynchronously to avoid blocking. It returns at once,
+        without a thread or a database session, when no enabled workflow
+        uses the event's trigger.
         """
         try:
             trigger_type = EVENT_TRIGGER_MAP.get(event.event_type, None)
 
-            if not trigger_type:
+            if not trigger_type or not self.has_workflows_for(trigger_type):
                 return
 
             context = event.model_dump()

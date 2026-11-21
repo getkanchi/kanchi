@@ -26,6 +26,11 @@ def create_router(app_state) -> APIRouter:
     if config.auth_enabled:
         router.dependencies.append(Depends(require_user_dep))
 
+    def refresh_engine_triggers() -> None:
+        """Tell the running engine which triggers have enabled workflows now."""
+        if app_state.workflow_engine:
+            app_state.workflow_engine.refresh_triggers()
+
     def get_db() -> Session:
         """FastAPI dependency for database sessions."""
         if not app_state.db_manager:
@@ -48,6 +53,7 @@ def create_router(app_state) -> APIRouter:
             workflow = workflow_service.create_workflow(workflow_data)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+        refresh_engine_triggers()
         return workflow
 
     @router.get("", response_model=list[WorkflowDefinition])
@@ -90,6 +96,7 @@ def create_router(app_state) -> APIRouter:
         if not workflow:
             raise HTTPException(status_code=404, detail="Workflow not found")
 
+        refresh_engine_triggers()
         return workflow
 
     @router.delete("/{workflow_id}", status_code=204)
@@ -100,6 +107,8 @@ def create_router(app_state) -> APIRouter:
 
         if not success:
             raise HTTPException(status_code=404, detail="Workflow not found")
+
+        refresh_engine_triggers()
 
     # ==================== Workflow Executions ====================
 
