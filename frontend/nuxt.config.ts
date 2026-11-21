@@ -12,6 +12,9 @@ export default defineNuxtConfig({
     '@pinia/nuxt',
   ],
   ssr: false,
+  // Only .vue files are components. The index.ts barrels next to the shadcn
+  // components would otherwise register a second component under the same name.
+  components: [{ path: '~/components', extensions: ['.vue'] }],
   devtools: { enabled: true },
   app: {
     baseURL: normalizeBaseURL(process.env.NUXT_APP_BASE_URL),
