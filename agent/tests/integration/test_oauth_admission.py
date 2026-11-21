@@ -163,3 +163,13 @@ def test_startup_warning_about_oauth_admission(caplog, patterns, expected):
         assert expected in caplog.text
     else:
         assert caplog.text == ""
+
+
+def test_google_authorization_does_not_request_offline_access(make_client):
+    client = make_client(**OAUTH, allowed_email_patterns=["*@corp.test"])
+
+    url = client.get("/api/auth/oauth/google/authorize").json()["authorization_url"]
+    query = parse_qs(urlparse(url).query)
+
+    assert "access_type" not in query
+    assert query.get("prompt") != ["consent"]

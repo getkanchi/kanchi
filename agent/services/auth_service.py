@@ -173,8 +173,9 @@ class AuthService:
             "state": state_token,
         }
         if provider_cfg.name == "google":
-            params["access_type"] = "offline"
-            params["prompt"] = "consent"
+            # No access_type=offline: Kanchi never uses a Google refresh token, so it should
+            # not ask for one. select_account lets people with several accounts pick one.
+            params["prompt"] = "select_account"
 
         authorize_url = f"{provider_cfg.authorize_url}?{urlencode(params)}"
         return authorize_url, state_token, binding
