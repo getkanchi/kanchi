@@ -1,13 +1,13 @@
 """Service for managing daily task statistics."""
 
 import logging
-from datetime import datetime, timezone, date
-from typing import List, Optional
-from sqlalchemy.orm import Session
+from datetime import UTC, date, datetime
+
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from database import TaskDailyStatsDB
-from models import TaskEvent, TaskDailyStatsResponse
+from models import TaskDailyStatsResponse, TaskEvent
 
 logger = logging.getLogger(__name__)
 
@@ -70,14 +70,14 @@ class DailyStatsService:
 
         event_ts = task_event.timestamp
         if event_ts.tzinfo is None:
-            event_ts = event_ts.replace(tzinfo=timezone.utc)
+            event_ts = event_ts.replace(tzinfo=UTC)
 
         if stats.first_execution is None:
             stats.first_execution = event_ts
         else:
             first_exec = stats.first_execution
             if first_exec.tzinfo is None:
-                first_exec = first_exec.replace(tzinfo=timezone.utc)
+                first_exec = first_exec.replace(tzinfo=UTC)
             if event_ts < first_exec:
                 stats.first_execution = event_ts
 
@@ -86,11 +86,11 @@ class DailyStatsService:
         else:
             last_exec = stats.last_execution
             if last_exec.tzinfo is None:
-                last_exec = last_exec.replace(tzinfo=timezone.utc)
+                last_exec = last_exec.replace(tzinfo=UTC)
             if event_ts > last_exec:
                 stats.last_execution = event_ts
 
-        stats.updated_at = datetime.now(timezone.utc)
+        stats.updated_at = datetime.now(UTC)
 
         try:
             self.session.commit()
@@ -123,10 +123,10 @@ class DailyStatsService:
     def get_daily_stats(
         self,
         task_name: str,
-        start_date: Optional[date] = None,
-        end_date: Optional[date] = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
         limit: int = 30
-    ) -> List[TaskDailyStatsResponse]:
+    ) -> list[TaskDailyStatsResponse]:
         """
         Get daily statistics for a task within a date range.
 
@@ -152,7 +152,7 @@ class DailyStatsService:
         self,
         task_name: str,
         target_date: date
-    ) -> Optional[TaskDailyStatsResponse]:
+    ) -> TaskDailyStatsResponse | None:
         """Get statistics for a specific task on a specific date."""
         stats = self.session.query(TaskDailyStatsDB).filter(
             TaskDailyStatsDB.task_name == task_name,
@@ -166,7 +166,7 @@ class DailyStatsService:
     def get_all_tasks_stats_for_date(
         self,
         target_date: date
-    ) -> List[TaskDailyStatsResponse]:
+    ) -> list[TaskDailyStatsResponse]:
         """Get statistics for all tasks on a specific date."""
         stats = self.session.query(TaskDailyStatsDB).filter(
             TaskDailyStatsDB.date == target_date
@@ -189,7 +189,7 @@ class DailyStatsService:
         - Average runtime trend
         """
         from datetime import timedelta
-        end_date = datetime.now(timezone.utc).date()
+        end_date = datetime.now(UTC).date()
         start_date = end_date - timedelta(days=days - 1)
 
         stats = self.get_daily_stats(task_name, start_date, end_date, limit=days)

@@ -1,10 +1,11 @@
 import unittest
 from unittest.mock import Mock
-from sqlalchemy.orm import Query
-from sqlalchemy import or_
 
-from services.utils import parse_filter_string, GenericFilter, EnvironmentFilter
+from sqlalchemy import or_
+from sqlalchemy.orm import Query
+
 from database import TaskEventDB
+from services.utils import EnvironmentFilter, GenericFilter, parse_filter_string
 from tests.base import DatabaseTestCase
 
 

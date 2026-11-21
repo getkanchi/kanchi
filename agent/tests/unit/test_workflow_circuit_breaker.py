@@ -1,22 +1,17 @@
 """Tests for workflow circuit breaker preventing infinite loops."""
 
+import os
+import sys
 import unittest
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
-import sys
-import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from tests.base import DatabaseTestCase
-from services.workflow_service import WorkflowService
 from database import WorkflowDB, WorkflowExecutionDB
-from models import (
-    WorkflowDefinition,
-    TriggerConfig,
-    ActionConfig,
-    CircuitBreakerConfig
-)
+from models import ActionConfig, CircuitBreakerConfig, TriggerConfig, WorkflowDefinition
+from services.workflow_service import WorkflowService
+from tests.base import DatabaseTestCase
 
 
 class TestWorkflowCircuitBreaker(DatabaseTestCase):
@@ -69,7 +64,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
                 trigger_event=context,
                 status="completed",
                 circuit_breaker_key=root_id,
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC)
             )
             self.session.add(execution)
         self.session.commit()
@@ -106,7 +101,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
                 trigger_event=context,
                 status="completed",
                 circuit_breaker_key=root_id,
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC)
             )
             self.session.add(execution)
         self.session.commit()
@@ -133,7 +128,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
         root_id = str(uuid.uuid4())
         context = {"root_id": root_id, "task_id": str(uuid.uuid4())}
 
-        old_time = datetime.now(timezone.utc) - timedelta(seconds=400)
+        old_time = datetime.now(UTC) - timedelta(seconds=400)
         for i in range(3):
             execution = WorkflowExecutionDB(
                 workflow_id=workflow.id,
@@ -175,7 +170,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
                 trigger_event=context,
                 status="completed",
                 circuit_breaker_key=root_id,
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC)
             )
             self.session.add(execution)
         self.session.commit()
@@ -234,7 +229,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
                     trigger_event={"root_id": root_id},
                     status="completed",
                     circuit_breaker_key=root_id,
-                    triggered_at=datetime.now(timezone.utc)
+                    triggered_at=datetime.now(UTC)
                 )
                 self.session.add(execution)
         self.session.commit()
@@ -302,7 +297,7 @@ class TestWorkflowCircuitBreaker(DatabaseTestCase):
                 trigger_type="task.failed",
                 trigger_event=context,
                 status="completed",
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC)
             )
             self.session.add(execution)
         self.session.commit()

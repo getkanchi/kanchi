@@ -2,12 +2,13 @@
 
 import logging
 import traceback
-from typing import Dict, Any, Optional
+from typing import Any
+
 from sqlalchemy.orm import Session
 
 from models import TaskEvent, WorkerEvent, WorkflowDefinition
-from services.workflow_service import WorkflowService
 from services.action_executor import ActionExecutor
+from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +24,9 @@ class WorkflowExecutor:
     async def execute_workflow(
         self,
         workflow: WorkflowDefinition,
-        context: Dict[str, Any],
+        context: dict[str, Any],
         event: TaskEvent | WorkerEvent,
-        circuit_breaker_key: Optional[str] = None
+        circuit_breaker_key: str | None = None
     ):
         """Execute a workflow's actions."""
         workflow_service = WorkflowService(self.session)
@@ -82,7 +83,7 @@ class WorkflowExecutor:
                     )
 
                     if not action_config.continue_on_failure:
-                        logger.info(f"Stopping workflow execution due to action failure")
+                        logger.info("Stopping workflow execution due to action failure")
                         overall_status = "failed"
                         error_message = f"Action {action_config.type} failed: {result.error_message}"
                         break

@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from constants import EventType
 from database import (
@@ -21,7 +21,7 @@ class TestRetentionService(DatabaseTestCase):
         self.service = RetentionService(self.session)
 
     def _create_task_family(self, *, task_id: str, age_days: int, event_type: str, is_orphan: bool = False):
-        timestamp = datetime.now(timezone.utc) - timedelta(days=age_days)
+        timestamp = datetime.now(UTC) - timedelta(days=age_days)
         self.create_task_event_db(
             task_id=task_id,
             task_name=f"tasks.{task_id}",
@@ -47,7 +47,7 @@ class TestRetentionService(DatabaseTestCase):
         self.session.add(TaskStepsDB(task_id=task_id, task_name=f"tasks.{task_id}", steps=[{"key": "one"}], defined_at=timestamp))
 
     def test_cleanup_dry_run_counts_unsuccessful_tasks_separately(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._create_task_family(task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED)
         self._create_task_family(task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED)
         self.create_worker_event_db(hostname="old-worker", timestamp=now - timedelta(days=45))
@@ -72,7 +72,7 @@ class TestRetentionService(DatabaseTestCase):
         self.assertEqual(self.session.query(UserSessionDB).count(), 1)
 
     def test_cleanup_deletes_successful_tasks_before_unsuccessful_ones(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._create_task_family(task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED)
         self._create_task_family(task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED)
         self._create_task_family(task_id="very-old-failed", age_days=45, event_type=EventType.TASK_FAILED)

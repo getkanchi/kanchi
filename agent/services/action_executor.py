@@ -1,13 +1,14 @@
 """Action executor that routes to specific action handlers."""
 
 import logging
-from typing import Dict, Any, Type
+from typing import Any
+
 from sqlalchemy.orm import Session
 
-from services.actions.base import ActionHandler
-from services.actions.slack_action import SlackActionHandler
-from services.actions.retry_action import RetryActionHandler
 from models import ActionResult
+from services.actions.base import ActionHandler
+from services.actions.retry_action import RetryActionHandler
+from services.actions.slack_action import SlackActionHandler
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 class ActionExecutor:
     """Executes workflow actions by routing to specific handlers."""
 
-    ACTION_HANDLERS: Dict[str, Type[ActionHandler]] = {
+    ACTION_HANDLERS: dict[str, type[ActionHandler]] = {
         "slack.notify": SlackActionHandler,
         "task.retry": RetryActionHandler,
     }
@@ -42,8 +43,8 @@ class ActionExecutor:
     async def execute(
         self,
         action_type: str,
-        context: Dict[str, Any],
-        params: Dict[str, Any]
+        context: dict[str, Any],
+        params: dict[str, Any]
     ) -> ActionResult:
         """
         Execute an action.
@@ -96,7 +97,7 @@ class ActionExecutor:
         return [cls.ACTION_CATALOG[action] for action in cls.get_supported_actions() if action in cls.ACTION_CATALOG]
 
     @classmethod
-    def register_action_handler(cls, action_type: str, handler_class: Type[ActionHandler]):
+    def register_action_handler(cls, action_type: str, handler_class: type[ActionHandler]):
         """Register a new action handler (for extensibility)."""
         cls.ACTION_HANDLERS[action_type] = handler_class
         logger.info(f"Registered action handler: {action_type}")

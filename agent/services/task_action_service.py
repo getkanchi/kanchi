@@ -8,8 +8,9 @@ import hashlib
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
+from typing import Any, Dict, List, Tuple
 
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
@@ -102,9 +103,9 @@ class TaskActionService:
         self,
         *,
         items: Sequence[RerunSubmitItem],
-        initiated_by: Optional[str] = None,
-        initiated_by_user_id: Optional[str] = None,
-        initiated_session_id: Optional[str] = None,
+        initiated_by: str | None = None,
+        initiated_by_user_id: str | None = None,
+        initiated_session_id: str | None = None,
     ) -> TaskActionDetail:
         submit_items = list(items)
         ids = self._normalize_task_ids([item.task_id for item in submit_items])
@@ -166,7 +167,7 @@ class TaskActionService:
         if submit_count == 0:
             raise TaskActionValidationError("No selected tasks are ready to rerun.")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         action = TaskActionDB(
             id=str(uuid.uuid4()),
             action_type=TaskActionType.RERUN.value,
@@ -196,9 +197,9 @@ class TaskActionService:
         *,
         action_type: TaskActionType,
         task_ids: Sequence[str],
-        initiated_by: Optional[str] = None,
-        initiated_by_user_id: Optional[str] = None,
-        initiated_session_id: Optional[str] = None,
+        initiated_by: str | None = None,
+        initiated_by_user_id: str | None = None,
+        initiated_session_id: str | None = None,
     ) -> TaskActionDetail:
         ids = self._normalize_task_ids(task_ids)
         self._validate_selection_size(ids)
@@ -208,7 +209,7 @@ class TaskActionService:
             if preflight.ready_count == 0:
                 raise TaskActionValidationError("No selected tasks can be rerun.")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         action = TaskActionDB(
             id=str(uuid.uuid4()),
             action_type=action_type.value,
@@ -285,7 +286,7 @@ class TaskActionService:
         task_ids: Sequence[str],
         *,
         resolve: bool,
-        resolved_by: Optional[str],
+        resolved_by: str | None,
     ) -> None:
         for task_id in task_ids:
             latest = self._find_latest_row(task_id)
@@ -317,7 +318,7 @@ class TaskActionService:
                     )
                     continue
 
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 if existing:
                     existing.resolved = True
                     existing.resolved_at = now
@@ -362,7 +363,7 @@ class TaskActionService:
         action: TaskActionDB,
         task_ids: Sequence[str],
         *,
-        initiated_by: Optional[str],
+        initiated_by: str | None,
     ) -> None:
         for task_id in task_ids:
             preflight = self._preflight_rerun_item(task_id)
@@ -434,7 +435,7 @@ class TaskActionService:
         action: TaskActionDB,
         prepared_items,
         *,
-        initiated_by: Optional[str],
+        initiated_by: str | None,
     ) -> None:
         for item, preflight, args, kwargs, rerun_kind in prepared_items:
             if item.decision == RerunSubmitDecision.USER_SKIP:
@@ -777,7 +778,7 @@ class TaskActionService:
         event_query = EnvironmentFilter.apply(event_query, self.active_env)
         return event_query.order_by(TaskEventDB.timestamp.desc(), TaskEventDB.id.desc()).first()
 
-    def _row_to_task_event(self, row) -> Optional[TaskEvent]:
+    def _row_to_task_event(self, row) -> TaskEvent | None:
         if not row:
             return None
         event = self.task_service._db_to_task_event(row)
@@ -846,7 +847,7 @@ class TaskActionService:
         *,
         need_args: bool,
         need_kwargs: bool,
-    ) -> Tuple[Optional[tuple], Optional[dict]]:
+    ) -> Tuple[tuple | None, dict | None]:
         if not need_args and not need_kwargs:
             return None, None
 
@@ -921,8 +922,8 @@ class TaskActionService:
         self,
         task_id: str,
         resolved: bool,
-        resolved_by: Optional[str],
-        resolved_at: Optional[datetime],
+        resolved_by: str | None,
+        resolved_at: datetime | None,
     ) -> None:
         latest = (
             self.session.query(TaskLatestDB)
@@ -940,18 +941,18 @@ class TaskActionService:
         *,
         original_task_id: str,
         outcome: TaskActionItemOutcome,
-        original_task_name: Optional[str] = None,
-        reason_code: Optional[str] = None,
-        reason: Optional[str] = None,
-        rerun_task_id: Optional[str] = None,
-        rerun_task_name: Optional[str] = None,
-        attempted_task_id: Optional[str] = None,
-        submitted_args: Optional[List[Any]] = None,
-        submitted_kwargs: Optional[Dict[str, Any]] = None,
-        rerun_kind: Optional[RerunKind] = None,
-        skip_category: Optional[str] = None,
-        review_fingerprint: Optional[str] = None,
-        target_queue: Optional[str] = None,
+        original_task_name: str | None = None,
+        reason_code: str | None = None,
+        reason: str | None = None,
+        rerun_task_id: str | None = None,
+        rerun_task_name: str | None = None,
+        attempted_task_id: str | None = None,
+        submitted_args: List[Any] | None = None,
+        submitted_kwargs: Dict[str, Any] | None = None,
+        rerun_kind: RerunKind | None = None,
+        skip_category: str | None = None,
+        review_fingerprint: str | None = None,
+        target_queue: str | None = None,
     ) -> TaskActionItemDB:
         item = TaskActionItemDB(
             action_id=action.id,
@@ -1008,7 +1009,7 @@ class TaskActionService:
         action.item_created = counts.get(TaskActionItemOutcome.CREATED.value, 0)
         action.item_skipped = skipped
         action.item_failed = failed
-        action.completed_at = datetime.now(timezone.utc)
+        action.completed_at = datetime.now(UTC)
         action.summary = {
             "outcomes": counts,
             "created_reruns": action.item_created,
@@ -1056,7 +1057,7 @@ class TaskActionService:
     def _item_to_model(
         self,
         item: TaskActionItemDB,
-        rerun_task: Optional[TaskEvent] = None,
+        rerun_task: TaskEvent | None = None,
     ) -> TaskActionItem:
         return TaskActionItem(
             id=item.id,

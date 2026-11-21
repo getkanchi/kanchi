@@ -1,8 +1,8 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime
 
-from services.environment_service import EnvironmentService
 from models import EnvironmentCreate, EnvironmentUpdate
+from services.environment_service import EnvironmentService
 from tests.base import DatabaseTestCase
 
 

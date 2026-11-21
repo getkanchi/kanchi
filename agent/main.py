@@ -5,7 +5,9 @@ For backwards compatibility, this can still be used but FastAPI app is recommend
 """
 import argparse
 import logging
+
 import uvicorn
+
 from config import Config, mask_sensitive_url
 
 logger = logging.getLogger(__name__)
@@ -40,9 +42,9 @@ def main():
         action='store_true',
         help='Enable auto-reload for development'
     )
-    
+
     args = parser.parse_args()
-    
+
     # Override config with command line args if provided
     config = Config.from_env()
     if args.broker:
@@ -53,12 +55,12 @@ def main():
         config.ws_port = args.port
     if args.log_level != 'INFO':
         config.log_level = args.log_level
-    
+
     logger.info(f"Starting Celery Event Monitor server on {config.ws_host}:{config.ws_port}")
     logger.info(f"Monitoring Celery broker: {mask_sensitive_url(config.broker_url)}")
     logger.info(f"Web interface: http://{config.ws_host}:{config.ws_port}")
     logger.info(f"WebSocket endpoint: ws://{config.ws_host}:{config.ws_port}/ws")
-    
+
     # Start the FastAPI server
     uvicorn.run(
         "app:app",

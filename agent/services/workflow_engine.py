@@ -1,21 +1,15 @@
 """Workflow engine for evaluating and executing workflows."""
 
-import logging
 import asyncio
+import logging
 import re
 import threading
-from typing import Dict, Any
+from typing import Any
 
-from models import (
-    TaskEvent,
-    WorkerEvent,
-    WorkflowDefinition,
-    Condition,
-    ConditionOperator
-)
-from services.workflow_service import WorkflowService
-from services.workflow_executor import WorkflowExecutor
+from models import Condition, ConditionOperator, TaskEvent, WorkerEvent, WorkflowDefinition
 from services.workflow_catalog import EVENT_TRIGGER_MAP, TRIGGER_METADATA
+from services.workflow_executor import WorkflowExecutor
+from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +49,7 @@ class WorkflowEngine:
     def _run_async_workflow_evaluation(
         self,
         trigger_type: str,
-        context: Dict[str, Any],
+        context: dict[str, Any],
         event: TaskEvent | WorkerEvent
     ):
         """Run async workflow evaluation in a new event loop."""
@@ -67,7 +61,7 @@ class WorkflowEngine:
     async def _evaluate_and_execute_workflows(
         self,
         trigger_type: str,
-        context: Dict[str, Any],
+        context: dict[str, Any],
         event: TaskEvent | WorkerEvent
     ):
         """Evaluate and execute matching workflows (async)."""
@@ -130,7 +124,7 @@ class WorkflowEngine:
     def _evaluate_conditions(
         self,
         workflow: WorkflowDefinition,
-        context: Dict[str, Any]
+        context: dict[str, Any]
     ) -> bool:
         if not workflow.conditions:
             return True
@@ -140,7 +134,7 @@ class WorkflowEngine:
     def _evaluate_condition_group(
         self,
         condition_group,
-        context: Dict[str, Any]
+        context: dict[str, Any]
     ) -> bool:
         """Evaluate a group of conditions with AND/OR logic."""
         if not condition_group.conditions:
@@ -159,7 +153,7 @@ class WorkflowEngine:
     def _evaluate_single_condition(
         self,
         condition: Condition,
-        context: Dict[str, Any]
+        context: dict[str, Any]
     ) -> bool:
         """Evaluate a single condition."""
         field_value = context.get(condition.field)

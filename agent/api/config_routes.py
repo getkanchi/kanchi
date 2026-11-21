@@ -1,15 +1,20 @@
 """API routes for application configuration."""
 
 import logging
-from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from config import Config
-from models import AppSetting, AppSettingUpdate, AppConfigSnapshot, DataRetentionConfig, RetentionCleanupResponse
-from services import AppConfigService, RetentionService
+from models import (
+    AppConfigSnapshot,
+    AppSetting,
+    AppSettingUpdate,
+    DataRetentionConfig,
+    RetentionCleanupResponse,
+)
 from security.dependencies import get_auth_dependency
+from services import AppConfigService, RetentionService
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +49,7 @@ def create_router(app_state) -> APIRouter:
         """Get grouped application configuration with defaults applied."""
         return config_service.get_config_snapshot()
 
-    @router.get("/settings", response_model=List[AppSetting])
+    @router.get("/settings", response_model=list[AppSetting])
     def list_settings(config_service: AppConfigService = Depends(get_config_service)):
         """List all application settings."""
         return config_service.list_settings()

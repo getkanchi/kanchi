@@ -2,28 +2,36 @@
 
 import json
 import logging
-from datetime import datetime, timezone
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from typing import Dict, Any
+from datetime import UTC, datetime
+from typing import Any
 
-from models import (
-    ConnectionInfo, PongResponse, SubscriptionResponse, ModeChangedResponse,
-    StoredEventsResponse, PingMessage, SubscribeMessage, SetModeMessage,
-    GetStoredMessage, TaskEvent
-)
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
 from config import Config
-from services.auth_service import AuthService
+from models import (
+    ConnectionInfo,
+    GetStoredMessage,
+    ModeChangedResponse,
+    PingMessage,
+    PongResponse,
+    SetModeMessage,
+    StoredEventsResponse,
+    SubscribeMessage,
+    SubscriptionResponse,
+    TaskEvent,
+)
 from security.auth import AuthError
 from security.tokens import TokenError
+from services.auth_service import AuthService
 
 logger = logging.getLogger(__name__)
 
 
-def _matches_filters(event_data: Any, filters: Dict[str, Any]) -> bool:
+def _matches_filters(event_data: Any, filters: dict[str, Any]) -> bool:
     """Check if event data matches the given filters."""
     if not filters:
         return True
-    
+
     # Convert event data to dict if it's a Pydantic model
     if hasattr(event_data, 'model_dump'):
         event_dict = event_data.model_dump()
@@ -31,7 +39,7 @@ def _matches_filters(event_data: Any, filters: Dict[str, Any]) -> bool:
         event_dict = event_data.dict()
     else:
         event_dict = event_data if isinstance(event_data, dict) else {}
-    
+
     # Apply filters
     for filter_key, filter_value in filters.items():
         if filter_key in event_dict:
@@ -45,7 +53,7 @@ def _matches_filters(event_data: Any, filters: Dict[str, Any]) -> bool:
         else:
             # If filter key doesn't exist in event, filter doesn't match
             return False
-    
+
     return True
 
 
@@ -88,26 +96,26 @@ def create_router(app_state) -> APIRouter:
                 return
 
         await app_state.connection_manager.connect(websocket)
-        
+
         welcome = ConnectionInfo(
             status="connected",
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             message="Connected to Celery Event Monitor",
             total_connections=len(app_state.connection_manager.active_connections)
         )
         await app_state.connection_manager.send_personal_message(welcome.model_dump_json(), websocket)
-        
+
         try:
             while True:
                 data = await websocket.receive_text()
-                
+
                 try:
                     message = json.loads(data)
-                    
+
                     if message.get('type') == 'ping':
-                        pong_response = PongResponse(timestamp=datetime.now(timezone.utc))
+                        pong_response = PongResponse(timestamp=datetime.now(UTC))
                         await app_state.connection_manager.send_personal_message(pong_response.model_dump_json(), websocket)
-                    
+
                     elif message.get('type') == 'subscribe':
                         filters = message.get('filters', {})
                         app_state.connection_manager.set_client_filters(websocket, filters)
@@ -115,28 +123,28 @@ def create_router(app_state) -> APIRouter:
                         response = SubscriptionResponse(
                             status="acknowledged",
                             filters=filters,
-                            timestamp=datetime.now(timezone.utc)
+                            timestamp=datetime.now(UTC)
                         )
                         await app_state.connection_manager.send_personal_message(response.model_dump_json(), websocket)
-                    
+
                     elif message.get('type') == 'set_mode':
                         await handle_set_mode(websocket, message)
-                    
+
                     elif message.get('type') == 'get_stored':
                         await handle_get_stored(websocket, message)
-                    
+
                 except json.JSONDecodeError:
                     logger.error(f"Invalid JSON received: {data}")
-        
+
         except WebSocketDisconnect:
             app_state.connection_manager.disconnect(websocket)
 
 
-    async def handle_set_mode(websocket: WebSocket, message: Dict[str, Any]):
+    async def handle_set_mode(websocket: WebSocket, message: dict[str, Any]):
         """Handle set_mode WebSocket message."""
         mode = message.get('mode', 'live')
         app_state.connection_manager.set_client_mode(websocket, mode)
-        
+
         events_sent = 0
         if mode == 'static' and app_state.db_manager:
             from services import TaskService
@@ -155,16 +163,16 @@ def create_router(app_state) -> APIRouter:
                             websocket
                         )
                         events_sent += 1
-        
+
         mode_response = ModeChangedResponse(
             mode=mode,
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
             events_count=events_sent if mode == 'static' else None
         )
         await app_state.connection_manager.send_personal_message(mode_response.model_dump_json(), websocket)
 
 
-    async def handle_get_stored(websocket: WebSocket, message: Dict[str, Any]):
+    async def handle_get_stored(websocket: WebSocket, message: dict[str, Any]):
         """Handle get_stored WebSocket message."""
         limit = message.get('limit', 1000)
         events_sent = 0
@@ -186,10 +194,10 @@ def create_router(app_state) -> APIRouter:
                             websocket
                         )
                         events_sent += 1
-        
+
         stored_response = StoredEventsResponse(
             count=events_sent,
-            timestamp=datetime.now(timezone.utc)
+            timestamp=datetime.now(UTC)
         )
         await app_state.connection_manager.send_personal_message(stored_response.model_dump_json(), websocket)
 

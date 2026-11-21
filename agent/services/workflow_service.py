@@ -2,27 +2,27 @@
 
 import logging
 import uuid
-from datetime import date, datetime, timezone, timedelta
-from typing import Any, Dict, List, Optional, Set
+from datetime import UTC, date, datetime, timedelta
 from enum import Enum
+from typing import Any
 
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from database import WorkflowDB, WorkflowExecutionDB, ensure_utc_isoformat, utc_now
 from models import (
-    WorkflowDefinition,
-    WorkflowCreateRequest,
-    WorkflowUpdateRequest,
-    WorkflowExecutionRecord,
-    TriggerConfig,
-    ConditionGroup,
     ActionConfig,
     CircuitBreakerConfig,
-    CircuitBreakerState
+    CircuitBreakerState,
+    ConditionGroup,
+    TriggerConfig,
+    WorkflowCreateRequest,
+    WorkflowDefinition,
+    WorkflowExecutionRecord,
+    WorkflowUpdateRequest,
 )
-from services.action_executor import ActionExecutor
 from services.action_config_service import ActionConfigService
+from services.action_executor import ActionExecutor
 from services.workflow_catalog import TRIGGER_METADATA
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ class WorkflowService:
         self.session = session
 
     @staticmethod
-    def _ensure_aware_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    def _ensure_aware_utc(dt: datetime | None) -> datetime | None:
         """
         Ensure datetime objects are timezone-aware and normalized to UTC.
         SQLite sometimes returns naive datetimes even for timezone-aware columns.
@@ -43,16 +43,16 @@ class WorkflowService:
         if dt is None:
             return None
         if dt.tzinfo is None:
-            return dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
 
     @staticmethod
     def _circuit_candidate_fields(
         workflow: WorkflowDefinition,
         config: CircuitBreakerConfig
-    ) -> List[str]:
+    ) -> list[str]:
         """Determine which context fields should be inspected for circuit breaker grouping."""
-        candidates: List[str] = []
+        candidates: list[str] = []
 
         if config.context_field:
             candidates.append(config.context_field)
@@ -67,7 +67,7 @@ class WorkflowService:
         candidates.extend(["root_id", "task_id"])
 
         # Deduplicate while preserving order
-        seen: Set[str] = set()
+        seen: set[str] = set()
         ordered = []
         for field in candidates:
             if field and field not in seen:
@@ -120,8 +120,8 @@ class WorkflowService:
     def resolve_circuit_breaker_key(
         self,
         workflow: WorkflowDefinition,
-        context: Dict[str, Any]
-    ) -> tuple[Optional[str], Optional[str]]:
+        context: dict[str, Any]
+    ) -> tuple[str | None, str | None]:
         """Resolve the circuit breaker grouping key (value, field)."""
         config = workflow.circuit_breaker
         if not config or not config.enabled:
@@ -140,7 +140,7 @@ class WorkflowService:
     def is_circuit_breaker_open(
         self,
         workflow: WorkflowDefinition,
-        context: Dict[str, Any]
+        context: dict[str, Any]
     ) -> CircuitBreakerState:
         """Check whether the circuit breaker should prevent execution."""
         config = workflow.circuit_breaker
@@ -152,7 +152,7 @@ class WorkflowService:
         if not key:
             return CircuitBreakerState(is_open=False)
 
-        window_start = datetime.now(timezone.utc) - timedelta(seconds=config.window_seconds)
+        window_start = datetime.now(UTC) - timedelta(seconds=config.window_seconds)
 
         recent_count = self.session.query(WorkflowExecutionDB).filter(
             and_(
@@ -177,9 +177,9 @@ class WorkflowService:
         self,
         workflow: WorkflowDefinition,
         trigger_type: str,
-        trigger_event: Dict[str, Any],
-        workflow_snapshot: Dict[str, Any],
-        circuit_breaker_key: Optional[str],
+        trigger_event: dict[str, Any],
+        workflow_snapshot: dict[str, Any],
+        circuit_breaker_key: str | None,
         reason: str
     ) -> None:
         """Persist a workflow execution record for a circuit breaker skip."""
@@ -200,7 +200,7 @@ class WorkflowService:
     def _validate_workflow_definition(
         self,
         trigger: TriggerConfig,
-        actions: List[ActionConfig]
+        actions: list[ActionConfig]
     ):
         valid_triggers = {meta["type"] for meta in TRIGGER_METADATA}
         if trigger.type not in valid_triggers:
@@ -222,7 +222,7 @@ class WorkflowService:
                 if not config_service.get_config(config_id):
                     raise ValueError(f"Action config not found: {config_id}")
 
-    def _coerce_actions(self, actions: List[Any]) -> List[ActionConfig]:
+    def _coerce_actions(self, actions: list[Any]) -> list[ActionConfig]:
         coerced = []
         for action in actions:
             if isinstance(action, ActionConfig):
@@ -264,7 +264,7 @@ class WorkflowService:
 
         return self._db_to_workflow(workflow_db)
 
-    def get_workflow(self, workflow_id: str) -> Optional[WorkflowDefinition]:
+    def get_workflow(self, workflow_id: str) -> WorkflowDefinition | None:
         """Get workflow by ID."""
         workflow_db = self.session.query(WorkflowDB).filter_by(id=workflow_id).first()
         return self._db_to_workflow(workflow_db) if workflow_db else None
@@ -272,10 +272,10 @@ class WorkflowService:
     def list_workflows(
         self,
         enabled_only: bool = False,
-        trigger_type: Optional[str] = None,
+        trigger_type: str | None = None,
         limit: int = 100,
         offset: int = 0
-    ) -> List[WorkflowDefinition]:
+    ) -> list[WorkflowDefinition]:
         """List workflows with filtering."""
         query = self.session.query(WorkflowDB)
 
@@ -295,7 +295,7 @@ class WorkflowService:
         self,
         workflow_id: str,
         updates: WorkflowUpdateRequest
-    ) -> Optional[WorkflowDefinition]:
+    ) -> WorkflowDefinition | None:
         """Update an existing workflow."""
         workflow_db = self.session.query(WorkflowDB).filter_by(id=workflow_id).first()
 
@@ -330,7 +330,7 @@ class WorkflowService:
         actions_payload = self._coerce_actions(workflow_db.actions or [])
         self._validate_workflow_definition(trigger, actions_payload)
 
-        workflow_db.updated_at = datetime.now(timezone.utc)
+        workflow_db.updated_at = datetime.now(UTC)
         self.session.commit()
 
         logger.info(f"Updated workflow: {workflow_id}")
@@ -352,7 +352,7 @@ class WorkflowService:
 
     # ==================== Workflow Execution Tracking ====================
 
-    def get_active_workflows_for_trigger(self, trigger_type: str) -> List[WorkflowDefinition]:
+    def get_active_workflows_for_trigger(self, trigger_type: str) -> list[WorkflowDefinition]:
         """Get all enabled workflows for a specific trigger type."""
         workflows_db = self.session.query(WorkflowDB).filter(
             and_(
@@ -363,7 +363,7 @@ class WorkflowService:
 
         return [self._db_to_workflow(w) for w in workflows_db]
 
-    def can_execute_workflow(self, workflow_id: str) -> tuple[bool, Optional[str]]:
+    def can_execute_workflow(self, workflow_id: str) -> tuple[bool, str | None]:
         """
         Check if workflow can execute based on rate limiting and cooldown.
 
@@ -378,7 +378,7 @@ class WorkflowService:
         if not workflow_db.enabled:
             return False, "Workflow is disabled"
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Check cooldown
         if workflow_db.cooldown_seconds > 0 and workflow_db.last_executed_at:
@@ -405,9 +405,9 @@ class WorkflowService:
         self,
         workflow_id: str,
         trigger_type: str,
-        trigger_event: Dict[str, Any],
-        workflow_snapshot: Dict[str, Any],
-        circuit_breaker_key: Optional[str] = None
+        trigger_event: dict[str, Any],
+        workflow_snapshot: dict[str, Any],
+        circuit_breaker_key: str | None = None
     ) -> int:
         """Create workflow execution record."""
         execution_db = WorkflowExecutionDB(
@@ -415,7 +415,7 @@ class WorkflowService:
             trigger_type=trigger_type,
             trigger_event=self._json_safe(trigger_event),
             status="running",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             workflow_snapshot=self._json_safe(workflow_snapshot),
             circuit_breaker_key=circuit_breaker_key
         )
@@ -429,9 +429,9 @@ class WorkflowService:
         self,
         execution_id: int,
         status: str,
-        actions_executed: Optional[List[Dict[str, Any]]] = None,
-        error_message: Optional[str] = None,
-        stack_trace: Optional[str] = None
+        actions_executed: list[dict[str, Any]] | None = None,
+        error_message: str | None = None,
+        stack_trace: str | None = None
     ):
         """Update workflow execution record."""
         execution_db = self.session.query(WorkflowExecutionDB).filter_by(id=execution_id).first()
@@ -441,11 +441,11 @@ class WorkflowService:
             return
 
         execution_db.status = status
-        execution_db.completed_at = self._ensure_aware_utc(datetime.now(timezone.utc))
+        execution_db.completed_at = self._ensure_aware_utc(datetime.now(UTC))
 
         # Normalize started/completed timestamps to avoid naive vs aware subtraction
         if execution_db.started_at and execution_db.started_at.tzinfo is None:
-            execution_db.started_at = execution_db.started_at.replace(tzinfo=timezone.utc)
+            execution_db.started_at = execution_db.started_at.replace(tzinfo=UTC)
 
         started_at = self._ensure_aware_utc(execution_db.started_at)
         completed_at = self._ensure_aware_utc(execution_db.completed_at)
@@ -473,7 +473,7 @@ class WorkflowService:
             return
 
         workflow_db.execution_count += 1
-        workflow_db.last_executed_at = datetime.now(timezone.utc)
+        workflow_db.last_executed_at = datetime.now(UTC)
 
         if success:
             workflow_db.success_count += 1
@@ -486,11 +486,11 @@ class WorkflowService:
 
     def get_workflow_executions(
         self,
-        workflow_id: Optional[str] = None,
-        status: Optional[str] = None,
+        workflow_id: str | None = None,
+        status: str | None = None,
         limit: int = 100,
         offset: int = 0
-    ) -> List[WorkflowExecutionRecord]:
+    ) -> list[WorkflowExecutionRecord]:
         """Get workflow execution history."""
         query = self.session.query(WorkflowExecutionDB)
 

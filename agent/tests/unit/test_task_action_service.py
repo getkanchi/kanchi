@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -25,7 +25,7 @@ from tests.base import DatabaseTestCase
 class TestTaskActionService(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         self.send_task = Mock()
         self.monitor = SimpleNamespace(app=SimpleNamespace(send_task=self.send_task))
         self.service = TaskActionService(self.session, monitor_instance=self.monitor)

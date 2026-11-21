@@ -2,35 +2,34 @@
 
 import json
 import logging
-import threading
-from pathlib import Path
-from typing import Any, Dict, Optional
-import uvicorn
-from contextlib import asynccontextmanager
-import sys
 import platform
-from datetime import datetime, timezone
+import sys
+import threading
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, Depends, Request
+import uvicorn
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import HTMLResponse, RedirectResponse
+from kanchi_sdk import send_kanchi_progress
 
 from config import Config, mask_sensitive_url
-from database import DatabaseManager
 from connection_manager import ConnectionManager
+from database import DatabaseManager
 from event_handler import EventHandler
 from monitor import CeleryEventMonitor
-from worker_health_monitor import WorkerHealthMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
-
-from kanchi_sdk import send_kanchi_progress
+from worker_health_monitor import WorkerHealthMonitor
 
 logger = logging.getLogger(__name__)
 
 # Track application start time for uptime calculation
-APP_START_TIME = datetime.now(timezone.utc)
+APP_START_TIME = datetime.now(UTC)
 
 
 def normalize_url_prefix(prefix: str) -> str:
@@ -45,14 +44,14 @@ def normalize_url_prefix(prefix: str) -> str:
 class ApplicationState:
     """Container for application state and dependencies."""
     def __init__(self):
-        self.db_manager: Optional[DatabaseManager] = None
-        self.connection_manager: Optional[ConnectionManager] = None
-        self.event_handler: Optional[EventHandler] = None
-        self.monitor_instance: Optional[CeleryEventMonitor] = None
-        self.monitor_thread: Optional[threading.Thread] = None
-        self.health_monitor: Optional[WorkerHealthMonitor] = None
+        self.db_manager: DatabaseManager | None = None
+        self.connection_manager: ConnectionManager | None = None
+        self.event_handler: EventHandler | None = None
+        self.monitor_instance: CeleryEventMonitor | None = None
+        self.monitor_thread: threading.Thread | None = None
+        self.health_monitor: WorkerHealthMonitor | None = None
         self.workflow_engine = None
-        self.config: Optional[Config] = None
+        self.config: Config | None = None
         self.auth_manager = None
         self.auth_dependencies = None
         self.retention_scheduler = None
@@ -163,19 +162,19 @@ def create_app() -> FastAPI:
             headers=headers,
         )
 
-    from api.task_routes import create_router as create_task_router
-    from api.worker_routes import create_router as create_worker_router
-    from api.websocket_routes import create_router as create_websocket_router
-    from api.log_routes import create_router as create_log_router
-    from api.registry_routes import create_router as create_registry_router
-    from api.environment_routes import create_router as create_environment_router
-    from api.session_routes import create_router as create_session_router
-    from api.workflow_routes import create_router as create_workflow_router
     from api.action_config_routes import create_router as create_action_config_router
     from api.auth_routes import create_router as create_auth_router
-    from api.metrics_routes import create_router as create_metrics_router
     from api.config_routes import create_router as create_config_router
+    from api.environment_routes import create_router as create_environment_router
+    from api.log_routes import create_router as create_log_router
+    from api.metrics_routes import create_router as create_metrics_router
+    from api.registry_routes import create_router as create_registry_router
+    from api.session_routes import create_router as create_session_router
     from api.task_action_routes import create_router as create_task_action_router
+    from api.task_routes import create_router as create_task_router
+    from api.websocket_routes import create_router as create_websocket_router
+    from api.worker_routes import create_router as create_worker_router
+    from api.workflow_routes import create_router as create_workflow_router
 
     app.include_router(create_task_router(app_state))
     app.include_router(create_task_action_router(app_state))
@@ -193,7 +192,7 @@ def create_app() -> FastAPI:
 
     require_user_dep = get_auth_dependency(app_state, require=True)
 
-    def mask_broker_url(broker_url_full: Optional[str]) -> Optional[str]:
+    def mask_broker_url(broker_url_full: str | None) -> str | None:
         if not broker_url_full:
             return None
         if '@' in broker_url_full:
@@ -208,9 +207,9 @@ def create_app() -> FastAPI:
                 return broker_url_full
         return broker_url_full
 
-    def collect_health_metrics(include_database: bool = False) -> Dict[str, Any]:
+    def collect_health_metrics(include_database: bool = False) -> dict[str, Any]:
         workers_count = len(app_state.monitor_instance.get_workers_info()) if app_state.monitor_instance else 0
-        uptime_seconds = int((datetime.now(timezone.utc) - APP_START_TIME).total_seconds())
+        uptime_seconds = int((datetime.now(UTC) - APP_START_TIME).total_seconds())
         config_ref = app_state.config or Config.from_env()
 
         broker_url_full = None
@@ -221,7 +220,7 @@ def create_app() -> FastAPI:
         else:
             broker_url_full = "amqp://guest@localhost//"
 
-        base_stats: Dict[str, Any] = {
+        base_stats: dict[str, Any] = {
             "status": "healthy",
             "monitor_running": app_state.monitor_thread.is_alive() if app_state.monitor_thread else False,
             "connections": len(app_state.connection_manager.active_connections) if app_state.connection_manager else 0,
@@ -336,7 +335,7 @@ async def initialize_application():
     app_state.db_manager = DatabaseManager(config.database_url)
     logger.info(f"Running database migrations for: {mask_sensitive_url(config.database_url)}")
     app_state.db_manager.run_migrations()
-    logger.info(f"Database migrations completed")
+    logger.info("Database migrations completed")
 
     # Seed default configuration entries
     try:

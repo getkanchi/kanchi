@@ -5,7 +5,7 @@ monitor, health monitor or retention scheduler starts, and no broker is needed. 
 supplies what the lifespan would have put on `app_state`: the config and the database.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,7 +64,7 @@ def test_task_list_returns_saved_task(client):
                 task_id="smoke-task-1",
                 task_name="tasks.smoke",
                 event_type="task-succeeded",
-                timestamp=datetime.now(timezone.utc),
+                timestamp=datetime.now(UTC),
                 hostname="worker-1",
             )
         )

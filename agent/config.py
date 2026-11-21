@@ -1,27 +1,26 @@
-import os
 import logging
+import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
 from urllib.parse import urlparse, urlunparse
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 
 
-def _as_bool(value: Optional[str], default: bool = False) -> bool:
+def _as_bool(value: str | None, default: bool = False) -> bool:
     """Parse truthy environment variables."""
     if value is None:
         return default
     return value.lower() in ("true", "1", "yes", "on")
 
 
-def _split_csv(value: Optional[str]) -> List[str]:
+def _split_csv(value: str | None) -> list[str]:
     """Parse comma- or space-separated strings into a list."""
     if not value:
         return []
-    parts: List[str] = []
+    parts: list[str] = []
     for item in value.replace(" ", "").split(","):
         if item:
             parts.append(item)
@@ -37,7 +36,7 @@ def _first_env(*names: str) -> str:
     return ""
 
 
-def _normalize_path_prefix(value: Optional[str]) -> str:
+def _normalize_path_prefix(value: str | None) -> str:
     """Normalize a public mount path such as /kanchi."""
     normalized = (value or "").strip()
     if not normalized:
@@ -46,7 +45,7 @@ def _normalize_path_prefix(value: Optional[str]) -> str:
     return "" if normalized == "/" else normalized
 
 
-def mask_sensitive_url(url: Optional[str]) -> Optional[str]:
+def mask_sensitive_url(url: str | None) -> str | None:
     """Mask password in URLs for safe logging."""
     if not url:
         return url
@@ -121,8 +120,8 @@ class Config:
     task_action_max_selection: int = int(os.getenv('TASK_ACTION_MAX_SELECTION', 100))
 
     # CORS / Hosts
-    allowed_origins: List[str] = field(default_factory=lambda: _split_csv(os.getenv('ALLOWED_ORIGINS')))
-    allowed_hosts: List[str] = field(default_factory=lambda: _split_csv(os.getenv('ALLOWED_HOSTS')))
+    allowed_origins: list[str] = field(default_factory=lambda: _split_csv(os.getenv('ALLOWED_ORIGINS')))
+    allowed_hosts: list[str] = field(default_factory=lambda: _split_csv(os.getenv('ALLOWED_HOSTS')))
     cors_allow_credentials: bool = _as_bool(os.getenv('CORS_ALLOW_CREDENTIALS', 'true'), default=True)
 
     # Security & authentication
@@ -130,7 +129,7 @@ class Config:
     auth_basic_enabled: bool = _as_bool(os.getenv('AUTH_BASIC_ENABLED', 'false'))
     auth_google_enabled: bool = _as_bool(os.getenv('AUTH_GOOGLE_ENABLED', 'false'))
     auth_github_enabled: bool = _as_bool(os.getenv('AUTH_GITHUB_ENABLED', 'false'))
-    allowed_email_patterns: List[str] = field(
+    allowed_email_patterns: list[str] = field(
         default_factory=lambda: _split_csv(os.getenv('ALLOWED_EMAIL_PATTERNS'))
     )
 
@@ -138,9 +137,9 @@ class Config:
     enable_pickle_serialization: bool = _as_bool(os.getenv('ENABLE_PICKLE_SERIALIZATION', 'false'))
 
     # Basic auth credentials (optional)
-    basic_auth_username: Optional[str] = os.getenv('BASIC_AUTH_USERNAME')
-    basic_auth_password: Optional[str] = os.getenv('BASIC_AUTH_PASSWORD')
-    basic_auth_password_hash: Optional[str] = os.getenv('BASIC_AUTH_PASSWORD_HASH')
+    basic_auth_username: str | None = os.getenv('BASIC_AUTH_USERNAME')
+    basic_auth_password: str | None = os.getenv('BASIC_AUTH_PASSWORD')
+    basic_auth_password_hash: str | None = os.getenv('BASIC_AUTH_PASSWORD_HASH')
 
     # Token management
     session_secret_key: str = os.getenv('SESSION_SECRET_KEY', 'change-me')
@@ -149,18 +148,18 @@ class Config:
     refresh_token_lifetime_hours: int = int(os.getenv('REFRESH_TOKEN_LIFETIME_HOURS', 24))
 
     # OAuth settings
-    oauth_redirect_base_url: Optional[str] = os.getenv('OAUTH_REDIRECT_BASE_URL')
-    google_client_id: Optional[str] = os.getenv('GOOGLE_CLIENT_ID')
-    google_client_secret: Optional[str] = os.getenv('GOOGLE_CLIENT_SECRET')
-    github_client_id: Optional[str] = os.getenv('GITHUB_CLIENT_ID')
-    github_client_secret: Optional[str] = os.getenv('GITHUB_CLIENT_SECRET')
+    oauth_redirect_base_url: str | None = os.getenv('OAUTH_REDIRECT_BASE_URL')
+    google_client_id: str | None = os.getenv('GOOGLE_CLIENT_ID')
+    google_client_secret: str | None = os.getenv('GOOGLE_CLIENT_SECRET')
+    github_client_id: str | None = os.getenv('GITHUB_CLIENT_ID')
+    github_client_secret: str | None = os.getenv('GITHUB_CLIENT_SECRET')
     oauth_state_ttl_minutes: int = int(os.getenv('OAUTH_STATE_TTL_MINUTES', 5))
-    oauth_scope_google: List[str] = field(
+    oauth_scope_google: list[str] = field(
         default_factory=lambda: _split_csv(
             os.getenv('GOOGLE_OAUTH_SCOPES', 'openid,email,profile')
         )
     )
-    oauth_scope_github: List[str] = field(
+    oauth_scope_github: list[str] = field(
         default_factory=lambda: _split_csv(
             os.getenv('GITHUB_OAUTH_SCOPES', 'read:user,user:email')
         )

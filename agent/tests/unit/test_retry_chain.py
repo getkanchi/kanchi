@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
@@ -10,7 +10,7 @@ class TestRetryChainTracking(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
     def test_enrich_with_retry_info_finds_parent(self):
         original_event = self.create_task_event_db(

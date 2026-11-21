@@ -1,13 +1,12 @@
 import logging
 from datetime import datetime
-from typing import List
 
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
+from constants import NON_TERMINAL_EVENT_TYPES, EventType
 from database import TaskEventDB
 from models import TaskEvent
-from constants import NON_TERMINAL_EVENT_TYPES, EventType
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +21,7 @@ class OrphanDetectionService:
         hostname: str,
         orphaned_at: datetime,
         grace_period_seconds: int = 2
-    ) -> List[TaskEventDB]:
+    ) -> list[TaskEventDB]:
         latest_events_subquery = self._build_latest_events_subquery(hostname)
         orphaned_tasks = self._find_non_terminal_tasks(latest_events_subquery)
 
@@ -41,7 +40,7 @@ class OrphanDetectionService:
             TaskEventDB.hostname == hostname
         ).group_by(TaskEventDB.task_id).subquery()
 
-    def _find_non_terminal_tasks(self, latest_events_subquery) -> List[TaskEventDB]:
+    def _find_non_terminal_tasks(self, latest_events_subquery) -> list[TaskEventDB]:
         non_terminal_values = [et.value for et in NON_TERMINAL_EVENT_TYPES]
         return self.session.query(TaskEventDB).join(
             latest_events_subquery,
@@ -55,7 +54,7 @@ class OrphanDetectionService:
 
     def _mark_tasks_as_orphaned(
         self,
-        orphaned_tasks: List[TaskEventDB],
+        orphaned_tasks: list[TaskEventDB],
         orphaned_at: datetime,
         grace_period_seconds: int
     ):
@@ -77,9 +76,9 @@ class OrphanDetectionService:
 
     def create_orphan_events(
         self,
-        orphaned_tasks: List[TaskEventDB],
+        orphaned_tasks: list[TaskEventDB],
         orphaned_at: datetime
-    ) -> List[TaskEvent]:
+    ) -> list[TaskEvent]:
         """
         Create orphan event objects from orphaned tasks.
 
@@ -109,7 +108,7 @@ class OrphanDetectionService:
 
     def broadcast_orphan_events(
         self,
-        orphaned_tasks: List[TaskEventDB],
+        orphaned_tasks: list[TaskEventDB],
         orphaned_at: datetime,
         connection_manager,
         workflow_engine

@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from database import RetryRelationshipDB, TaskRerunRelationshipDB
 from services.task_registry_service import TaskRegistryService
@@ -11,7 +11,7 @@ class TestTaskRegistryServiceStats(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = TaskRegistryService(self.session)
-        self.now = datetime.now(timezone.utc)
+        self.now = datetime.now(UTC)
 
     def test_failed_stat_counts_unaddressed_failures(self):
         self.create_task_event_db(

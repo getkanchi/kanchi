@@ -1,9 +1,10 @@
 import unittest
-from datetime import datetime, timezone
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from datetime import UTC, datetime
 
-from database import Base, DatabaseManager, TaskEventDB, WorkerEventDB, RetryRelationshipDB
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from database import Base, DatabaseManager, RetryRelationshipDB, TaskEventDB, WorkerEventDB
 from models import TaskEvent, WorkerEvent
 
 
@@ -36,7 +37,7 @@ class DatabaseTestCase(unittest.TestCase):
         **kwargs
     ) -> TaskEvent:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         return TaskEvent(
             task_id=task_id,
@@ -69,7 +70,7 @@ class DatabaseTestCase(unittest.TestCase):
         **kwargs
     ) -> TaskEventDB:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         event = TaskEventDB(
             task_id=task_id,
@@ -98,7 +99,7 @@ class DatabaseTestCase(unittest.TestCase):
         **kwargs
     ) -> WorkerEventDB:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         event = WorkerEventDB(
             hostname=hostname,

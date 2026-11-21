@@ -1,19 +1,21 @@
 """
 Sample Celery tasks for testing Kanchi monitoring capabilities.
 """
-import time
-import random
-import json
 import hashlib
+import json
+import random
 import sys
-from pathlib import Path
+import time
 from datetime import datetime
-from celery import Task, group, chain, chord
+from pathlib import Path
+
+from celery import Task, chain, chord, group
+
 from celery_app import app
 
 # Make local SDK available without installing a package.
 try:
-    from kanchi_sdk import send_kanchi_progress, define_kanchi_steps
+    from kanchi_sdk import define_kanchi_steps, send_kanchi_progress
 except Exception as exc:
     print(f"Warning: failed to import kanchi_sdk: {exc}")
     define_kanchi_steps = None
@@ -22,17 +24,17 @@ except Exception as exc:
 
 class CallbackTask(Task):
     """Task with callbacks for monitoring state changes."""
-    
+
     def on_success(self, retval, task_id, args, kwargs):
         """Called on successful execution."""
         print(f"Task {task_id} completed successfully with result: {retval}")
-    
+
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         """Called on task failure."""
         print(f"Task {task_id} failed with exception: {exc}")
 
 
-@app.task(name='tasks.simple_task', 
+@app.task(name='tasks.simple_task',
           kanchi_description='Adds two numbers with random failure for testing',
           kanchi_category='arithmetic',
           kanchi_example_args='[5, 3]')
@@ -76,10 +78,10 @@ def failing_task(self, should_fail=True):
     """
     attempt = self.request.retries + 1
     print(f"Attempt {attempt} of {self.max_retries + 1}")
-    
+
     if should_fail and attempt <= 2:
         raise self.retry(exc=Exception(f"Failed on attempt {attempt}"), countdown=2)
-    
+
     return f"Success on attempt {attempt}"
 
 
@@ -128,7 +130,7 @@ def cpu_intensive_task(n=1000000):
     for num in range(2, min(n, 10000)):
         if all(num % i != 0 for i in range(2, int(num ** 0.5) + 1)):
             primes.append(num)
-    
+
     result = hashlib.sha256(str(primes).encode()).hexdigest()
     return {'primes_found': len(primes), 'hash': result}
 
@@ -145,7 +147,7 @@ def io_intensive_task(file_operations=10):
         data = f"Operation {i}: {datetime.utcnow().isoformat()}"
         time.sleep(0.1)
         results.append(data)
-    
+
     return {'operations': file_operations, 'results': results[:5]}  # Return first 5 results
 
 
@@ -159,7 +161,7 @@ def memory_intensive_task(size_mb=10):
     data = []
     for _ in range(size_mb):
         data.append([random.random() for _ in range(131072)])  # 131072 * 8 bytes ≈ 1MB
-    
+
     result = sum(sum(chunk) for chunk in data)
     return {'size_mb': size_mb, 'result': result}
 
@@ -236,7 +238,7 @@ def error_types_task(self, error_type='timeout'):
     elif error_type == 'retry':
         if self.request.retries < 2:
             raise self.retry(exc=Exception(f"Retry attempt {self.request.retries + 1}"))
-    
+
     return f"No error for type: {error_type}"
 
 
@@ -248,7 +250,7 @@ def dynamic_task(**kwargs):
     Useful for testing dynamic task creation and variable argument handling.
     """
     result = {'received_args': kwargs}
-    
+
     # Process based on arguments
     if 'operation' in kwargs:
         op = kwargs['operation']
@@ -256,7 +258,7 @@ def dynamic_task(**kwargs):
             result['result'] = sum(kwargs['values'])
         elif op == 'concat' and 'strings' in kwargs:
             result['result'] = ''.join(kwargs['strings'])
-    
+
     result['processed_at'] = datetime.utcnow().isoformat()
     return result
 
@@ -609,17 +611,17 @@ def create_workflow_examples():
         chain_task_middle.s(),
         chain_task_end.s()
     )
-    
+
     workflow_group = group(
         group_task_item.s(i, f"data_{i}")
         for i in range(5)
     )
-    
+
     workflow_chord = chord(
         (group_task_item.s(i, f"item_{i}") for i in range(3)),
         chord_callback.s()
     )
-    
+
     return {
         'chain': workflow_chain,
         'group': workflow_group,
@@ -636,7 +638,7 @@ def trigger_workflow(workflow_type='chain'):
     """
     """Trigger different workflow patterns."""
     workflows = create_workflow_examples()
-    
+
     if workflow_type in workflows:
         result = workflows[workflow_type].apply_async()
         return {
@@ -644,5 +646,5 @@ def trigger_workflow(workflow_type='chain'):
             'workflow_id': str(result.id) if hasattr(result, 'id') else 'multiple',
             'status': 'triggered'
         }
-    
+
     return {'error': f'Unknown workflow type: {workflow_type}'}

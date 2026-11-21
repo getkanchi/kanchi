@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import logging
 import threading
-from typing import Callable, List
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, not_, or_, select
 from sqlalchemy.orm import Session
@@ -56,8 +56,8 @@ class RetentionService:
 
         try:
             policy = self.get_policy()
-            now = datetime.now(timezone.utc)
-            results: List[RetentionCleanupResult] = []
+            now = datetime.now(UTC)
+            results: list[RetentionCleanupResult] = []
             logger.info(
                 "Retention cleanup started: dry_run=%s now=%s "
                 "task_successful_days=%s task_unsuccessful_days=%s worker_events_days=%s "
@@ -200,7 +200,7 @@ def _empty_task_actions_cleanup(session: Session, cutoff: datetime, dry_run: boo
     return query.delete(synchronize_session=False)
 
 
-RETENTION_TARGETS: List[RetentionTarget] = [
+RETENTION_TARGETS: list[RetentionTarget] = [
     RetentionTarget(
         key="task_events_successful",
         label="Successful task events",

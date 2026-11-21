@@ -1,8 +1,8 @@
 import unittest
-from datetime import datetime, timezone, timedelta, date
+from datetime import UTC, date, datetime, timedelta
 
-from services.daily_stats_service import DailyStatsService
 from models import TaskEvent
+from services.daily_stats_service import DailyStatsService
 from tests.base import DatabaseTestCase
 
 
@@ -11,7 +11,7 @@ class TestDailyStatsService(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = DailyStatsService(self.session)
-        self.base_time = datetime(2024, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 6, 15, 12, 0, 0, tzinfo=UTC)
 
     def test_update_daily_stats_creates_new_record(self):
         task_event = self.create_task_event(
@@ -216,7 +216,7 @@ class TestDailyStatsService(DatabaseTestCase):
         self.service.update_daily_stats(later_event)
 
         stats = self.service.get_stats_for_date("tasks.example", date(2024, 6, 15))
-        self.assertEqual(stats.first_execution.replace(tzinfo=timezone.utc), self.base_time)
+        self.assertEqual(stats.first_execution.replace(tzinfo=UTC), self.base_time)
 
     def test_update_daily_stats_updates_last_execution(self):
         early_event = self.create_task_event(
@@ -235,7 +235,7 @@ class TestDailyStatsService(DatabaseTestCase):
         self.service.update_daily_stats(later_event)
 
         stats = self.service.get_stats_for_date("tasks.example", date(2024, 6, 15))
-        self.assertEqual(stats.last_execution.replace(tzinfo=timezone.utc), later_time)
+        self.assertEqual(stats.last_execution.replace(tzinfo=UTC), later_time)
 
     def test_update_daily_stats_separates_different_tasks(self):
         task1 = self.create_task_event(
@@ -264,12 +264,12 @@ class TestDailyStatsService(DatabaseTestCase):
         day1_event = self.create_task_event(
             task_name="tasks.example",
             event_type="task-received",
-            timestamp=datetime(2024, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+            timestamp=datetime(2024, 6, 15, 12, 0, 0, tzinfo=UTC)
         )
         day2_event = self.create_task_event(
             task_name="tasks.example",
             event_type="task-received",
-            timestamp=datetime(2024, 6, 16, 12, 0, 0, tzinfo=timezone.utc)
+            timestamp=datetime(2024, 6, 16, 12, 0, 0, tzinfo=UTC)
         )
 
         self.service.update_daily_stats(day1_event)
@@ -401,7 +401,7 @@ class TestDailyStatsService(DatabaseTestCase):
             event = self.create_task_event(
                 task_name="tasks.example",
                 event_type="task-received",
-                timestamp=datetime.now(timezone.utc) - timedelta(days=i)
+                timestamp=datetime.now(UTC) - timedelta(days=i)
             )
             self.service.update_daily_stats(event)
 
@@ -412,8 +412,8 @@ class TestDailyStatsService(DatabaseTestCase):
         self.assertEqual(summary['total_executions'], 3)
 
     def test_get_task_trend_summary_calculates_success_rate(self):
-        today = datetime.now(timezone.utc).date()
-        base = datetime.now(timezone.utc)
+        today = datetime.now(UTC).date()
+        base = datetime.now(UTC)
 
         for i in range(8):
             self.service.update_daily_stats(self.create_task_event(
@@ -445,7 +445,7 @@ class TestDailyStatsService(DatabaseTestCase):
         self.assertEqual(summary['avg_failure_rate'], 25.0)
 
     def test_get_task_trend_summary_calculates_avg_runtime(self):
-        base = datetime.now(timezone.utc)
+        base = datetime.now(UTC)
 
         self.service.update_daily_stats(self.create_task_event(
             task_name="tasks.example",

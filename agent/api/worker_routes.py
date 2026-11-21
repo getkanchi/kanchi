@@ -1,14 +1,14 @@
 """API routes for worker-related endpoints."""
 
-from datetime import datetime, timezone
-from typing import List
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from services import WorkerService
-from models import WorkerInfo
 from config import Config
+from models import WorkerInfo
 from security.dependencies import get_auth_dependency
+from services import WorkerService
 
 
 def create_router(app_state) -> APIRouter:
@@ -29,20 +29,20 @@ def create_router(app_state) -> APIRouter:
             yield session
 
 
-    @router.get("/workers", response_model=List[WorkerInfo])
+    @router.get("/workers", response_model=list[WorkerInfo])
     async def get_workers():
         """Get information about all workers."""
         if not app_state.monitor_instance:
             return []
-        
+
         workers_data = app_state.monitor_instance.get_workers_info()
         worker_list = []
-        
+
         for hostname, data in workers_data.items():
             worker_info = WorkerInfo(
                 hostname=hostname,
                 status=data.get('status', 'unknown'),
-                timestamp=data.get('timestamp', datetime.now(timezone.utc)),
+                timestamp=data.get('timestamp', datetime.now(UTC)),
                 active_tasks=data.get('active', 0),
                 processed_tasks=data.get('processed', 0),
                 sw_ident=data.get('sw_ident'),
@@ -52,7 +52,7 @@ def create_router(app_state) -> APIRouter:
                 freq=data.get('freq')
             )
             worker_list.append(worker_info)
-        
+
         return worker_list
 
 
@@ -61,16 +61,16 @@ def create_router(app_state) -> APIRouter:
         """Get information about a specific worker."""
         if not app_state.monitor_instance:
             raise HTTPException(status_code=404, detail="Monitor not initialized")
-        
+
         workers_data = app_state.monitor_instance.get_workers_info()
         if hostname not in workers_data:
             raise HTTPException(status_code=404, detail="Worker not found")
-        
+
         data = workers_data[hostname]
         return WorkerInfo(
             hostname=hostname,
             status=data.get('status', 'unknown'),
-            timestamp=data.get('timestamp', datetime.now(timezone.utc)),
+            timestamp=data.get('timestamp', datetime.now(UTC)),
             active_tasks=data.get('active', 0),
             processed_tasks=data.get('processed', 0),
             sw_ident=data.get('sw_ident'),

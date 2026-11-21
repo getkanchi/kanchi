@@ -1,9 +1,10 @@
 """
 Celery application for testing Kanchi monitoring.
 """
+import os
+
 from celery import Celery
 from kombu import Queue
-import os
 
 # Get environment variables - defaults work for localhost connections
 BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'amqp://guest:guest@localhost:5672//')

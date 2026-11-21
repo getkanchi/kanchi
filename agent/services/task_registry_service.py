@@ -3,8 +3,7 @@
 import logging
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import String, and_, case, cast, func
 from sqlalchemy.orm import Session
@@ -102,9 +101,9 @@ class TaskRegistryService:
 
     def list_tasks(
         self,
-        tag: Optional[str] = None,
-        name_filter: Optional[str] = None
-    ) -> List[TaskRegistryResponse]:
+        tag: str | None = None,
+        name_filter: str | None = None
+    ) -> list[TaskRegistryResponse]:
         """
         List all registered tasks with optional filters.
 
@@ -126,7 +125,7 @@ class TaskRegistryService:
         tasks = query.order_by(TaskRegistryDB.last_seen.desc()).all()
         return [TaskRegistryResponse.model_validate(task) for task in tasks]
 
-    def get_task(self, task_name: str) -> Optional[TaskRegistryResponse]:
+    def get_task(self, task_name: str) -> TaskRegistryResponse | None:
         """
         Get a specific task by name.
 
@@ -150,7 +149,7 @@ class TaskRegistryService:
         self,
         task_name: str,
         update_data: TaskRegistryUpdate
-    ) -> Optional[TaskRegistryResponse]:
+    ) -> TaskRegistryResponse | None:
         """
         Update task metadata (human_readable_name, description, tags).
 
@@ -183,7 +182,7 @@ class TaskRegistryService:
             if update_data.tags is not None:
                 task.tags = update_data.tags
 
-            task.updated_at = datetime.now(timezone.utc)
+            task.updated_at = datetime.now(UTC)
 
             self.session.commit()
             return TaskRegistryResponse.model_validate(task)
@@ -209,7 +208,7 @@ class TaskRegistryService:
         Returns:
             TaskRegistryStats object with execution statistics
         """
-        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        since = datetime.now(UTC) - timedelta(hours=hours)
 
         base_query = self.session.query(TaskEventDB).filter(
             and_(
@@ -285,7 +284,7 @@ class TaskRegistryService:
             last_execution=result.last_execution
         )
 
-    def get_all_tags(self) -> List[str]:
+    def get_all_tags(self) -> list[str]:
         """
         Get all unique tags across all tasks.
 
@@ -319,7 +318,7 @@ class TaskRegistryService:
         Returns:
             TaskTimelineResponse with bucketed execution counts
         """
-        end_time = datetime.now(timezone.utc)
+        end_time = datetime.now(UTC)
         start_time = end_time - timedelta(hours=hours)
         bucket_seconds = bucket_size_minutes * 60
         num_buckets = int((hours * 60) / bucket_size_minutes)
@@ -449,7 +448,7 @@ class TaskRegistryService:
             Exception: If database operation fails
         """
         try:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             new_task = TaskRegistryDB(
                 id=str(uuid.uuid4()),
                 name=task_name,
@@ -481,7 +480,7 @@ class TaskRegistryService:
             self.session.query(TaskRegistryDB).filter(
                 TaskRegistryDB.name == task_name
             ).update({
-                'last_seen': datetime.now(timezone.utc)
+                'last_seen': datetime.now(UTC)
             })
             self.session.commit()
         except Exception as e:

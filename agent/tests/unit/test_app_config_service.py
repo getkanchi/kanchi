@@ -1,20 +1,20 @@
 import unittest
 
+from database import AppSettingDB
+from models import AppSettingUpdate, RetentionLastRun
 from services.app_config_service import (
-    AppConfigService,
-    TASK_ISSUE_LOOKBACK_KEY,
-    RETENTION_TASK_SUCCESSFUL_DAYS_KEY,
-    RETENTION_TASK_UNSUCCESSFUL_DAYS_KEY,
     RETENTION_SCHEDULE_ENABLED_KEY,
     RETENTION_SCHEDULE_HOUR_KEY,
     RETENTION_SCHEDULE_MINUTE_KEY,
     RETENTION_SCHEDULE_MONTH_DAY_KEY,
     RETENTION_SCHEDULE_PRESET_KEY,
     RETENTION_SCHEDULE_WEEKDAY_KEY,
+    RETENTION_TASK_SUCCESSFUL_DAYS_KEY,
+    RETENTION_TASK_UNSUCCESSFUL_DAYS_KEY,
+    TASK_ISSUE_LOOKBACK_KEY,
+    AppConfigService,
 )
-from models import AppSettingUpdate, RetentionLastRun
 from tests.base import DatabaseTestCase
-from database import AppSettingDB
 
 
 class TestAppConfigService(DatabaseTestCase):

@@ -1,20 +1,20 @@
 """Integration tests for preventing infinite workflow retry loops."""
 
+import os
+import sys
 import unittest
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
-import sys
-import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from tests.base import DatabaseTestCase
-from services.actions.retry_action import RetryActionHandler
-from services.workflow_service import WorkflowService
-from services.task_service import TaskService
 from database import WorkflowDB, WorkflowExecutionDB
 from models import CircuitBreakerConfig
+from services.actions.retry_action import RetryActionHandler
+from services.task_service import TaskService
+from services.workflow_service import WorkflowService
+from tests.base import DatabaseTestCase
 
 
 class TestInfiniteLoopPrevention(DatabaseTestCase):
@@ -117,7 +117,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                     trigger_event=context,
                     status="completed",
                     circuit_breaker_key=root_id,
-                    triggered_at=datetime.now(timezone.utc)
+                    triggered_at=datetime.now(UTC)
                 )
                 self.session.add(execution)
                 self.session.commit()
@@ -181,7 +181,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 trigger_event=context,
                 status="completed",
                 circuit_breaker_key=root_id,
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC)
             )
             self.session.add(execution)
             self.session.commit()

@@ -1,27 +1,26 @@
 import threading
-from datetime import datetime, timezone
-from typing import Dict, Tuple, Optional
+from datetime import UTC, datetime
 
 from prometheus_client import Counter, Gauge, Histogram
 
-from constants import EventType, COMPLETED_EVENT_TYPES
+from constants import COMPLETED_EVENT_TYPES, EventType
 from models import TaskEvent, WorkerEvent
 
 
-def _timestamp(dt: Optional[datetime]) -> float:
+def _timestamp(dt: datetime | None) -> float:
     """Convert datetime to UTC timestamp."""
     if dt is None:
-        return datetime.now(timezone.utc).timestamp()
+        return datetime.now(UTC).timestamp()
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.timestamp()
 
 
-def _safe_task_name(task_name: Optional[str]) -> str:
+def _safe_task_name(task_name: str | None) -> str:
     return task_name or "unknown"
 
 
-def _safe_worker(worker: Optional[str]) -> str:
+def _safe_worker(worker: str | None) -> str:
     return worker or "unknown"
 
 
@@ -58,10 +57,10 @@ class MetricsCollector:
             ["worker"],
         )
 
-        self._received_at: Dict[str, float] = {}
-        self._started_at: Dict[str, float] = {}
-        self._prefetched_counts: Dict[Tuple[str, str], int] = {}
-        self._active_counts: Dict[str, int] = {}
+        self._received_at: dict[str, float] = {}
+        self._started_at: dict[str, float] = {}
+        self._prefetched_counts: dict[tuple[str, str], int] = {}
+        self._active_counts: dict[str, int] = {}
         self._lock = threading.Lock()
 
     def record_task_event(self, task_event: TaskEvent):

@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 from database import RetryRelationshipDB, TaskEventDB
 from services.task_service import TaskService
@@ -11,7 +11,7 @@ class TestGetUnretriedOrphanedTasks(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
     def _orphaned(self, task_id, event_type="task-started", offset_seconds=0):
         """Helper: create a task_events row marked as orphaned."""

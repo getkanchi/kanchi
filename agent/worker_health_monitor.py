@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from database import DatabaseManager
 from event_handler import EventHandler
@@ -59,7 +59,7 @@ class WorkerHealthMonitor:
 
     def _check_worker_health(self):
         """Check all workers for staleness and mark offline workers."""
-        current_time = datetime.now(timezone.utc)
+        current_time = datetime.now(UTC)
         timeout_threshold = current_time - timedelta(seconds=self.worker_timeout)
 
         workers = self.monitor_instance.get_workers_info()

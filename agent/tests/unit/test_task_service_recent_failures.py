@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from database import TaskRerunRelationshipDB
 from services.task_service import TaskService
@@ -11,7 +11,7 @@ class TestTaskServiceRecentFailedTasks(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
-        self.now = datetime.now(timezone.utc)
+        self.now = datetime.now(UTC)
 
     def test_returns_only_recent_failed_tasks(self):
         recent_failure_time = self.now - timedelta(hours=1)

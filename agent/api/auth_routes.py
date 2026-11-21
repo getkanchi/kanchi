@@ -2,8 +2,8 @@
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Optional, Iterable, List, Set
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -20,7 +20,7 @@ from models import (
     RefreshRequest,
     UserInfo,
 )
-from security.auth import AuthError, AuthenticatedUser
+from security.auth import AuthenticatedUser, AuthError
 from services import AuthService
 
 logger = logging.getLogger(__name__)
@@ -150,8 +150,8 @@ def create_router(app_state) -> APIRouter:
     @router.get("/oauth/{provider}/authorize")
     async def oauth_authorize(  # type: ignore[override]
         provider: str,
-        redirect_to: Optional[str] = Query(default=None),
-        session_id: Optional[str] = Query(default=None),
+        redirect_to: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
         auth_service: AuthService = Depends(require_auth_service),
     ):
         try:
@@ -169,10 +169,10 @@ def create_router(app_state) -> APIRouter:
     async def oauth_callback(  # type: ignore[override]
         provider: str,
         request: Request,
-        code: Optional[str] = Query(default=None),
-        state: Optional[str] = Query(default=None),
-        error: Optional[str] = Query(default=None),
-        session_id: Optional[str] = Query(default=None),
+        code: str | None = Query(default=None),
+        state: str | None = Query(default=None),
+        error: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
         auth_service: AuthService = Depends(require_auth_service),
     ):
         config = get_config()
@@ -228,7 +228,7 @@ def _login_result_to_response(result) -> LoginResponse:
 
 
 def _login_result_to_dict(result) -> dict:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     access_expires_in = max(0, int((result.access_token_expires_at - now).total_seconds()))
     refresh_expires_in = max(0, int((result.refresh_token_expires_at - now).total_seconds()))
 
@@ -253,7 +253,7 @@ def _login_result_to_dict(result) -> dict:
 
 
 def _oauth_error_response(
-    message: str, allowed_origins: List[str], state: Optional[str] = None
+    message: str, allowed_origins: list[str], state: str | None = None
 ) -> HTMLResponse:
     html_content = _build_oauth_callback_html(
         {"error": message}, redirect="", allowed_origins=allowed_origins, state=state
@@ -262,7 +262,7 @@ def _oauth_error_response(
 
 
 def _build_oauth_callback_html(
-    payload: dict, redirect: str, allowed_origins: Iterable[str], state: Optional[str] = None
+    payload: dict, redirect: str, allowed_origins: Iterable[str], state: str | None = None
 ) -> str:
     # These values are embedded in a script, including provider-supplied error text.
     def script_json(value) -> str:
@@ -349,7 +349,7 @@ def _build_oauth_callback_html(
 </html>"""
 
 
-def _resolve_redirect_target(redirect_to: Optional[str], config: Config, request: Request) -> str:
+def _resolve_redirect_target(redirect_to: str | None, config: Config, request: Request) -> str:
     """Return an absolute redirect target or empty string when unavailable."""
     if not redirect_to:
         return config.oauth_redirect_base_url or ""
@@ -361,9 +361,9 @@ def _resolve_redirect_target(redirect_to: Optional[str], config: Config, request
     return redirect_to
 
 
-def _resolve_post_message_origins(config: Config, redirect_target: Optional[str], request: Request) -> List[str]:
+def _resolve_post_message_origins(config: Config, redirect_target: str | None, request: Request) -> list[str]:
     """Build a deterministic list of origins we allow for postMessage targets."""
-    origins: Set[str] = set()
+    origins: set[str] = set()
 
     request_origin = f"{request.url.scheme}://{request.url.netloc}"
     origins.add(request_origin)
@@ -386,7 +386,7 @@ def _resolve_post_message_origins(config: Config, redirect_target: Optional[str]
     return sorted(origins)
 
 
-def _extract_origin(value: str) -> Optional[str]:
+def _extract_origin(value: str) -> str | None:
     """Extract the scheme/host pair from a URL-like string."""
     if not value:
         return None

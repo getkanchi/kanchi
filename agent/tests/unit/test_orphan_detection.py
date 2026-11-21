@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 from services.orphan_detection_service import OrphanDetectionService
 from tests.base import DatabaseTestCase
@@ -10,7 +10,7 @@ class TestOrphanDetectionService(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.service = OrphanDetectionService(self.session)
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
     def test_find_orphaned_tasks_basic(self):
         self.create_task_event_db(

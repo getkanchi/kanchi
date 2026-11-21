@@ -5,8 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from calendar import monthrange
-from datetime import datetime, time, timezone
-from typing import Optional
+from datetime import UTC, datetime, time
 
 from database import DatabaseManager
 from models import RetentionLastRun, RetentionScheduleConfig
@@ -23,7 +22,7 @@ class RetentionSchedulerService:
         self.db_manager = db_manager
         self.poll_interval_seconds = poll_interval_seconds
         self._stop_event = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -40,9 +39,9 @@ class RetentionSchedulerService:
             self._thread.join(timeout=5)
         logger.info("Retention scheduler stopped")
 
-    def run_once_if_due(self, now: Optional[datetime] = None) -> bool:
+    def run_once_if_due(self, now: datetime | None = None) -> bool:
         """Run cleanup once when enabled and due. Returns True when cleanup ran."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         with self.db_manager.get_session() as session:
             config_service = AppConfigService(session)
             schedule = config_service.get_retention_schedule_config()
@@ -78,7 +77,7 @@ class RetentionSchedulerService:
 
     def run_cleanup(self):
         """Run one live retention cleanup."""
-        started_at = datetime.now(timezone.utc)
+        started_at = datetime.now(UTC)
         logger.info("Automatic retention cleanup starting: started_at=%s", started_at.isoformat())
         try:
             with self.db_manager.get_session() as session:
@@ -89,7 +88,7 @@ class RetentionSchedulerService:
 
             with self.db_manager.get_session() as session:
                 result = RetentionService(session).cleanup(dry_run=False)
-                finished_at = datetime.now(timezone.utc)
+                finished_at = datetime.now(UTC)
                 AppConfigService(session).set_retention_last_run(
                     RetentionLastRun(
                         status="success",
@@ -115,7 +114,7 @@ class RetentionSchedulerService:
                     RetentionLastRun(
                         status="error",
                         started_at=started_at,
-                        finished_at=datetime.now(timezone.utc),
+                        finished_at=datetime.now(UTC),
                         error=str(exc),
                     )
             )
@@ -133,7 +132,7 @@ class RetentionSchedulerService:
     def is_due(schedule: RetentionScheduleConfig, last_run: RetentionLastRun, now: datetime) -> bool:
         """Return whether a schedule is due at the given UTC time."""
         if now.tzinfo is None:
-            now = now.replace(tzinfo=timezone.utc)
+            now = now.replace(tzinfo=UTC)
 
         finished_at = RetentionSchedulerService._finished_at(last_run)
         if schedule.preset == "hourly":
@@ -151,7 +150,7 @@ class RetentionSchedulerService:
         scheduled_today = datetime.combine(
             now.date(),
             time(hour=schedule.hour, minute=schedule.minute),
-            tzinfo=timezone.utc,
+            tzinfo=UTC,
         )
         if schedule.preset == "daily":
             if now < scheduled_today:
@@ -206,14 +205,14 @@ class RetentionSchedulerService:
         return RetentionSchedulerService._is_after_last_run(scheduled_today, finished_at)
 
     @staticmethod
-    def _finished_at(last_run: RetentionLastRun) -> Optional[datetime]:
+    def _finished_at(last_run: RetentionLastRun) -> datetime | None:
         finished_at = last_run.finished_at or last_run.started_at
         if finished_at and finished_at.tzinfo is None:
-            return finished_at.replace(tzinfo=timezone.utc)
+            return finished_at.replace(tzinfo=UTC)
         return finished_at
 
     @staticmethod
-    def _is_after_last_run(scheduled_at: datetime, finished_at: Optional[datetime]) -> bool:
+    def _is_after_last_run(scheduled_at: datetime, finished_at: datetime | None) -> bool:
         if finished_at is None:
             logger.info("Retention scheduler due: no previous automatic cleanup run recorded")
             return True

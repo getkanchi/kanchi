@@ -2,19 +2,19 @@
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from database import AppSettingDB
 from models import (
+    AppConfigSnapshot,
     AppSetting,
     AppSettingUpdate,
-    AppConfigSnapshot,
-    TaskIssueConfig,
     DataRetentionConfig,
     RetentionLastRun,
     RetentionScheduleConfig,
+    TaskIssueConfig,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ RETENTION_SCHEDULE_MONTH_DAY_KEY = "data_retention.schedule.month_day"
 RETENTION_SCHEDULE_TIMEZONE_KEY = "data_retention.schedule.timezone"
 RETENTION_LAST_RUN_KEY = "data_retention.last_run"
 
-DEFAULT_SETTING_DEFINITIONS: Dict[str, Dict[str, Any]] = {
+DEFAULT_SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
     TASK_ISSUE_LOOKBACK_KEY: {
         "default": 24,
         "value_type": "number",
@@ -209,7 +209,7 @@ class AppConfigService:
         if created:
             self.session.commit()
 
-    def _definition_for_key(self, key: str) -> Dict[str, Any]:
+    def _definition_for_key(self, key: str) -> dict[str, Any]:
         return DEFAULT_SETTING_DEFINITIONS.get(key, {})
 
     def _normalize_boolean(self, value: Any) -> bool:
@@ -223,7 +223,7 @@ class AppConfigService:
                 return False
         raise ValueError("Boolean setting must be true/false")
 
-    def _normalize_number(self, value: Any) -> Tuple[Any, float]:
+    def _normalize_number(self, value: Any) -> tuple[Any, float]:
         if isinstance(value, (int, float)):
             return value, float(value)
         if isinstance(value, str):
@@ -236,7 +236,7 @@ class AppConfigService:
                 raise ValueError("Numeric setting must be a number") from exc
         raise ValueError("Numeric setting must be a number")
 
-    def _validate_value(self, key: str, value: Any, explicit_type: Optional[str]) -> Tuple[Any, str]:
+    def _validate_value(self, key: str, value: Any, explicit_type: str | None) -> tuple[Any, str]:
         definition = self._definition_for_key(key)
         target_type = explicit_type or definition.get("value_type", "string")
 
@@ -278,7 +278,7 @@ class AppConfigService:
             updated_at=setting.updated_at,
         )
 
-    def list_settings(self) -> List[AppSetting]:
+    def list_settings(self) -> list[AppSetting]:
         self.ensure_defaults()
         settings = (
             self.session.query(AppSettingDB)
@@ -287,7 +287,7 @@ class AppConfigService:
         )
         return [self._db_to_model(setting) for setting in settings]
 
-    def get_setting(self, key: str) -> Optional[AppSetting]:
+    def get_setting(self, key: str) -> AppSetting | None:
         self.ensure_defaults()
         setting = self.session.query(AppSettingDB).filter_by(key=key).first()
         if not setting:

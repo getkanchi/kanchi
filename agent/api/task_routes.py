@@ -2,25 +2,31 @@
 
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, Header, Query
-from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from datetime import UTC, datetime
+from typing import Any
 
-from services import TaskService, EnvironmentService, SessionService, AppConfigService, ProgressService
-from database import TaskEventDB
-from models import TaskEvent, TaskProgressSnapshot
-from database import ensure_utc_isoformat
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
 from config import Config
+from database import TaskEventDB, ensure_utc_isoformat
+from models import TaskEvent, TaskProgressSnapshot
 from security.auth import AuthenticatedUser
 from security.dependencies import get_auth_dependency
+from services import (
+    AppConfigService,
+    EnvironmentService,
+    ProgressService,
+    SessionService,
+    TaskService,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class ResolveTaskRequest(BaseModel):
-    resolved_by: Optional[str] = None
+    resolved_by: str | None = None
 
 
 def create_router(app_state) -> APIRouter:
@@ -43,8 +49,8 @@ def create_router(app_state) -> APIRouter:
 
     def get_active_env(
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep)
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
     ):
         """Dependency to get active environment from session."""
         if not x_session_id:
@@ -64,21 +70,21 @@ def create_router(app_state) -> APIRouter:
         return env_service.get_environment(env_id)
 
 
-    @router.get("/events/recent", response_model=Dict[str, Any])
+    @router.get("/events/recent", response_model=dict[str, Any])
     def get_recent_events(
         limit: int = 100,
         page: int = 0,
         aggregate: bool = True,
-        sort_by: Optional[str] = None,
+        sort_by: str | None = None,
         sort_order: str = "desc",
-        search: Optional[str] = None,
-        filters: Optional[str] = None,
-        start_time: Optional[str] = None,
-        end_time: Optional[str] = None,
-        filter_state: Optional[str] = None,
-        filter_worker: Optional[str] = None,
-        filter_task: Optional[str] = None,
-        filter_queue: Optional[str] = None,
+        search: str | None = None,
+        filters: str | None = None,
+        start_time: str | None = None,
+        end_time: str | None = None,
+        filter_state: str | None = None,
+        filter_worker: str | None = None,
+        filter_task: str | None = None,
+        filter_queue: str | None = None,
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
     ):
@@ -103,7 +109,7 @@ def create_router(app_state) -> APIRouter:
         )
 
 
-    @router.get("/events/{task_id}", response_model=List[TaskEvent])
+    @router.get("/events/{task_id}", response_model=list[TaskEvent])
     def get_task_events(task_id: str, session: Session = Depends(get_db)):
         """Get all events for a specific task."""
         task_service = TaskService(session)
@@ -130,7 +136,7 @@ def create_router(app_state) -> APIRouter:
         )
 
 
-    @router.get("/tasks/active", response_model=List[TaskEvent])
+    @router.get("/tasks/active", response_model=list[TaskEvent])
     def get_active_tasks(
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
@@ -141,7 +147,7 @@ def create_router(app_state) -> APIRouter:
         return active_events
 
 
-    @router.get("/tasks/orphaned", response_model=List[TaskEvent])
+    @router.get("/tasks/orphaned", response_model=list[TaskEvent])
     def get_orphaned_tasks(
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
@@ -150,9 +156,9 @@ def create_router(app_state) -> APIRouter:
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_unretried_orphaned_tasks()
 
-    @router.get("/tasks/failed/recent", response_model=List[TaskEvent])
+    @router.get("/tasks/failed/recent", response_model=list[TaskEvent])
     def get_recent_failed_tasks(
-        hours: Optional[int] = Query(
+        hours: int | None = Query(
             default=None,
             ge=1,
             le=168,
@@ -178,9 +184,9 @@ def create_router(app_state) -> APIRouter:
     @router.post("/tasks/{task_id}/resolve")
     def resolve_task(
         task_id: str,
-        payload: Optional[ResolveTaskRequest] = None,
+        payload: ResolveTaskRequest | None = None,
         session: Session = Depends(get_db),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
     ):
         """Manually mark a task as resolved without altering its state."""
         task_service = TaskService(session)
@@ -258,7 +264,7 @@ def create_router(app_state) -> APIRouter:
             queue=queue_name,
             task_id=new_task_id  # Use our pre-generated ID
         )
-        
+
         return {
             "status": "success",
             "message": "Task retried successfully",
@@ -266,7 +272,7 @@ def create_router(app_state) -> APIRouter:
             "new_task_id": new_task_id,
             "task_name": original_task.task_name,
             "was_orphaned": orphaned_task is not None,
-            "timestamp": datetime.now(timezone.utc).isoformat()
+            "timestamp": datetime.now(UTC).isoformat()
         }
 
     return router

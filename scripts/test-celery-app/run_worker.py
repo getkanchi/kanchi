@@ -2,13 +2,13 @@
 """
 Script to run Celery worker with different configurations.
 """
+import argparse
 import os
 import sys
-import argparse
-from celery_app import app
 
 # Import tasks to register them
 import tasks  # noqa: F401
+from celery_app import app
 
 
 def main():
@@ -37,9 +37,9 @@ def main():
     parser.add_argument('--events', '-E',
                        action='store_true',
                        help='Send task events for monitoring')
-    
+
     args = parser.parse_args()
-    
+
     # Build worker arguments
     worker_args = [
         'worker',
@@ -48,16 +48,16 @@ def main():
         '--queues', args.queues,
         '--pool', args.pool,
     ]
-    
+
     if args.hostname:
         worker_args.extend(['--hostname', args.hostname])
-    
+
     if args.autoscale:
         worker_args.extend(['--autoscale', args.autoscale])
-    
+
     if args.events:
         worker_args.append('--events')
-    
+
     app.worker_main(argv=worker_args)
 
 

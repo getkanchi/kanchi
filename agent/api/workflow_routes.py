@@ -1,20 +1,20 @@
 """API routes for workflow management."""
 
-from typing import List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from config import Config
 from models import (
-    WorkflowDefinition,
     WorkflowCreateRequest,
+    WorkflowDefinition,
+    WorkflowExecutionRecord,
     WorkflowUpdateRequest,
-    WorkflowExecutionRecord
 )
-from services.workflow_service import WorkflowService
+from security.dependencies import get_auth_dependency
 from services.action_executor import ActionExecutor
 from services.workflow_catalog import TRIGGER_METADATA
-from config import Config
-from security.dependencies import get_auth_dependency
+from services.workflow_service import WorkflowService
 
 
 def create_router(app_state) -> APIRouter:
@@ -57,10 +57,10 @@ def create_router(app_state) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(e))
         return workflow
 
-    @router.get("", response_model=List[WorkflowDefinition])
+    @router.get("", response_model=list[WorkflowDefinition])
     def list_workflows(
         enabled_only: bool = False,
-        trigger_type: Optional[str] = None,
+        trigger_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
         session: Session = Depends(get_db)
@@ -121,7 +121,7 @@ def create_router(app_state) -> APIRouter:
 
     # ==================== Workflow Executions ====================
 
-    @router.get("/{workflow_id}/executions", response_model=List[WorkflowExecutionRecord])
+    @router.get("/{workflow_id}/executions", response_model=list[WorkflowExecutionRecord])
     def get_workflow_executions(
         workflow_id: str,
         limit: int = 100,
@@ -144,9 +144,9 @@ def create_router(app_state) -> APIRouter:
 
         return executions
 
-    @router.get("/executions/recent", response_model=List[WorkflowExecutionRecord])
+    @router.get("/executions/recent", response_model=list[WorkflowExecutionRecord])
     def get_recent_executions(
-        status: Optional[str] = None,
+        status: str | None = None,
         limit: int = 100,
         offset: int = 0,
         session: Session = Depends(get_db)

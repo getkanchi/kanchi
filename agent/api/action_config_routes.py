@@ -1,17 +1,13 @@
 """API routes for action configuration management."""
 
-from typing import List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from models import (
-    ActionConfigDefinition,
-    ActionConfigCreateRequest,
-    ActionConfigUpdateRequest
-)
-from services.action_config_service import ActionConfigService
 from config import Config
+from models import ActionConfigCreateRequest, ActionConfigDefinition, ActionConfigUpdateRequest
 from security.dependencies import get_auth_dependency
+from services.action_config_service import ActionConfigService
 
 
 def create_router(app_state) -> APIRouter:
@@ -41,9 +37,9 @@ def create_router(app_state) -> APIRouter:
         config = config_service.create_config(config_data)
         return config
 
-    @router.get("", response_model=List[ActionConfigDefinition])
+    @router.get("", response_model=list[ActionConfigDefinition])
     def list_action_configs(
-        action_type: Optional[str] = None,
+        action_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
         session: Session = Depends(get_db)

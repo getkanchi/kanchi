@@ -5,12 +5,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from monitor import (
-    CeleryEventMonitor,
     _RECONNECT_BASE_DELAY,
     _RECONNECT_MAX_DELAY,
     _RECONNECT_MULTIPLIER,
+    CeleryEventMonitor,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers

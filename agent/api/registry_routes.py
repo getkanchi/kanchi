@@ -1,21 +1,21 @@
 """API routes for task registry endpoints."""
 
-from typing import List, Optional
 from datetime import date, datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, Query, Header
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from services import TaskRegistryService, DailyStatsService, SessionService, EnvironmentService
-from models import (
-    TaskRegistryResponse,
-    TaskRegistryUpdate,
-    TaskRegistryStats,
-    TaskDailyStatsResponse,
-    TaskTimelineResponse
-)
 from config import Config
+from models import (
+    TaskDailyStatsResponse,
+    TaskRegistryResponse,
+    TaskRegistryStats,
+    TaskRegistryUpdate,
+    TaskTimelineResponse,
+)
 from security.auth import AuthenticatedUser
 from security.dependencies import get_auth_dependency
+from services import DailyStatsService, EnvironmentService, SessionService, TaskRegistryService
 
 
 def create_router(app_state) -> APIRouter:
@@ -38,8 +38,8 @@ def create_router(app_state) -> APIRouter:
 
     def get_active_env(
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep)
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
     ):
         """Dependency to get active environment from session."""
         if not x_session_id:
@@ -58,10 +58,10 @@ def create_router(app_state) -> APIRouter:
         env_service = EnvironmentService(session)
         return env_service.get_environment(env_id)
 
-    @router.get("/tasks", response_model=List[TaskRegistryResponse])
+    @router.get("/tasks", response_model=list[TaskRegistryResponse])
     def list_tasks(
-        tag: Optional[str] = None,
-        name: Optional[str] = None,
+        tag: str | None = None,
+        name: str | None = None,
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
     ):
@@ -169,7 +169,7 @@ def create_router(app_state) -> APIRouter:
             bucket_size_minutes=bucket_size_minutes
         )
 
-    @router.get("/tags", response_model=List[str])
+    @router.get("/tags", response_model=list[str])
     def get_all_tags(
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
@@ -178,12 +178,12 @@ def create_router(app_state) -> APIRouter:
         registry_service = TaskRegistryService(session, active_env=active_env)
         return registry_service.get_all_tags()
 
-    @router.get("/tasks/{task_name}/daily-stats", response_model=List[TaskDailyStatsResponse])
+    @router.get("/tasks/{task_name}/daily-stats", response_model=list[TaskDailyStatsResponse])
     def get_task_daily_stats(
         task_name: str,
-        start_date: Optional[date] = Query(None, description="Start date (YYYY-MM-DD)"),
-        end_date: Optional[date] = Query(None, description="End date (YYYY-MM-DD)"),
-        days: Optional[int] = Query(30, description="Number of days to look back (if no dates specified)"),
+        start_date: date | None = Query(None, description="Start date (YYYY-MM-DD)"),
+        end_date: date | None = Query(None, description="End date (YYYY-MM-DD)"),
+        days: int | None = Query(30, description="Number of days to look back (if no dates specified)"),
         session: Session = Depends(get_db),
         active_env = Depends(get_active_env)
     ):
@@ -236,7 +236,7 @@ def create_router(app_state) -> APIRouter:
         daily_stats_service = DailyStatsService(session)
         return daily_stats_service.get_task_trend_summary(task_name, days=days)
 
-    @router.get("/daily-stats/{target_date}", response_model=List[TaskDailyStatsResponse])
+    @router.get("/daily-stats/{target_date}", response_model=list[TaskDailyStatsResponse])
     def get_all_tasks_stats_for_date(
         target_date: date,
         session: Session = Depends(get_db)

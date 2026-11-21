@@ -1,34 +1,35 @@
 """Database models and session management for Kanchi."""
 
-from datetime import datetime, timezone
-from typing import Dict, Any
+import json
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from typing import Any
+
 from sqlalchemy import (
-    create_engine,
-    Column,
-    String,
-    Integer,
-    Float,
-    Boolean,
-    DateTime,
-    Date,
     JSON,
-    Text,
-    Index,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
     ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
     UniqueConstraint,
+    create_engine,
 )
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session, relationship
-from sqlalchemy.pool import StaticPool, NullPool
-from contextlib import contextmanager
-import json
+from sqlalchemy.orm import Session, relationship, sessionmaker
+from sqlalchemy.pool import NullPool, StaticPool
 
 Base = declarative_base()
 
 
 def utc_now():
     """Return current UTC time with timezone info."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def ensure_utc_isoformat(dt: datetime) -> str:
@@ -40,7 +41,7 @@ def ensure_utc_isoformat(dt: datetime) -> str:
         return None
     # If naive (no timezone), treat as UTC
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.isoformat()
 
 
@@ -58,30 +59,30 @@ class TaskEventDB(Base):
     queue = Column(String(255))
     exchange = Column(String(255))
     routing_key = Column(String(255))
-    
+
     root_id = Column(String(255), index=True)
     parent_id = Column(String(255), index=True)
-    
+
     args = Column(JSON)
     kwargs = Column(JSON)
     retries = Column(Integer, default=0)
     eta = Column(String(50))
     expires = Column(String(50))
-    
+
     result = Column(JSON)
     runtime = Column(Float)
     exception = Column(Text)
     traceback = Column(Text)
-    
+
     retry_of = Column(String(255), index=True)
     retried_by = Column(Text)  # JSON serialized list
     is_retry = Column(Boolean, default=False)
     has_retries = Column(Boolean, default=False)
     retry_count = Column(Integer, default=0)
-    
+
     is_orphan = Column(Boolean, default=False, index=True)
     orphaned_at = Column(DateTime(timezone=True))
-    
+
     __table_args__ = (
         Index('idx_task_timestamp', 'task_id', 'timestamp'),
         Index('idx_event_type_timestamp', 'event_type', 'timestamp'),
@@ -94,8 +95,8 @@ class TaskEventDB(Base):
         Index('idx_active_tasks', 'event_type', 'timestamp'),
         Index('idx_routing_key_timestamp', 'routing_key', 'timestamp'),
     )
-    
-    def to_dict(self) -> Dict[str, Any]:
+
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'task_id': self.task_id,
@@ -145,7 +146,7 @@ class TaskProgressDB(Base):
         Index('idx_progress_task_ts', 'task_id', 'timestamp'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             'task_id': self.task_id,
             'task_name': self.task_name,
@@ -173,7 +174,7 @@ class TaskProgressLatestDB(Base):
         Index('idx_progress_latest_updated', 'updated_at'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             'task_id': self.task_id,
             'task_name': self.task_name,
@@ -198,7 +199,7 @@ class TaskStepsDB(Base):
         Index('idx_task_steps_defined', 'defined_at'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             'task_id': self.task_id,
             'task_name': self.task_name,
@@ -369,8 +370,8 @@ class WorkerEventDB(Base):
         Index('idx_worker_status', 'hostname', 'event_type', 'timestamp'),
         Index('idx_worker_heartbeat', 'hostname', 'timestamp'),
     )
-    
-    def to_dict(self) -> Dict[str, Any]:
+
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'hostname': self.hostname,
@@ -418,7 +419,7 @@ class TaskRegistryDB(Base):
         Index('idx_last_seen', 'last_seen'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -472,7 +473,7 @@ class TaskDailyStatsDB(Base):
         Index('idx_date_lookup', 'date'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'task_name': self.task_name,
@@ -520,7 +521,7 @@ class EnvironmentDB(Base):
         Index('idx_env_default', 'is_default'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -557,7 +558,7 @@ class UserDB(Base):
         UniqueConstraint('provider', 'provider_account_id', name='uq_users_provider_account'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -603,7 +604,7 @@ class UserSessionDB(Base):
         Index('idx_session_user', 'user_id'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'session_id': self.session_id,
@@ -661,7 +662,7 @@ class WorkflowDB(Base):
         Index('idx_workflows_priority', 'priority'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -722,7 +723,7 @@ class WorkflowExecutionDB(Base):
         Index('idx_workflow_exec_circuit_key', 'workflow_id', 'circuit_breaker_key', 'triggered_at'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -770,7 +771,7 @@ class ActionConfigDB(Base):
         Index('idx_action_configs_name', 'name'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'id': self.id,
@@ -804,7 +805,7 @@ class AppSettingDB(Base):
         Index('idx_app_settings_updated_at', 'updated_at'),
     )
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
         return {
             'key': self.key,
@@ -855,9 +856,10 @@ class DatabaseManager:
 
     def run_migrations(self):
         """Run Alembic migrations to upgrade database to latest version."""
-        from alembic.config import Config as AlembicConfig
-        from alembic import command
         import os
+
+        from alembic import command
+        from alembic.config import Config as AlembicConfig
 
         current_dir = os.path.dirname(os.path.abspath(__file__))
         alembic_ini_path = os.path.join(current_dir, 'alembic.ini')

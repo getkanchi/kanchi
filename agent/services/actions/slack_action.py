@@ -1,13 +1,15 @@
 """Slack notification action handler."""
 
 import logging
-import aiohttp
-from typing import Dict, Any
 from datetime import datetime
+from typing import Any
 
-from .base import ActionHandler
+import aiohttp
+
 from models import ActionResult
 from services.action_config_service import ActionConfigService
+
+from .base import ActionHandler
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +17,7 @@ logger = logging.getLogger(__name__)
 class SlackActionHandler(ActionHandler):
     """Handler for Slack notifications."""
 
-    async def execute(self, context: Dict[str, Any], params: Dict[str, Any]) -> ActionResult:
+    async def execute(self, context: dict[str, Any], params: dict[str, Any]) -> ActionResult:
         """Send Slack notification."""
         start_time = datetime.now()
 
@@ -98,7 +100,7 @@ class SlackActionHandler(ActionHandler):
                 duration_ms=duration
             )
 
-    def validate_params(self, params: Dict[str, Any]) -> tuple[bool, str]:
+    def validate_params(self, params: dict[str, Any]) -> tuple[bool, str]:
         """Validate Slack action parameters."""
         if "config_id" not in params:
             return False, "Missing required parameter: config_id"
@@ -116,8 +118,8 @@ class SlackActionHandler(ActionHandler):
         icon_emoji: str = ":robot_face:",
         color: str = "#36a64f",
         include_context: bool = True,
-        context: Dict[str, Any] = None
-    ) -> Dict[str, Any]:
+        context: dict[str, Any] = None
+    ) -> dict[str, Any]:
         """Build Slack message payload with rich formatting."""
         payload = {
             "username": username,

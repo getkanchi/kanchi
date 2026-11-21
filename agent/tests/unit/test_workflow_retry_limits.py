@@ -1,18 +1,18 @@
 """Tests for workflow retry action infinite loop prevention."""
 
+import os
+import sys
 import unittest
 import uuid
-from datetime import datetime, timezone
-from unittest.mock import Mock, MagicMock, patch
+from datetime import datetime
+from unittest.mock import MagicMock, Mock, patch
 
-import sys
-import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from tests.base import DatabaseTestCase
+from models import ActionResult
 from services.actions.retry_action import RetryActionHandler
 from services.task_service import TaskService
-from models import ActionResult
+from tests.base import DatabaseTestCase
 
 
 class TestWorkflowRetryLimits(DatabaseTestCase):

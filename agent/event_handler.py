@@ -1,19 +1,19 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from connection_manager import ConnectionManager
-from database import DatabaseManager
-from models import TaskEvent, WorkerEvent
 from constants import EventType
+from database import DatabaseManager
+from metrics import metrics_collector
+from models import TaskEvent, WorkerEvent
 from services import (
+    DailyStatsService,
     OrphanDetectionService,
+    ProgressService,
+    TaskRegistryService,
     TaskService,
     WorkerService,
-    TaskRegistryService,
-    DailyStatsService,
-    ProgressService
 )
-from metrics import metrics_collector
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ class EventHandler:
             with self.db_manager.get_session() as session:
                 if worker_event.event_type == EventType.WORKER_OFFLINE.value:
                     logger.info(f"Worker {worker_event.hostname} went offline, marking tasks as orphaned")
-                    orphaned_at = datetime.now(timezone.utc)
+                    orphaned_at = datetime.now(UTC)
                     self._mark_tasks_as_orphaned(session, worker_event.hostname, orphaned_at)
 
             self.connection_manager.queue_worker_broadcast(worker_event)
