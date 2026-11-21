@@ -169,7 +169,6 @@ by hand.
 | `TOKEN_SECRET_KEY` | `SESSION_SECRET_KEY` | Token signing secret. |
 | `ACCESS_TOKEN_LIFETIME_MINUTES` | `30` | Access token lifetime. |
 | `REFRESH_TOKEN_LIFETIME_HOURS` | `24` | Refresh token lifetime. |
-| `ENABLE_PICKLE_SERIALIZATION` | `false` | Accept pickle-serialized Celery messages; only with fully trusted producers. |
 | `TASK_ACTION_MAX_SELECTION` | `100` | Most tasks one bulk action may select. |
 | `MAX_WS_CLIENTS` | `100` | Read but not used. |
 | `EVENT_BUFFER_SIZE` | `1000` | Read but not used. |

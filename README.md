@@ -80,7 +80,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
          # Optional: Logging and development
          LOG_LEVEL: ${LOG_LEVEL:-INFO}
          DEVELOPMENT_MODE: ${DEVELOPMENT_MODE:-false}
-         ENABLE_PICKLE_SERIALIZATION: ${ENABLE_PICKLE_SERIALIZATION:-false}
          NUXT_PUBLIC_API_URL: ${NUXT_PUBLIC_API_URL:-}
          NUXT_PUBLIC_WS_URL: ${NUXT_PUBLIC_WS_URL:-/ws}
          NUXT_PUBLIC_FRONTEND_URL: ${NUXT_PUBLIC_FRONTEND_URL:-/ui}
@@ -152,7 +151,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    export DATABASE_URL=postgresql://user:pass@postgres-host:5432/kanchi
    export LOG_LEVEL=INFO
    export DEVELOPMENT_MODE=false
-   export ENABLE_PICKLE_SERIALIZATION=false
    export NUXT_PUBLIC_API_URL=
    export NUXT_PUBLIC_WS_URL=/ws
    export NUXT_PUBLIC_FRONTEND_URL=/ui
@@ -182,9 +180,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    # Token secrets (must be non-default in production)
    export SESSION_SECRET_KEY=$(openssl rand -hex 32)
    export TOKEN_SECRET_KEY=$(openssl rand -hex 32)
-
-# Pickle payloads (advanced; defaults to off)
-export ENABLE_PICKLE_SERIALIZATION=false
    ```
 
 3. **Start or update Kanchi in one command**
@@ -214,9 +209,11 @@ Kanchi expects a Celery broker (RabbitMQ or Redis) and (if desired) PostgreSQL t
 
 Migrations run automatically on startup.
 
-### Pickle payloads (opt-in)
+### Serialization
 
-Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker: unpickling runs code chosen by whoever can publish to the broker.
+Kanchi reads only Celery's JSON-serialized events, whatever serializer your tasks use, and never
+unpickles anything. The former `ENABLE_PICKLE_SERIALIZATION` setting never had an effect and has
+been removed; Kanchi logs a warning if it is still set.
 
 ### Authentication
 

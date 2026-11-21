@@ -131,9 +131,6 @@ class Config:
         default_factory=lambda: _split_csv(os.getenv("ALLOWED_EMAIL_PATTERNS"))
     )
 
-    # Serialization (disabled by default; enabling allows pickle deserialization)
-    enable_pickle_serialization: bool = _as_bool(os.getenv("ENABLE_PICKLE_SERIALIZATION", "false"))
-
     # Basic auth credentials (optional)
     basic_auth_username: str | None = os.getenv("BASIC_AUTH_USERNAME")
     basic_auth_password: str | None = os.getenv("BASIC_AUTH_PASSWORD")
@@ -183,3 +180,22 @@ class Config:
         if not self.token_secret_key or self.token_secret_key == "change-me":
             # Default to the session secret to preserve existing behaviour.
             self.token_secret_key = self.session_secret_key
+
+
+# Settings that used to exist and no longer do anything, with the reason.
+REMOVED_SETTINGS = {
+    "ENABLE_PICKLE_SERIALIZATION": (
+        "it never had an effect: Celery's event receiver accepts only JSON events, and "
+        "Kanchi consumes nothing else"
+    ),
+}
+
+
+def removed_settings_in_use(environ=None) -> list[str]:
+    """Start-up warnings for removed settings that are still set."""
+    environ = os.environ if environ is None else environ
+    return [
+        f"{name} is set but has been removed and is ignored: {reason}."
+        for name, reason in REMOVED_SETTINGS.items()
+        if environ.get(name, "").strip()
+    ]
