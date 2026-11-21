@@ -169,6 +169,12 @@ class CeleryEventMonitor:
         except Exception as e:
             logger.error(f"Error handling worker event: {e}", exc_info=True)
 
+    def mark_worker_offline(self, hostname: str) -> None:
+        """Record that a worker stopped sending heartbeats (called by the health monitor)."""
+        worker = self.workers.get(hostname)
+        if worker is not None:
+            worker["status"] = "offline"
+
     def get_workers_info(self) -> dict[str, dict[str, Any]]:
         """Get current worker states."""
         return self.workers.copy()

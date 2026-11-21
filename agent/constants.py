@@ -30,6 +30,8 @@ class EventType(str, Enum):
     WORKER_ONLINE = "worker-online"
     WORKER_OFFLINE = "worker-offline"
     WORKER_HEARTBEAT = "worker-heartbeat"
+    # Raised by Kanchi's health monitor when a worker's heartbeats stop (not a Celery event).
+    WORKER_HEARTBEAT_MISSED = "worker-heartbeat-missed"
 
     # Custom Kanchi auxiliary events (not part of Celery state machine)
     TASK_PROGRESS = "kanchi-task-progress"

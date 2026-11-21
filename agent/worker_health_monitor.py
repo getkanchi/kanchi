@@ -72,17 +72,9 @@ class WorkerHealthMonitor:
                 if last_seen < timeout_threshold and current_status == "online":
                     logger.warning(f"Worker {hostname} appears offline (last seen: {last_seen})")
 
-                    workers[hostname]["status"] = "offline"
+                    self.monitor_instance.mark_worker_offline(hostname)
                     offline_workers.append(hostname)
-                    self._mark_worker_tasks_as_orphaned(hostname, current_time)
+                    self.event_handler.handle_worker_lost(hostname, current_time)
 
         if offline_workers:
             logger.info(f"Marked {len(offline_workers)} workers as offline: {offline_workers}")
-
-    def _mark_worker_tasks_as_orphaned(self, hostname: str, orphaned_at: datetime):
-        """Mark the worker's unfinished tasks as orphaned now.
-
-        The worker has been silent for ``worker_timeout`` seconds, so no grace period is
-        needed; this runs on the health monitor's own thread.
-        """
-        self.event_handler.mark_worker_tasks_orphaned(hostname, orphaned_at)

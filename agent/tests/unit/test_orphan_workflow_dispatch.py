@@ -1,7 +1,7 @@
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 from database import Base, DatabaseManager, TaskLatestDB
 from event_handler import EventHandler
@@ -59,6 +59,13 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
         else:
             self.health_monitor._check_worker_health()
 
+    def workflow_events(self, event_type):
+        return [
+            c.args[0]
+            for c in self.workflows.process_event.call_args_list
+            if c.args[0].event_type == event_type
+        ]
+
     def assert_orphan_dispatch(self, path):
         self.detect_orphans(path)
         events = [args.args[0] for args in self.connections.queue_broadcast.call_args_list]
@@ -68,12 +75,20 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
             self.assertEqual(event.event_type, "task-orphaned")
             self.assertEqual(event.task_name, "tasks.example")
             self.assertEqual(event.hostname, "worker1")
+            self.assertTrue(event.is_orphan)
             self.assertTrue(self.get_task_events_by_id(event.task_id)[0].is_orphan)
 
-        expected_calls = [call(event) for event in events]
+        self.assertEqual(self.workflow_events("task-orphaned"), events)
         if path == "offline":
-            expected_calls.append(call(self.worker_event))
-        self.assertEqual(self.workflows.process_event.call_args_list, expected_calls)
+            self.assertEqual(self.workflow_events("worker-offline"), [self.worker_event])
+        else:
+            # A silent worker raises Heartbeat Missed and Worker Offline, and clients see
+            # it go offline.
+            [missed] = self.workflow_events("worker-heartbeat-missed")
+            [offline] = self.workflow_events("worker-offline")
+            self.assertEqual((missed.hostname, offline.hostname), ("worker1", "worker1"))
+            self.connections.queue_worker_broadcast.assert_called_once_with(offline)
+            self.monitor.mark_worker_offline.assert_called_once_with("worker1")
 
         self.connections.reset_mock()
         self.workflows.reset_mock()
@@ -81,7 +96,7 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
         self.detect_orphans("offline")
         self.detect_orphans("heartbeat")
         self.connections.queue_broadcast.assert_not_called()
-        self.workflows.process_event.assert_called_once_with(self.worker_event)
+        self.assertEqual(self.workflow_events("task-orphaned"), [])
 
     def test_worker_offline_dispatches_orphans_to_workflows(self):
         self.assert_orphan_dispatch("offline")

@@ -123,6 +123,38 @@ class EventHandler:
         except Exception as e:
             logger.error(f"Error handling worker event {worker_event.hostname}: {e}", exc_info=True)
 
+    def handle_worker_lost(self, hostname: str, detected_at: datetime) -> None:
+        """A worker stopped sending heartbeats: treat it like a worker-offline event.
+
+        Called by the health monitor on its own thread. Clients see the worker go
+        offline, worker.heartbeat (Heartbeat Missed) and worker.offline workflows run,
+        and the worker's unfinished tasks are marked orphaned at once: the worker has
+        been silent for the whole timeout, so no grace period is needed.
+        """
+        offline_event = WorkerEvent(
+            hostname=hostname,
+            event_type=EventType.WORKER_OFFLINE.value,
+            timestamp=detected_at,
+        )
+        try:
+            metrics_collector.record_worker_event(offline_event)
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error("Failed to record metrics for lost worker %s: %s", hostname, exc)
+
+        self.connection_manager.queue_worker_broadcast(offline_event)
+
+        if self.workflow_engine:
+            self.workflow_engine.process_event(
+                WorkerEvent(
+                    hostname=hostname,
+                    event_type=EventType.WORKER_HEARTBEAT_MISSED.value,
+                    timestamp=detected_at,
+                )
+            )
+            self.workflow_engine.process_event(offline_event)
+
+        self.mark_worker_tasks_orphaned(hostname, detected_at)
+
     def schedule_orphan_marking(self, hostname: str, orphaned_at: datetime) -> None:
         """Mark the worker's unfinished tasks as orphaned after the grace period.
 

@@ -64,7 +64,7 @@ TRIGGER_METADATA = [
     {
         "type": "worker.heartbeat",
         "label": "Worker Heartbeat Missed",
-        "description": "Heartbeat stopped for a worker",
+        "description": "No heartbeat from a worker within the timeout (30 s)",
         "category": "worker",
     },
 ]
@@ -80,5 +80,7 @@ EVENT_TRIGGER_MAP = {
     "task-orphaned": "task.orphaned",
     "worker-online": "worker.online",
     "worker-offline": "worker.offline",
-    "worker-heartbeat": "worker.heartbeat",
+    # The trigger type keeps its historical id so stored workflows stay valid. It fires
+    # when the health monitor finds a worker silent, never on a received heartbeat.
+    "worker-heartbeat-missed": "worker.heartbeat",
 }
