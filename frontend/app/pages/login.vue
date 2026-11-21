@@ -74,7 +74,7 @@
                 type="submit"
                 variant="primary"
                 class="flex h-11 w-full items-center justify-center rounded-md text-sm font-medium transition-all duration-200 shadow-none hover:shadow-glow-sm"
-                :disabled="submitting"
+                :disabled="submitting || Boolean(oauthInProgress)"
               >
                 {{ submitting ? 'Signing in…' : 'Sign in' }}
               </Button>
@@ -107,7 +107,7 @@
                     ? 'h-11 justify-center font-medium hover:border-primary-border hover:bg-background-base'
                     : 'h-10 justify-start hover:border-primary-border hover:bg-background-base',
                 ]"
-                :disabled="oauthInProgress === provider.id || submitting"
+                :disabled="Boolean(oauthInProgress) || submitting"
                 @click="startOAuth(provider.id)"
               >
                 <component
@@ -126,6 +126,10 @@
                 />
               </Button>
             </div>
+
+            <Button v-if="oauthInProgress" variant="ghost" class="w-full" @click="cancelOAuth">
+              Cancel sign-in
+            </Button>
 
             <div
               v-if="authEnabled && error"
@@ -187,6 +191,23 @@ const password = ref('')
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const oauthInProgress = ref<AuthProvider | null>(null)
+let oauthPopup: Window | null = null
+let oauthChannel: BroadcastChannel | null = null
+let oauthTimeout: ReturnType<typeof setTimeout> | null = null
+
+function cleanupOAuth() {
+  oauthChannel?.close()
+  oauthChannel = null
+  if (oauthTimeout) clearTimeout(oauthTimeout)
+  oauthTimeout = null
+  oauthPopup = null
+  oauthInProgress.value = null
+}
+
+function cancelOAuth() {
+  oauthPopup?.close()
+  cleanupOAuth()
+}
 
 interface ProviderMeta {
   label: string
@@ -230,7 +251,7 @@ function addOrigin(origins: Set<string>, url: string) {
 }
 
 function resolveAllowedOrigins(): Set<string> {
-  const origins = new Set<string>()
+  const origins = new Set<string>([window.location.origin])
   if (apiUrl) {
     addOrigin(origins, apiUrl)
   }
@@ -248,10 +269,22 @@ async function handleOAuthMessage(event: MessageEvent) {
     return
   }
 
-  const { type, payload } = event.data as { type: string; payload?: unknown }
+  if (!oauthPopup || event.source !== oauthPopup) {
+    return
+  }
 
-  if (type === 'oauth-complete') {
-    oauthInProgress.value = null
+  await completeOAuth(event.data)
+}
+
+async function completeOAuth(data: { type: string; payload?: unknown }) {
+  if (!oauthInProgress.value || data?.type !== 'oauth-complete') return
+
+  const { payload } = data
+
+  if (data.type === 'oauth-complete') {
+    // Acknowledge before closing the channel so an opener-less callback can close.
+    oauthChannel?.postMessage({ type: 'oauth-received' })
+    cleanupOAuth()
     if ((payload as any)?.error) {
       error.value = (payload as any).error as string
       return
@@ -277,6 +310,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', handleOAuthMessage)
+  cancelOAuth()
 })
 
 watch(isAuthenticated, (newValue) => {
@@ -300,20 +334,45 @@ async function submitBasic() {
 }
 
 async function startOAuth(provider: AuthProvider) {
+  oauthPopup?.close()
+  cleanupOAuth()
   error.value = null
   oauthInProgress.value = provider
+  let popup: Window | null = null
 
   try {
+    // Open during the click's user activation, before any asynchronous requests.
+    popup = window.open('about:blank', 'kanchi-oauth', 'noopener=no,width=480,height=640')
+    if (!popup) {
+      throw new Error('The login popup was blocked. Allow popups and try again.')
+    }
+    oauthPopup = popup
+    oauthTimeout = setTimeout(() => {
+      error.value = 'Login timed out or the popup was closed. Please try again.'
+      cancelOAuth()
+    }, 5 * 60 * 1000)
+
     await sessionStore.ensureInitialized({ persist: false })
+    if (oauthPopup !== popup) return
     const authUrl = await apiService.getOAuthAuthorizationUrl(provider, {
       sessionId: sessionStore.sessionId as string | undefined,
       redirectTo: frontendUrl('/login'),
     })
+    if (oauthPopup !== popup) return
 
-    window.open(authUrl.authorization_url, 'kanchi-oauth', 'width=480,height=640')
+    // The signed, unpredictable OAuth state scopes the fallback to this login.
+    // BroadcastChannel survives a severed opener when the callback and SPA share an origin.
+    if (typeof BroadcastChannel !== 'undefined') {
+      oauthChannel = new BroadcastChannel(`kanchi-oauth:${authUrl.state}`)
+      oauthChannel.onmessage = event => completeOAuth(event.data)
+    }
+    popup.location.href = authUrl.authorization_url
   } catch (err: any) {
-    error.value = err?.message || 'Unable to start OAuth flow'
-    oauthInProgress.value = null
+    if (popup && oauthPopup !== popup) return
+    oauthPopup?.close()
+    cleanupOAuth()
+    const detail = err?.response?.data?.detail
+    error.value = typeof detail === 'string' ? detail : err?.message || 'Unable to start OAuth flow'
   }
 }
 
