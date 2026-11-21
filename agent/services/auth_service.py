@@ -280,6 +280,11 @@ class AuthService:
         else:
             session_db = None
 
+        if session_db is not None and session_db.user_id and session_db.user_id != user.id:
+            # The caller named a session that belongs to another user: never take it over.
+            session_db = None
+            session_id = None
+
         if session_db is None:
             session_db = UserSessionDB(
                 session_id=session_id or str(uuid4()),

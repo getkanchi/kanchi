@@ -67,12 +67,6 @@ def create_router(app_state) -> APIRouter:
             raise HTTPException(status_code=404, detail="Authentication disabled")
         return await deps.require_user(request)  # type: ignore[func-returns-value]
 
-    async def optional_authenticated_user(request: Request):
-        deps = app_state.auth_dependencies
-        if not deps:
-            return None
-        return await deps.optional_user(request)  # type: ignore[func-returns-value]
-
     @router.get("/config", response_model=AuthConfigResponse)
     async def fetch_auth_config(config: Config = Depends(get_config)):
         manager = app_state.auth_manager
@@ -125,17 +119,16 @@ def create_router(app_state) -> APIRouter:
 
     @router.post("/logout", status_code=204)
     def logout(
-        payload: LogoutRequest,
+        payload: LogoutRequest | None = None,
         auth_service: AuthService = Depends(require_auth_service),
-        current_user: AuthenticatedUser | None = Depends(optional_authenticated_user),
+        current_user: AuthenticatedUser = Depends(require_authenticated_user),
     ):
-        session_id = payload.session_id or (
-            current_user.session_id if isinstance(current_user, AuthenticatedUser) else None
-        )
-        if not session_id:
-            raise HTTPException(status_code=400, detail="Session ID required to logout")
+        """End the caller's own session, the one its access token belongs to.
 
-        auth_service.logout_session(session_id)
+        `session_id` in the body is accepted for old clients and ignored: taking it from the
+        body let anyone end anyone's session.
+        """
+        auth_service.logout_session(current_user.session_id)
         return Response(status_code=204)
 
     @router.get("/me", response_model=UserInfo)
