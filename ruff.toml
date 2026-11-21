@@ -20,6 +20,10 @@ ignore = [
     "UP042", # StrEnum would change str()/format() of these enums, which callers rely on.
 ]
 
+[lint.isort]
+# agent/alembic/ holds migrations; without this the alembic library is sorted as first-party.
+known-third-party = ["alembic"]
+
 [lint.flake8-bugbear]
 # FastAPI declares dependencies and parameters as calls in argument defaults.
 extend-immutable-calls = [
