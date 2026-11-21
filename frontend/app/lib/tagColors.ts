@@ -48,5 +48,5 @@ function hashString(str: string): number {
 export function getTagColor(text: string): { bg: string, border: string, text: string } {
   const hash = hashString(text)
   const index = hash % TAG_COLOR_PALETTE.length
-  return TAG_COLOR_PALETTE[index]
+  return TAG_COLOR_PALETTE[index]!
 }

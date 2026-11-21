@@ -333,11 +333,11 @@ const handleInput = (event: Event) => {
       field: null,
       operator: null,
       values: [],
-      partial: parts[0].trim(),
+      partial: parts[0]!.trim(),
     }
   } else if (parts.length === 2) {
     // Field entered, typing operator or value (if operator is default 'is')
-    const field = parts[0].trim().toLowerCase() as FilterField
+    const field = parts[0]!.trim().toLowerCase() as FilterField
     const fieldExists = filterFields.find(f => f.value === field)
 
     if (fieldExists) {
@@ -345,13 +345,13 @@ const handleInput = (event: Event) => {
         field,
         operator: null,
         values: [],
-        partial: parts[1].trim(),
+        partial: parts[1]!.trim(),
       }
     }
   } else if (parts.length >= 3) {
     // Field and operator entered, typing value
-    const field = parts[0].trim().toLowerCase() as FilterField
-    const operator = parts[1].trim().toLowerCase() as FilterOperator
+    const field = parts[0]!.trim().toLowerCase() as FilterField
+    const operator = parts[1]!.trim().toLowerCase() as FilterOperator
     const valueStr = parts.slice(2).join(':').trim()
 
     const fieldExists = filterFields.find(f => f.value === field)
@@ -401,11 +401,11 @@ const handleKeydown = (event: KeyboardEvent) => {
       } else if (suggestions.length > 0) {
         // Select highlighted suggestion
         if (filterStage.value === 'field') {
-          selectField(filteredFieldSuggestions.value[selectedSuggestionIndex.value].value)
+          selectField(filteredFieldSuggestions.value[selectedSuggestionIndex.value]!.value)
         } else if (filterStage.value === 'operator') {
-          selectOperator(filteredOperatorSuggestions.value[selectedSuggestionIndex.value].value)
+          selectOperator(filteredOperatorSuggestions.value[selectedSuggestionIndex.value]!.value)
         } else if (filterStage.value === 'value') {
-          selectValue(filteredValueSuggestions.value[selectedSuggestionIndex.value])
+          selectValue(filteredValueSuggestions.value[selectedSuggestionIndex.value]!)
         }
       } else if (currentFilter.value.field && currentFilter.value.operator && currentFilter.value.partial) {
         // No suggestions but we have a complete filter, add it

@@ -4,8 +4,8 @@ import { AlertTriangle, CheckCircle, Info, XCircle } from 'lucide-vue-next'
 import type { AlertVariants } from './index'
 
 interface Props {
-  variant?: AlertVariants['variant']
-  size?: AlertVariants['size']
+  variant?: NonNullable<AlertVariants['variant']>
+  size?: NonNullable<AlertVariants['size']>
   showIcon?: boolean
   dismissible?: boolean
   title?: string

@@ -587,7 +587,7 @@ async function submitReview() {
               :baseline-kwargs="focusedItem.baseline.kwargs"
               :issues="focusedItem.required_replacements"
               :disabled="focusedItem.review_state === 'blocked' || focusedDraft.skipped"
-              @update="(args, kwargs) => updateInputs(focusedItem.task_id, args, kwargs)"
+              @update="(args, kwargs) => updateInputs(focusedItem!.task_id, args, kwargs)"
             />
           </div>
         </main>

@@ -159,7 +159,7 @@
     <!-- Action Configuration Dialogs -->
     <WorkflowSlackActionConfig
       v-if="editingAction !== null && actions[editingAction]?.type === 'slack.notify'"
-      :action="actions[editingAction]"
+      :action="actions[editingAction]!"
       :open="editingAction !== null"
       @update:action="updateAction(editingAction, $event)"
       @close="handleConfigClose"
@@ -167,7 +167,7 @@
 
     <WorkflowRetryActionConfig
       v-if="editingAction !== null && actions[editingAction]?.type === 'task.retry'"
-      :action="actions[editingAction]"
+      :action="actions[editingAction]!"
       :open="editingAction !== null"
       @update:action="updateAction(editingAction, $event)"
       @close="handleConfigClose"
@@ -243,7 +243,7 @@ function updateAction(index: number, action: ActionConfig) {
 function handleConfigClose() {
   // If closing without configuring a newly added action, remove it
   if (editingAction.value !== null) {
-    const action = props.actions[editingAction.value]
+    const action = props.actions[editingAction.value]!
     const isNewAction = Object.keys(action.params).length === 0
 
     // For Slack actions, require config_id and template

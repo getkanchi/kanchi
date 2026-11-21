@@ -29,7 +29,7 @@
           :model-value="conditions.operator"
           class="w-20 h-7 text-xs"
           size="sm"
-          @update:model-value="updateOperator"
+          @update:model-value="(value) => updateOperator(value as 'AND' | 'OR')"
         >
           <option value="AND">
             ALL
@@ -55,7 +55,7 @@
                 :model-value="condition.field"
                 class="h-8 text-xs"
                 size="sm"
-                @update:model-value="updateConditionField(index, $event)"
+                @update:model-value="updateConditionField(index, String($event))"
               >
                 <option
                   v-for="field in availableFields"
@@ -71,7 +71,7 @@
                 :model-value="condition.operator"
                 class="h-8 text-xs w-32"
                 size="sm"
-                @update:model-value="updateConditionOperator(index, $event)"
+                @update:model-value="updateConditionOperator(index, String($event))"
               >
                 <option
                   v-for="op in operators"
@@ -126,7 +126,7 @@ import Select from '~/components/common/Select.vue'
 import type { ConditionGroup, Condition } from '~/types/workflow'
 
 const props = defineProps<{
-  conditions?: ConditionGroup
+  conditions?: ConditionGroup | null
 }>()
 
 const emit = defineEmits<{
@@ -214,7 +214,7 @@ function updateConditionField(index: number, field: string) {
   if (!props.conditions) return
 
   const updated = [...props.conditions.conditions]
-  updated[index] = { ...updated[index], field }
+  updated[index] = { ...updated[index]!, field }
 
   emit('update:conditions', {
     ...props.conditions,
@@ -226,7 +226,7 @@ function updateConditionOperator(index: number, operator: string) {
   if (!props.conditions) return
 
   const updated = [...props.conditions.conditions]
-  updated[index] = { ...updated[index], operator: operator as any }
+  updated[index] = { ...updated[index]!, operator: operator as any }
 
   emit('update:conditions', {
     ...props.conditions,
@@ -239,11 +239,11 @@ function updateConditionValue(index: number, value: string) {
 
   const updated = [...props.conditions.conditions]
   const numericOperators = ['gt', 'gte', 'lt', 'lte']
-  const parsedValue = numericOperators.includes(updated[index].operator) && !isNaN(Number(value))
+  const parsedValue = numericOperators.includes(updated[index]!.operator) && !isNaN(Number(value))
     ? Number(value)
     : value
 
-  updated[index] = { ...updated[index], value: parsedValue }
+  updated[index] = { ...updated[index]!, value: parsedValue }
 
   emit('update:conditions', {
     ...props.conditions,

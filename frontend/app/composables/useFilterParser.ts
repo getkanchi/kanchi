@@ -79,7 +79,7 @@ export const useFilterParser = () => {
     const segments = filterStr.split(':')
     if (segments.length < 2) return null
 
-    const field = segments[0].trim().toLowerCase()
+    const field = segments[0]!.trim().toLowerCase()
 
     let operator: string
     let valueStr: string
@@ -87,10 +87,10 @@ export const useFilterParser = () => {
     if (segments.length === 2) {
       // Format: field:value (default to 'is' operator)
       operator = 'is'
-      valueStr = segments[1].trim()
+      valueStr = segments[1]!.trim()
     } else {
       // Format: field:operator:value
-      operator = segments[1].trim().toLowerCase()
+      operator = segments[1]!.trim().toLowerCase()
       valueStr = segments.slice(2).join(':').trim()
     }
 

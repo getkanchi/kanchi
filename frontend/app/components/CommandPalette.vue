@@ -29,7 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
-const commandRef = ref<HTMLElement | null>(null)
+const commandRef = ref<{ $el: HTMLElement } | null>(null)
 const justOpened = ref(false)
 const isFiltering = ref(false)
 const isRerunMode = ref(false)

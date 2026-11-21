@@ -88,7 +88,6 @@
               v-for="worker in activeWorkers"
               :key="worker.hostname"
               :worker="worker"
-              @update="$emit('update', $event)"
             />
           </div>
         </div>
@@ -148,7 +147,6 @@
               v-for="worker in offlineWorkers"
               :key="worker.hostname"
               :worker="worker"
-              @update="$emit('update', $event)"
             />
           </div>
         </div>
@@ -189,36 +187,14 @@ import { ChevronRight } from 'lucide-vue-next'
 import StatusDot from '~/components/StatusDot.vue'
 import WorkerCard from '~/components/WorkerCard.vue'
 import Alert from '~/components/alert/Alert.vue'
-
-interface WorkerInfo {
-  hostname: string
-  status: string
-  timestamp: string
-  active_tasks: number
-  processed_tasks: number
-  sw_ident?: string
-  sw_ver?: string
-  sw_sys?: string
-  loadavg?: number[]
-  freq?: number
-  error_count?: number
-  tasks_per_minute?: number
-  queue_depth?: number
-  recent_errors?: Array<{ time: string, task: string, error?: string }>
-  active_task_details?: Array<{
-    name: string
-    progress: number
-    duration: number
-    task_id?: string
-  }>
-}
+import type { WorkerCardInfo } from '~/types/worker'
 
 const props = defineProps<{
-  workers: WorkerInfo[]
+  workers: WorkerCardInfo[]
 }>()
 
 defineEmits<{
-  update: [hostname: string, updates: Partial<WorkerInfo>]
+  update: [hostname: string, updates: Partial<WorkerCardInfo>]
 }>()
 
 const isExpanded = ref(false)

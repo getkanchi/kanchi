@@ -62,7 +62,7 @@ export const useSessionStore = defineStore('session', () => {
       session.value = await apiService.initializeSession(activeSessionId)
       isInitialized.value = true
 
-      console.log('[Session] Initialized:', session.value.session_id)
+      console.log('[Session] Initialized:', session.value!.session_id)
     } catch (err: any) {
       error.value = err.message || 'Failed to initialize session'
       console.error('[Session] Initialization failed:', err)

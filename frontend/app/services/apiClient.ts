@@ -9,7 +9,6 @@ import type {
   RetentionCleanupResult,
   RetentionLastRun,
   RetentionScheduleConfig,
-  TaskStats,
   TaskEvent,
   TaskIssueConfig,
   WorkerInfo,
@@ -17,6 +16,17 @@ import type {
 import { useBackendUrls } from '~/composables/useBackendUrls'
 
 export type AuthProvider = 'google' | 'github'
+
+// The stats endpoint was removed from the backend; getTaskStats() returns zeros in this shape.
+export interface TaskStats {
+  total_tasks: number
+  succeeded: number
+  failed: number
+  pending: number
+  retried: number
+  active: number
+}
+
 export type TaskEventResponse = TaskEvent & {
   submitted_rerun_args?: any[] | null
   submitted_rerun_kwargs?: Record<string, any> | null
@@ -668,7 +678,8 @@ class ApiService {
       limit,
       aggregate: false,
     })
-    return response.data?.events || response.data || []
+    const data = (response as { data?: any }).data
+    return data?.events || data || []
   }
 
   // Environment endpoints
@@ -909,19 +920,8 @@ export function useApiService(): ApiService {
   return apiService
 }
 
-export type {
-  TaskStats,
-  TaskEventResponse,
-  WorkerInfo,
-  AppConfigSnapshotDTO,
-  AppSettingDTO,
-  AppSettingInput,
-  TaskIssueConfigDTO,
-  DataRetentionConfigDTO,
-  RetentionCleanupResponseDTO,
-  RetentionScheduleConfigDTO,
-  RetentionLastRunDTO,
-}
+// The other DTOs above are exported where they are declared.
+export type { WorkerInfo }
 
 // Re-export session types from auto-generated API
 export type { UserSessionResponse, UserSessionUpdate } from '../src/types/api'

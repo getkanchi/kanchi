@@ -10,7 +10,7 @@ interface Props {
   keyName?: string | number
   depth?: number
   isArrayItem?: boolean
-  index?: number
+  index?: number | string
 }
 
 const props = withDefaults(defineProps<Props>(), {

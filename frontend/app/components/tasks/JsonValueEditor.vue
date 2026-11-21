@@ -216,7 +216,7 @@ function setKind(nextKind: JsonKind) {
   emit('update:modelValue', nextValueByKind[nextKind])
 }
 
-function setNumber(value: string | number) {
+function setNumber(value: string | number | undefined) {
   if (props.disabled) return
   numberDraft.value = String(value)
   const parsed = Number(value)

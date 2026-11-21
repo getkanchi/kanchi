@@ -202,7 +202,7 @@
                     <div class="flex justify-between py-2 border-b border-border">
                       <span class="text-text-muted">Retries</span>
                       <Badge
-                        v-if="task.retries > 0"
+                        v-if="(task.retries ?? 0) > 0"
                         variant="retry"
                         class="text-xs"
                       >
@@ -604,7 +604,7 @@
               </p>
               <p
                 class="text-2xl font-semibold tabular-nums"
-                :class="task.retries > 0 ? 'text-status-retry' : 'text-text-primary'"
+                :class="(task.retries ?? 0) > 0 ? 'text-status-retry' : 'text-text-primary'"
               >
                 {{ task.retries }}
               </p>
@@ -683,6 +683,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ChevronLeft, AlertCircle, RefreshCw, CopyIcon, Check } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Badge } from '~/components/ui/badge'
+import type { BadgeVariants } from '~/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import UuidDisplay from '~/components/UuidDisplay.vue'
@@ -745,7 +746,7 @@ function formatEventType(eventType: string): string {
   return eventType.replace('task-', '').replace(/-/g, ' ').toUpperCase()
 }
 
-function getEventVariant(eventType: string): string {
+function getEventVariant(eventType: string): BadgeVariants['variant'] {
   const status = eventTypeToStatus(eventType)
   return getStatusVariant(status)
 }
@@ -773,11 +774,11 @@ async function fetchTaskData() {
       return
     }
 
-    allEvents.value = events.sort((a, b) =>
+    allEvents.value = events.sort((a: TaskEventResponse, b: TaskEventResponse) =>
       new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
     )
 
-    task.value = allEvents.value[0]
+    task.value = allEvents.value[0]!
   } catch (e: any) {
     console.error('Error fetching task:', e)
     error.value = e.message || 'Failed to load task'

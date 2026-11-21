@@ -168,7 +168,7 @@ export const useTaskStatus = () => {
       },
     }
 
-    return colorMap[statusLower] || colorMap.unknown
+    return colorMap[statusLower] || colorMap.unknown!
   }
 
   const isAnimatedStatus = (status: string): boolean => {

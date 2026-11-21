@@ -17,7 +17,7 @@ export const useEventMatcher = () => {
     event: TaskEventResponse,
     filters: ParsedFilter[],
     searchQuery?: string,
-    timeRange?: { start: string | null, end: string | null },
+    timeRange?: { start?: string | null, end?: string | null },
   ): boolean {
     if (searchQuery && !matchesSearch(event, searchQuery)) {
       return false
@@ -90,7 +90,7 @@ export const useEventMatcher = () => {
    * Used by worker, task, queue, and id filters
    */
   function matchesStringField(
-    value: string | undefined,
+    value: string | null | undefined,
     operator: string,
     filterValues: string[],
   ): boolean {
@@ -106,9 +106,9 @@ export const useEventMatcher = () => {
       case 'not':
         return lowerValue !== lowerFilters[0]
       case 'contains':
-        return lowerValue.includes(lowerFilters[0])
+        return lowerValue.includes(lowerFilters[0]!)
       case 'starts':
-        return lowerValue.startsWith(lowerFilters[0])
+        return lowerValue.startsWith(lowerFilters[0]!)
       case 'in':
         return lowerFilters.includes(lowerValue)
       case 'not_in':
@@ -198,7 +198,7 @@ export const useEventMatcher = () => {
    */
   function matchesTimeRange(
     event: TaskEventResponse,
-    timeRange: { start: string | null, end: string | null },
+    timeRange: { start?: string | null, end?: string | null },
   ): boolean {
     if (!event.timestamp) return true
 

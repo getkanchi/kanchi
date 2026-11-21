@@ -183,7 +183,7 @@
                 <TableCell>
                   <TimeDisplay
                     v-if="taskTimestamp(task)"
-                    :timestamp="taskTimestamp(task)"
+                    :timestamp="taskTimestamp(task)!"
                     layout="inline"
                     :auto-refresh="true"
                     :refresh-interval="1000"
@@ -606,9 +606,9 @@ const applyFilter = (task: TaskEventResponse, filter: ParsedFilter) => {
     case 'not':
       return candidates.every(candidate => candidate !== values[0])
     case 'contains':
-      return candidates.some(candidate => candidate.includes(values[0]))
+      return candidates.some(candidate => candidate.includes(values[0]!))
     case 'starts':
-      return candidates.some(candidate => candidate.startsWith(values[0]))
+      return candidates.some(candidate => candidate.startsWith(values[0]!))
     case 'in':
       return candidates.some(candidate => values.includes(candidate))
     case 'not_in':
@@ -709,7 +709,7 @@ const activeLookback = computed(() => {
     const currentDiff = Math.abs(option - candidate)
     const bestDiff = Math.abs(closest - candidate)
     return currentDiff < bestDiff ? option : closest
-  }, options[0])
+  }, options[0]!)
 })
 const activeLookbackString = computed(() => String(activeLookback.value))
 
@@ -760,7 +760,7 @@ const handleFiltersUpdate = (filters: ParsedFilter[]) => {
   currentPage.value = 0
 }
 
-const handlePageSizeChange = (value: string) => {
+const handlePageSizeChange = (value: string | number) => {
   const parsed = Number(value)
   pageSize.value = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 5
   currentPage.value = 0
@@ -852,7 +852,7 @@ const handleLookbackSelect = async (hours: number) => {
   }
 }
 
-const handleLookbackSelectString = (value: string) => {
+const handleLookbackSelectString = (value: string | number) => {
   const parsed = Number(value)
   if (Number.isFinite(parsed)) {
     handleLookbackSelect(parsed)

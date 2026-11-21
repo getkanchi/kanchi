@@ -30,7 +30,7 @@
           :model-value="localConfig.context_field || ''"
           class="w-full"
           size="sm"
-          @update:model-value="updateContextField"
+          @update:model-value="(value) => updateContextField(String(value))"
         >
           <option value="">
             Auto (recommended)

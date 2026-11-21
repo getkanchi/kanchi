@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Badge } from '@/components/ui/badge'
+import type { BadgeVariants } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import CopyButton from '~/components/CopyButton.vue'
@@ -9,7 +10,7 @@ import { Hash, Database, Cpu, AlertTriangle } from 'lucide-vue-next'
 defineProps<{
   taskName: string
   statusLabel: string
-  statusVariant: string
+  statusVariant: BadgeVariants['variant']
   startedTimestamp?: string | null
   runtimeLabel?: string | null
   retryLabel?: string | number | null

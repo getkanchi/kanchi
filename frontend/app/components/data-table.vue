@@ -493,14 +493,14 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
                         class="p-4 border border-border-subtle rounded-md bg-background-surface"
                       >
                         <RetryChain
-                          :current-task="mapTaskToRetryChainFormat(row.original)"
+                          :current-task="mapTaskToRetryChainFormat(row.original)!"
                           :parent-task="row.original.retry_of ? mapTaskToRetryChainFormat(row.original.retry_of) : undefined"
                           :retries="row.original.retried_by ? row.original.retried_by
-                            .map((retryTask, index) => {
+                            .map((retryTask: unknown, index: number) => {
                               const mapped = mapTaskToRetryChainFormat(retryTask)
                               return mapped ? { ...mapped, retry_number: index + 2 } : null
                             })
-                            .filter(task => task !== null) : []"
+                            .filter((task: unknown) => task !== null) : []"
                           :show-details="false"
                         />
                       </div>
@@ -588,7 +588,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
           <Select
             :model-value="pageSize"
             size="sm"
-            @update:model-value="(val) => emit('setPageSize', parseInt(val))"
+            @update:model-value="(val) => emit('setPageSize', parseInt(String(val)))"
           >
             <option value="5">
               5

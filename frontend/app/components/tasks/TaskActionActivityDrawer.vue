@@ -46,7 +46,7 @@ const outcomeFilterOptions = computed(() => {
   return options
 })
 const selectedOutcomeFilter = computed(() =>
-  outcomeFilterOptions.value.find(option => option.value === outcomeFilter.value) ?? outcomeFilterOptions.value[0],
+  outcomeFilterOptions.value.find(option => option.value === outcomeFilter.value) ?? outcomeFilterOptions.value[0]!,
 )
 
 const filteredItems = computed(() => {

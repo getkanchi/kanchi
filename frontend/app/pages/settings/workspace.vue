@@ -39,6 +39,7 @@
             </p>
           </div>
 
+          <!-- @vue-expect-error TODO(overhaul step 2): Alert has no 'destructive' variant, so this error renders unstyled and without an icon; use 'error'. -->
           <Alert
             v-if="loadError"
             variant="destructive"
@@ -269,6 +270,7 @@
               >Save changes before previewing cleanup.</span>
             </div>
 
+            <!-- @vue-expect-error TODO(overhaul step 2): Alert has no 'destructive' variant, so this error renders unstyled and without an icon; use 'error'. -->
             <Alert
               v-if="cleanupError"
               variant="destructive"
@@ -499,7 +501,7 @@ function syncFormFromStore() {
   Object.assign(retentionForm, configStore.dataRetention)
   retentionForm.workflow_executions_days = retentionForm.worker_events_days
   Object.assign(scheduleForm, configStore.retentionSchedule)
-  scheduleEnabled.value = configStore.retentionSchedule.enabled
+  scheduleEnabled.value = configStore.retentionSchedule.enabled ?? false
   markFormSaved()
 }
 

@@ -22,7 +22,7 @@ const isExpanded = ref(false)
 // Extract the function name (last part after final dot)
 const functionName = computed(() => {
   const parts = props.name.split('.')
-  return parts[parts.length - 1]
+  return parts[parts.length - 1]!
 })
 
 // Extract the module path (everything before the function name)

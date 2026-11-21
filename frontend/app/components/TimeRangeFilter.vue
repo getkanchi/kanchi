@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import type { Ref } from 'vue'
 import { CalendarDays, X } from 'lucide-vue-next'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Button } from '~/components/ui/button'
@@ -44,10 +45,12 @@ const emit = defineEmits<{
 
 const open = ref(false)
 
-const dateRange = ref<{ start: CalendarDate | undefined, end: CalendarDate | undefined }>({
+// ref() unwraps CalendarDate into a structural type without its private
+// fields, which reka-ui's DateValue no longer accepts; keep the class type.
+const dateRange = ref({
   start: undefined,
   end: undefined,
-})
+}) as Ref<{ start: CalendarDate | undefined, end: CalendarDate | undefined }>
 
 // Max date is today (disable future dates)
 const maxDate = computed(() => {
@@ -128,8 +131,8 @@ const displayLabel = computed(() => {
 function parseTime(timeStr: string): { hour: number, minute: number } {
   const [hourStr, minuteStr] = timeStr.split(':')
   return {
-    hour: Math.max(0, Math.min(23, parseInt(hourStr, 10) || 0)),
-    minute: Math.max(0, Math.min(59, parseInt(minuteStr, 10) || 0)),
+    hour: Math.max(0, Math.min(23, parseInt(hourStr ?? '', 10) || 0)),
+    minute: Math.max(0, Math.min(59, parseInt(minuteStr ?? '', 10) || 0)),
   }
 }
 

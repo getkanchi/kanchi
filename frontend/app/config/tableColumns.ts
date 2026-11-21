@@ -57,7 +57,7 @@ export function getTaskColumns(): ColumnDef<TaskEventResponse>[] {
         columnClass: 'w-[170px] min-w-[150px]',
       },
       cell: ({ row }) => h(TimeDisplay, {
-        timestamp: row.getValue('timestamp'),
+        timestamp: row.getValue<string>('timestamp'),
         layout: 'inline',
         autoRefresh: true,
         refreshInterval: 1000,

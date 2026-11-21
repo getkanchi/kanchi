@@ -262,7 +262,7 @@ const normalizeLookback = (hours?: number | null) => {
     const currentDiff = Math.abs(option - candidate)
     const bestDiff = Math.abs(closest - candidate)
     return currentDiff < bestDiff ? option : closest
-  }, options[0])
+  }, options[0]!)
 }
 
 const { queryStringToFilters, filtersToQueryString } = useFilterParser()

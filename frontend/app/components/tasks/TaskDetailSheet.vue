@@ -273,7 +273,7 @@
               v-if="!failuresExpanded"
               class="text-[11px] text-status-error font-mono"
             >
-              Last: {{ new Date(failures[0].timestamp).toLocaleTimeString() }}
+              Last: {{ new Date(failures[0]!.timestamp).toLocaleTimeString() }}
             </div>
 
             <!-- Expanded: Show failure cards -->

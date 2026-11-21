@@ -120,8 +120,8 @@ const coloredStyle = computed(() => {
 
     if (bgMatch && borderMatch) {
       return {
-        backgroundColor: `hsl(${bgMatch[1]}, ${bgMatch[2]}%, ${parseInt(bgMatch[3]) + 3}%)`,
-        borderColor: `hsl(${borderMatch[1]}, ${borderMatch[2]}%, ${parseInt(borderMatch[3]) + 5}%)`,
+        backgroundColor: `hsl(${bgMatch[1]}, ${bgMatch[2]}%, ${parseInt(bgMatch[3]!) + 3}%)`,
+        borderColor: `hsl(${borderMatch[1]}, ${borderMatch[2]}%, ${parseInt(borderMatch[3]!) + 5}%)`,
         color: colors.text,
       }
     }

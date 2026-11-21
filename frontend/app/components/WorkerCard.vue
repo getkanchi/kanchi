@@ -174,12 +174,12 @@
 import { ref, computed } from 'vue'
 import StatusDot from '~/components/StatusDot.vue'
 import { formatTimestamp, formatDuration } from '~/composables/useDateTimeFormatters'
-import type { WorkerInfo } from '~/services/api'
+import type { WorkerCardInfo } from '~/types/worker'
 
 const { getWorkerStatusType } = useWorkerStatus()
 
 const props = defineProps<{
-  worker: WorkerInfo
+  worker: WorkerCardInfo
 }>()
 
 const isExpanded = ref(false)
@@ -194,7 +194,7 @@ const cardClasses = computed(() => {
   // Only highlight actual problems (errors, high load)
   if (props.worker.error_count && props.worker.error_count > 0) {
     classes.push('bg-gradient-to-br from-card-base to-status-warning/5', 'border-status-warning/20')
-  } else if (props.worker.loadavg && props.worker.loadavg[0] > 4) {
+  } else if (props.worker.loadavg && props.worker.loadavg[0]! > 4) {
     classes.push('bg-gradient-to-br from-card-base to-status-warning/3', 'border-status-warning/10')
   } else if (props.worker.status === 'offline') {
     // Offline workers get subtle muted styling (not alarming)
@@ -204,7 +204,7 @@ const cardClasses = computed(() => {
   return classes.join(' ')
 })
 
-const formatLoadAvg = (loadavg?: number[]): string => {
+const formatLoadAvg = (loadavg?: number[] | null): string => {
   if (!loadavg || loadavg.length === 0) return 'N/A'
   return loadavg.map(l => l.toFixed(2)).join(', ')
 }

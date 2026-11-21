@@ -67,7 +67,7 @@
               :value="workflow?.name || ''"
               placeholder="e.g., Alert on Critical Failures"
               class="w-full"
-              @input="(e) => { if (workflow) workflow.name = (e.target as HTMLInputElement).value }"
+              @input="(e: Event) => { if (workflow) workflow.name = (e.target as HTMLInputElement).value }"
             />
           </div>
           <div>
@@ -78,7 +78,7 @@
               :value="workflow?.description || ''"
               placeholder="What does this workflow do?"
               class="w-full"
-              @input="(e) => { if (workflow) workflow.description = (e.target as HTMLInputElement).value }"
+              @input="(e: Event) => { if (workflow) workflow.description = (e.target as HTMLInputElement).value }"
             />
           </div>
         </div>
@@ -158,7 +158,7 @@
             size="sm"
             class="font-mono text-[10px]"
           >
-            {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions.length }} actions
+            {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions!.length }} actions
           </Badge>
         </div>
         <div class="space-y-6">
@@ -204,7 +204,7 @@
             </div>
             <div class="ml-9">
               <WorkflowActionsList
-                :actions="workflow.actions"
+                :actions="workflow.actions!"
                 @update:actions="workflow.actions = $event"
               />
             </div>

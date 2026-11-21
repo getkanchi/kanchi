@@ -122,7 +122,7 @@
           <span class="text-text-muted">First Task</span>
           <span
             class="font-mono text-xs"
-            :title="healthData?.first_task_at"
+            :title="healthData?.first_task_at ?? undefined"
           >
             {{ formattedFirstTask }}
           </span>
@@ -143,6 +143,7 @@ import { CheckCircle, XCircle, Database, Server } from 'lucide-vue-next'
 import StatusDot from '~/components/StatusDot.vue'
 import SecretField from '~/components/SecretField.vue'
 import { Separator } from '@/components/ui/separator'
+import type { HealthData } from '~/stores/health'
 
 const wsStore = useWebSocketStore()
 const healthStore = useHealthStore()

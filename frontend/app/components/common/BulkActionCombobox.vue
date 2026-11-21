@@ -37,7 +37,7 @@ const actions: Array<{ value: BulkTaskAction, label: string, icon: any }> = [
 ]
 
 const selectedAction = computed(() =>
-  actions.find(action => action.value === props.modelValue) ?? actions[0],
+  actions.find(action => action.value === props.modelValue) ?? actions[0]!,
 )
 
 function selectAction(value: BulkTaskAction) {
