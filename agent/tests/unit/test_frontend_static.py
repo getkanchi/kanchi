@@ -20,7 +20,14 @@ async def request_app(app, path: str, root_path: str = "", accept: str = "text/h
         "server": ("testserver", 80),
     }
 
+    request_sent = False
+
     async def receive():
+        # Like a real ASGI server: deliver the request once, then stay silent until disconnect.
+        nonlocal request_sent
+        if request_sent:
+            await anyio.sleep_forever()
+        request_sent = True
         return {"type": "http.request", "body": b"", "more_body": False}
 
     async def send(message):
@@ -111,7 +118,8 @@ def test_frontend_serves_generated_ui_and_spa_fallback(monkeypatch, tmp_path):
     assert status == 200
     assert b"Nuxt shell" in body
 
-    status, _, _ = anyio.run(request_app, app, "/ui/tasks/_payload.json")
+    # Asset and payload fetches do not accept HTML, so they must not get the SPA shell.
+    status, _, _ = anyio.run(request_app, app, "/ui/tasks/_payload.json", "", "*/*")
     assert status == 404
 
 
