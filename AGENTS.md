@@ -82,7 +82,8 @@ agent/                     backend (a flat set of modules, not a package; pytest
   worker_health_monitor.py marks workers offline
   api/                     one router factory per resource: create_router(app_state)
   services/                business logic; workflow_engine.py and workflow_executor.py run automations
-  security/                auth manager, tokens, FastAPI auth dependencies
+  security/                auth manager, tokens, auth dependencies, security headers and CSP,
+                           CORS/WebSocket origins, login rate limit, start-up exposure warnings
   alembic/versions/        migrations (run automatically at startup)
   tests/unit/              service-level tests on in-memory SQLite (create_all)
   tests/integration/       HTTP through create_app() and alembic upgrade head on a temp SQLite file
@@ -149,10 +150,10 @@ by hand.
 | `KANCHI_ROOT_PATH` | empty | Public path prefix behind a reverse proxy, e.g. `/kanchi`; becomes the ASGI root path. |
 | `ASGI_ROOT_PATH` | empty | Root path used when `KANCHI_ROOT_PATH` is empty. |
 | `NUXT_PUBLIC_URL_PREFIX` | empty | Legacy public prefix for UI assets; root path when the two above are empty. |
-| `ALLOWED_ORIGINS` | empty, meaning CORS allows `*` | Comma-separated CORS origins. |
+| `ALLOWED_ORIGINS` | empty, meaning every origin | Comma-separated origins allowed to call the API from a browser (CORS). |
 | `ALLOWED_HOSTS` | empty, meaning no host check | Comma-separated `Host` header allow-list. |
 | `CORS_ALLOW_CREDENTIALS` | `true` | CORS `allow_credentials`. |
-| `AUTH_ENABLED` | `false` | Require sign-in for the API and WebSocket. |
+| `AUTH_ENABLED` | `false` | Require sign-in for the API, WebSocket and API docs. Off on a non-loopback `WS_HOST` logs a start-up warning. |
 | `AUTH_BASIC_ENABLED` | `false` | Username and password sign-in. |
 | `BASIC_AUTH_USERNAME` | unset | Basic auth user. |
 | `BASIC_AUTH_PASSWORD_HASH` | unset | `pbkdf2_sha256$<iterations>$<salt>$<base64 hash>` (README shows how to make one). |
@@ -164,13 +165,15 @@ by hand.
 | `GITHUB_OAUTH_SCOPES` | `read:user,user:email` | Requested GitHub scopes. |
 | `OAUTH_REDIRECT_BASE_URL` | unset (OAuth fails without it) | Public base URL; callbacks go to `<base>/api/auth/oauth/<provider>/callback`. |
 | `OAUTH_STATE_TTL_MINUTES` | `5` | Lifetime of the signed OAuth state. |
-| `ALLOWED_EMAIL_PATTERNS` | empty, meaning every account | Comma-separated `fnmatch` patterns for OAuth emails, e.g. `*@example.com`. |
-| `SESSION_SECRET_KEY` | random per process when unset or `change-me` | Signing secret; set it, or every restart signs everyone out. |
+| `ALLOWED_EMAIL_PATTERNS` | empty, meaning every verified account may sign in (start-up warns) | Comma-separated `fnmatch` patterns for verified OAuth emails, e.g. `*@example.com`. |
+| `SESSION_SECRET_KEY` | random per process when unset, empty or `change-me` | Signing secret; set it, or every restart signs everyone out. |
 | `TOKEN_SECRET_KEY` | `SESSION_SECRET_KEY` | Token signing secret. |
 | `ACCESS_TOKEN_LIFETIME_MINUTES` | `30` | Access token lifetime. |
 | `REFRESH_TOKEN_LIFETIME_HOURS` | `24` | Refresh token lifetime. |
+| `SESSION_MAX_LIFETIME_HOURS` | `168` | Absolute session lifetime from sign-in; refreshing cannot extend it. |
+| `METRICS_AUTH_TOKEN` | unset, meaning `/metrics` is public | When set, `/metrics` requires `Authorization: Bearer <token>`. |
 | `TASK_ACTION_MAX_SELECTION` | `100` | Most tasks one bulk action may select. |
-| `MAX_WS_CLIENTS` | `100` | Read but not used. |
+| `MAX_WS_CLIENTS` | `100` | Most WebSocket connections; more are closed with code 1013. |
 | `EVENT_BUFFER_SIZE` | `1000` | Read but not used. |
 
 Frontend build-time variables (`NUXT_APP_BASE_URL`, `NUXT_PUBLIC_KANCHI_VERSION`) and the

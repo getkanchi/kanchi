@@ -170,7 +170,7 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    export GITHUB_CLIENT_SECRET=...
    export OAUTH_REDIRECT_BASE_URL=https://your-kanchi-host
 
-   # Allowed email addresses for OAuth logins (wildcards supported)
+   # Who may sign in with OAuth (wildcards supported); without it any account may
    export ALLOWED_EMAIL_PATTERNS='*@example.com,*@example.org'
 
    # CORS and host controls
@@ -248,14 +248,47 @@ route and the WebSocket then require a valid access token.
 
 2. Set `AUTH_ENABLED=true`, `AUTH_BASIC_ENABLED=true`, `BASIC_AUTH_USERNAME`, and `BASIC_AUTH_PASSWORD_HASH` (or `BASIC_AUTH_PASSWORD` for local testing only).
 
+Failed password sign-ins are rate limited per client address and user name (5 in 5 minutes,
+and 20 per address); further attempts get `429` with `Retry-After`.
+
 #### OAuth (Google, GitHub)
 
 1. Configure `AUTH_GOOGLE_ENABLED` and/or `AUTH_GITHUB_ENABLED` with the provider credentials.
 2. Set `OAUTH_REDIRECT_BASE_URL` to the publicly reachable backend URL (e.g., `https://kanchi.example.com`).
-3. Add allowed email patterns via `ALLOWED_EMAIL_PATTERNS` to restrict who can sign in.
+3. Set `ALLOWED_EMAIL_PATTERNS` to the addresses that may sign in, for example
+   `*@example.com`. **Without it, any Google or GitHub account with a verified email can sign
+   in**; Kanchi logs a warning at start-up while that is so.
 4. The frontend exposes convenient buttons for OAuth providers once enabled.
 
-Every login issues short-lived access tokens plus refresh tokens. You can adjust lifetimes through `ACCESS_TOKEN_LIFETIME_MINUTES` and `REFRESH_TOKEN_LIFETIME_HOURS` if required.
+Only verified email addresses count: Google's `email_verified` must be true, and for GitHub
+Kanchi uses the verified primary address from the account's email list.
+
+#### Sessions and tokens
+
+Every sign-in issues a short-lived access token and a refresh token. Adjust their lifetimes with
+`ACCESS_TOKEN_LIFETIME_MINUTES` and `REFRESH_TOKEN_LIFETIME_HOURS`. Refreshing cannot extend a
+session past `SESSION_MAX_LIFETIME_HOURS` (default one week) from sign-in; then the user signs
+in again. Set `SESSION_SECRET_KEY` (and optionally `TOKEN_SECRET_KEY`) to a fixed random value,
+or every restart signs everyone out.
+
+With authentication on, `/docs`, `/redoc` and `/openapi.json` also require it: a bearer access
+token, or the basic-auth user name and password, which a browser asks for. `/api/health` stays
+public. `/metrics` is public unless you set `METRICS_AUTH_TOKEN`; then scrapers must send
+`Authorization: Bearer <token>`.
+
+### Browser security
+
+- **Origins.** Set `ALLOWED_ORIGINS` to the origins that may call the API from a browser
+  (comma-separated). While it is empty, every origin may.
+- **Host names.** Set `ALLOWED_HOSTS` to the names Kanchi is reached under; this blocks DNS
+  rebinding attacks against an instance on a private network.
+- **Headers.** Every response carries `X-Content-Type-Options`, `Referrer-Policy` and
+  `X-Frame-Options`, and `Strict-Transport-Security` when the request came over HTTPS (send
+  `X-Forwarded-Proto` from your proxy). The UI's content security policy allows only its own
+  scripts, by hash; it allows inline styles, Google Fonts, and images from any HTTPS host
+  (sign-in avatars).
+- **Slack webhooks.** The API never returns a stored webhook URL, only a masked form; leave
+  the field empty when editing to keep it.
 
 ## Local Development
 
