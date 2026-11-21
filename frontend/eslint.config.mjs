@@ -3,10 +3,11 @@ import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
   {
-    ignores: ['app/src/types/**', 'playwright-report/**', 'test-results/**'],
+    // .nuxt-local holds the build directories of make local and the mocked browser tests.
+    ignores: ['app/src/types/**', '.nuxt-local/**', 'playwright-report/**', 'test-results/**'],
   },
   {
-    // 173 explicit anys, mostly API payloads the hand-written client does not
+    // About 170 explicit anys, mostly API payloads the hand-written client does not
     // type. Replacing them is the typed-API migration, so they warn for now.
     rules: { '@typescript-eslint/no-explicit-any': 'warn' },
   },
