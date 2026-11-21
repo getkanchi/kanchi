@@ -304,19 +304,19 @@
     </div>
   </div>
 
-  <!-- Loading State -->
   <div
     v-else-if="isLoading"
     class="max-w-5xl mx-auto"
   >
+    <!-- Loading State -->
     <div class="h-96 border border-border-subtle rounded-md animate-pulse" />
   </div>
 
-  <!-- Error/Not Found State -->
   <div
     v-else
     class="max-w-5xl mx-auto text-center py-24"
   >
+    <!-- Error/Not Found State -->
     <AlertCircle class="h-10 w-10 text-status-error mx-auto mb-3 opacity-40" />
     <h3 class="text-sm font-medium text-text-primary mb-1">
       Failed to load workflow

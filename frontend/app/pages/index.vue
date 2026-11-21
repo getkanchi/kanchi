@@ -1,64 +1,143 @@
 <template>
-  <!-- Command Palette -->
-  <CommandPalette
-    :is-live-mode="tasksStore.isLiveMode"
-    @toggle-live-mode="handleToggleLiveMode"
-    @rerun-task="handleRerunTask"
-  />
-
-  <!-- Workers Overview -->
-  <div class="mb-6 workers-section">
-    <WorkerStatusSummary
-      :workers="workersStore.workers"
-      @update="workersStore.updateWorker"
+  <div>
+    <!-- Command Palette -->
+    <CommandPalette
+      :is-live-mode="tasksStore.isLiveMode"
+      @toggle-live-mode="handleToggleLiveMode"
+      @rerun-task="handleRerunTask"
     />
-  </div>
 
-  <!-- Failure & Orphaned Tasks Overview -->
-  <div class="mb-6 flex flex-col gap-4 failure-insights-section">
-    <TaskIssueSummary
-      :tasks="failedTasksStore.failedTasks"
-      :is-loading="failedTasksStore.isLoading"
-      :status="failedCardStatus"
-      :summary-variant="failedSummaryVariant"
-      :hide-when-empty="false"
-      :title="failedTasksTitle"
-      :show-lookback-selector="true"
-      :lookback-hours="failedTasksStore.lookbackHours"
-      primary-label="unresolved"
-      secondary-label="last hour"
-      recent-field="timestamp"
-      :recent-window-minutes="60"
-      latest-label="Last failure"
-      time-field="timestamp"
-      badge-label="Failed"
-      :badge-variant="failedTasksStore.failedTasks.length > 0 ? 'destructive': 'success'"
-      :show-retry-badge="true"
-      :show-exception="true"
-      :empty-state-title="failedTasksEmptyTitle"
-      empty-state-description="New failures will appear here instantly."
-      :item-action-loading-ids="retryLoadingIds"
-      @item-action="handleFailedRetryAction"
-      @lookback-change="handleLookbackChange"
-    >
-      <template #actions="{ task }">
-        <div class="flex items-center gap-2">
-          <NuxtLink :to="`/tasks/${task.task_id}`">
+    <!-- Workers Overview -->
+    <div class="mb-6 workers-section">
+      <WorkerStatusSummary
+        :workers="workersStore.workers"
+        @update="workersStore.updateWorker"
+      />
+    </div>
+
+    <!-- Failure & Orphaned Tasks Overview -->
+    <div class="mb-6 flex flex-col gap-4 failure-insights-section">
+      <TaskIssueSummary
+        :tasks="failedTasksStore.failedTasks"
+        :is-loading="failedTasksStore.isLoading"
+        :status="failedCardStatus"
+        :summary-variant="failedSummaryVariant"
+        :hide-when-empty="false"
+        :title="failedTasksTitle"
+        :show-lookback-selector="true"
+        :lookback-hours="failedTasksStore.lookbackHours"
+        primary-label="unresolved"
+        secondary-label="last hour"
+        recent-field="timestamp"
+        :recent-window-minutes="60"
+        latest-label="Last failure"
+        time-field="timestamp"
+        badge-label="Failed"
+        :badge-variant="failedTasksStore.failedTasks.length > 0 ? 'destructive': 'success'"
+        :show-retry-badge="true"
+        :show-exception="true"
+        :empty-state-title="failedTasksEmptyTitle"
+        empty-state-description="New failures will appear here instantly."
+        :item-action-loading-ids="retryLoadingIds"
+        @item-action="handleFailedRetryAction"
+        @lookback-change="handleLookbackChange"
+      >
+        <template #actions="{ task }">
+          <div class="flex items-center gap-2">
+            <NuxtLink :to="`/tasks/${task.task_id}`">
+              <Button
+                variant="outline"
+                size="sm"
+                class="gap-1.5"
+              >
+                <ChevronRight class="h-3.5 w-3.5" />
+                Open
+              </Button>
+            </NuxtLink>
             <Button
               variant="outline"
-              size="sm"
-              class="gap-1.5"
+              size="xs"
+              class="gap-1"
+              :disabled="resolutionLoadingIds.includes(task.task_id)"
+              @click.stop="handleResolveAction(task, 'failed')"
             >
-              <ChevronRight class="h-3.5 w-3.5" />
-              Open
+              <Loader2
+                v-if="resolutionLoadingIds.includes(task.task_id)"
+                class="h-3.5 w-3.5 animate-spin"
+              />
+              <Check
+                v-else
+                class="h-3.5 w-3.5"
+                :class="isTaskResolved(task) ? 'text-status-success' : ''"
+              />
+              <span>{{ isTaskResolved(task) ? 'Unresolve' : 'Resolve' }}</span>
             </Button>
-          </NuxtLink>
+            <Button
+              variant="outline"
+              size="xs"
+              class="gap-1"
+              :disabled="retryLoadingIds.includes(task.task_id)"
+              @click.stop="handleFailedRetryAction(task)"
+            >
+              <RefreshCw
+                v-if="retryLoadingIds.includes(task.task_id)"
+                class="h-3.5 w-3.5 animate-spin"
+              />
+              <RefreshCw
+                v-else
+                class="h-3.5 w-3.5"
+              />
+              Rerun
+            </Button>
+          </div>
+        </template>
+      </TaskIssueSummary>
+
+      <TaskIssueSummary
+        :tasks="uniqueOrphanedTasks"
+        :is-loading="orphanTasksStore.isLoading"
+        :status="orphanCardStatus"
+        :summary-variant="orphanSummaryVariant"
+        :hide-when-empty="true"
+        title="Orphaned tasks"
+        primary-label="detected"
+        secondary-label="recent"
+        recent-field="orphaned_at"
+        :recent-window-minutes="60"
+        latest-label="Last orphan detected"
+        time-field="orphaned_at"
+        badge-label="Orphaned"
+        badge-variant="orphaned"
+        :ignore-resolved="true"
+        empty-state-title="No orphaned tasks detected"
+        empty-state-description="Tasks are marked as orphaned when their workers go offline."
+        :item-action-loading-ids="retryLoadingIds"
+        @item-action="handleOrphanRetryAction"
+      >
+        <template #actions="{ task }">
           <Button
-            variant="outline"
+            variant="ghost"
+            size="xs"
+            class="gap-1 border border-border/70 text-text-secondary hover:border-border-highlight hover:text-text-primary"
+            :disabled="retryLoadingIds.includes(task.task_id)"
+            @click.stop="handleOrphanRetryAction(task)"
+          >
+            <RefreshCw
+              v-if="retryLoadingIds.includes(task.task_id)"
+              class="h-3.5 w-3.5 animate-spin"
+            />
+            <RefreshCw
+              v-else
+              class="h-3.5 w-3.5"
+            />
+            Rerun
+          </Button>
+          <Button
+            variant="ghost"
             size="xs"
             class="gap-1"
             :disabled="resolutionLoadingIds.includes(task.task_id)"
-            @click.stop="handleResolveAction(task, 'failed')"
+            @click.stop="handleResolveAction(task, 'orphan')"
           >
             <Loader2
               v-if="resolutionLoadingIds.includes(task.task_id)"
@@ -71,145 +150,68 @@
             />
             <span>{{ isTaskResolved(task) ? 'Unresolve' : 'Resolve' }}</span>
           </Button>
-          <Button
-            variant="outline"
-            size="xs"
-            class="gap-1"
-            :disabled="retryLoadingIds.includes(task.task_id)"
-            @click.stop="handleFailedRetryAction(task)"
-          >
-            <RefreshCw
-              v-if="retryLoadingIds.includes(task.task_id)"
-              class="h-3.5 w-3.5 animate-spin"
-            />
-            <RefreshCw
-              v-else
-              class="h-3.5 w-3.5"
-            />
-            Rerun
-          </Button>
-        </div>
-      </template>
-    </TaskIssueSummary>
+        </template>
+        <template #details="{ task }">
+          <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <Badge
+              variant="outline"
+              class="gap-2 border-border-subtle text-text-secondary"
+            >
+              <span class="uppercase tracking-wide text-[9px] text-text-muted">Detected</span>
+              <TimeDisplay
+                :timestamp="task.orphaned_at || task.timestamp"
+                layout="inline"
+                :auto-refresh="true"
+                :refresh-interval="60000"
+              />
+            </Badge>
+            <span class="text-text-muted">
+              Waiting for worker "{{ task.hostname || 'unknown' }}" to acknowledge this task.
+            </span>
+          </div>
+        </template>
+      </TaskIssueSummary>
+    </div>
 
-    <TaskIssueSummary
-      :tasks="uniqueOrphanedTasks"
-      :is-loading="orphanTasksStore.isLoading"
-      :status="orphanCardStatus"
-      :summary-variant="orphanSummaryVariant"
-      :hide-when-empty="true"
-      title="Orphaned tasks"
-      primary-label="detected"
-      secondary-label="recent"
-      recent-field="orphaned_at"
-      :recent-window-minutes="60"
-      latest-label="Last orphan detected"
-      time-field="orphaned_at"
-      badge-label="Orphaned"
-      badge-variant="orphaned"
-      :ignore-resolved="true"
-      empty-state-title="No orphaned tasks detected"
-      empty-state-description="Tasks are marked as orphaned when their workers go offline."
-      :item-action-loading-ids="retryLoadingIds"
-      @item-action="handleOrphanRetryAction"
-    >
-      <template #actions="{ task }">
-        <Button
-          variant="ghost"
-          size="xs"
-          class="gap-1 border border-border/70 text-text-secondary hover:border-border-highlight hover:text-text-primary"
-          :disabled="retryLoadingIds.includes(task.task_id)"
-          @click.stop="handleOrphanRetryAction(task)"
-        >
-          <RefreshCw
-            v-if="retryLoadingIds.includes(task.task_id)"
-            class="h-3.5 w-3.5 animate-spin"
-          />
-          <RefreshCw
-            v-else
-            class="h-3.5 w-3.5"
-          />
-          Rerun
-        </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          class="gap-1"
-          :disabled="resolutionLoadingIds.includes(task.task_id)"
-          @click.stop="handleResolveAction(task, 'orphan')"
-        >
-          <Loader2
-            v-if="resolutionLoadingIds.includes(task.task_id)"
-            class="h-3.5 w-3.5 animate-spin"
-          />
-          <Check
-            v-else
-            class="h-3.5 w-3.5"
-            :class="isTaskResolved(task) ? 'text-status-success' : ''"
-          />
-          <span>{{ isTaskResolved(task) ? 'Unresolve' : 'Resolve' }}</span>
-        </Button>
-      </template>
-      <template #details="{ task }">
-        <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-          <Badge
-            variant="outline"
-            class="gap-2 border-border-subtle text-text-secondary"
-          >
-            <span class="uppercase tracking-wide text-[9px] text-text-muted">Detected</span>
-            <TimeDisplay
-              :timestamp="task.orphaned_at || task.timestamp"
-              layout="inline"
-              :auto-refresh="true"
-              :refresh-interval="60000"
-            />
-          </Badge>
-          <span class="text-text-muted">
-            Waiting for worker "{{ task.hostname || 'unknown' }}" to acknowledge this task.
-          </span>
-        </div>
-      </template>
-    </TaskIssueSummary>
-  </div>
+    <div class="mb-6">
+      <DataTable
+        :columns="columns"
+        :data="tasksStore.paginatedEvents"
+        :is-live-mode="tasksStore.isLiveMode"
+        :seconds-since-update="secondsSinceUpdate"
+        :page-index="tasksStore.currentPage"
+        :page-size="tasksStore.paginationParams.limit"
+        :pagination="tasksStore.pagination"
+        :is-loading="tasksStore.isLoading"
+        :sorting="currentSorting"
+        :search-query="tasksStore.filters.search || ''"
+        :filters="currentFilters"
+        :time-range="timeRange"
+        class="relative backdrop-blur-sm bg-background-surface border-border-subtle glow-border"
+        @toggle-live-mode="handleToggleLiveMode"
+        @set-page-index="tasksStore.setPage"
+        @set-page-size="tasksStore.setPageSize"
+        @set-sorting="handleSetSorting"
+        @set-search-query="tasksStore.setSearchQuery"
+        @set-filters="handleSetFilters"
+        @set-time-range="handleSetTimeRange"
+      />
+    </div>
 
-  <div class="mb-6">
-    <DataTable
-      :columns="columns"
-      :data="tasksStore.paginatedEvents"
-      :is-live-mode="tasksStore.isLiveMode"
-      :seconds-since-update="secondsSinceUpdate"
-      :page-index="tasksStore.currentPage"
-      :page-size="tasksStore.paginationParams.limit"
-      :pagination="tasksStore.pagination"
-      :is-loading="tasksStore.isLoading"
-      :sorting="currentSorting"
-      :search-query="tasksStore.filters.search || ''"
-      :filters="currentFilters"
-      :time-range="timeRange"
-      class="relative backdrop-blur-sm bg-background-surface border-border-subtle glow-border"
-      @toggle-live-mode="handleToggleLiveMode"
-      @set-page-index="tasksStore.setPage"
-      @set-page-size="tasksStore.setPageSize"
-      @set-sorting="handleSetSorting"
-      @set-search-query="tasksStore.setSearchQuery"
-      @set-filters="handleSetFilters"
-      @set-time-range="handleSetTimeRange"
+    <RerunReviewDrawer
+      v-model:open="rerunDialogOpen"
+      :task-ids="retryDialogTask ? [retryDialogTask.task_id] : []"
+      :tasks="retryDialogTask ? [retryDialogTask] : []"
+      :preflight="rerunPreflight"
+      :is-loading="isRetryingTask"
+      :is-preflighting="taskActionsStore.isPreflighting"
+      @preflight="preflightRetry"
+      @submitted="handleRerunSubmitted"
+      @cancel="cancelRetry"
     />
+
+    <TaskActionActivityDrawer />
   </div>
-
-  <RerunReviewDrawer
-    v-model:open="rerunDialogOpen"
-    :task-ids="retryDialogTask ? [retryDialogTask.task_id] : []"
-    :tasks="retryDialogTask ? [retryDialogTask] : []"
-    :preflight="rerunPreflight"
-    :is-loading="isRetryingTask"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="preflightRetry"
-    @submitted="handleRerunSubmitted"
-    @cancel="cancelRetry"
-  />
-
-  <TaskActionActivityDrawer />
 </template>
 
 <script setup lang="ts">
