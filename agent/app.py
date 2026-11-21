@@ -23,8 +23,10 @@ from event_handler import EventHandler
 from monitor import CeleryEventMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
+from security.docs import install_protected_docs
 from security.exposure import enforce_exposure_policy, warn_about_oauth_policy
 from security.headers import install_security_headers
+from security.rate_limit import LoginRateLimiter
 from worker_health_monitor import WorkerHealthMonitor
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,7 @@ class ApplicationState:
         self.auth_manager = None
         self.auth_dependencies = None
         self.retention_scheduler = None
+        self.login_limiter = None
 
 
 app_state = ApplicationState()
@@ -115,13 +118,20 @@ def create_app() -> FastAPI:
 
     root_path = normalize_url_prefix(config.asgi_root_path)
 
+    # With authentication on, the API docs are served by install_protected_docs below.
+    public_docs = not config.auth_enabled
     app = FastAPI(
         title="Celery Event Monitor",
         description="Real-time monitoring of Celery task events with WebSocket broadcasting",
         version="0.1.0",
         lifespan=lifespan,
         root_path=root_path,
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
     )
+    # One limiter for every password check (sign-in and the protected API docs).
+    app_state.login_limiter = LoginRateLimiter()
 
     allowed_origins = config.allowed_origins or ["*"]
     app.add_middleware(
@@ -194,6 +204,9 @@ def create_app() -> FastAPI:
     app.include_router(create_auth_router(app_state))
     app.include_router(create_metrics_router(app_state))
     app.include_router(create_config_router(app_state))
+
+    if not public_docs:
+        install_protected_docs(app, app_state)
 
     require_user_dep = get_auth_dependency(app_state, require=True)
 

@@ -39,7 +39,10 @@ logger = logging.getLogger(__name__)
 def create_router(app_state) -> APIRouter:
     router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-    login_limiter = LoginRateLimiter()
+    def login_limiter() -> LoginRateLimiter:
+        if app_state.login_limiter is None:
+            app_state.login_limiter = LoginRateLimiter()
+        return app_state.login_limiter
 
     def get_db():
         if not app_state.db_manager:
@@ -100,7 +103,7 @@ def create_router(app_state) -> APIRouter:
 
         address = request.client.host if request.client else "unknown"
         username = payload.username.strip()
-        wait = login_limiter.retry_after(address, username)
+        wait = login_limiter().retry_after(address, username)
         if wait is not None:
             logger.warning("Basic login rate limited for client %s", log_safe(address))
             raise HTTPException(
@@ -116,12 +119,12 @@ def create_router(app_state) -> APIRouter:
                 session_id=payload.session_id,
             )
         except AuthError as exc:
-            login_limiter.record_failure(address, username)
+            login_limiter().record_failure(address, username)
             # Never log the user name: people type their password into it by mistake.
             logger.warning("Basic login failed from client %s", log_safe(address))
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
-        login_limiter.record_success(address, username)
+        login_limiter().record_success(address, username)
         return _login_result_to_response(result)
 
     @router.post("/refresh", response_model=LoginResponse)
