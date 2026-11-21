@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    event,
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import Session, relationship, sessionmaker
@@ -837,6 +838,24 @@ class AppSettingDB(Base):
         }
 
 
+def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+    """Put every new SQLite connection in write-ahead-log mode.
+
+    In the default rollback-journal mode a reader holds a shared lock that blocks the
+    writer, so one slow dashboard query or a retention run stalls event ingest. In WAL
+    mode readers and the single writer do not block each other. synchronous=NORMAL is
+    the documented safe setting for WAL (a power loss can drop the last commits, never
+    corrupt the file). The journal mode is stored in the database file; an in-memory
+    database ignores it.
+    """
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+    finally:
+        cursor.close()
+
+
 class DatabaseManager:
     """Manage database connections and sessions."""
 
@@ -859,6 +878,7 @@ class DatabaseManager:
                 # Use SQLite's default isolation level (DEFERRED)
                 # READ UNCOMMITTED is not properly supported by SQLite
             )
+            event.listen(self.engine, "connect", _configure_sqlite_connection)
         else:
             self.engine = create_engine(
                 database_url,
