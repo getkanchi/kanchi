@@ -1,0 +1,32 @@
+# Ruff lints and formats every Python file in the repository (agent/ and scripts/).
+# Run it from anywhere inside the repo: `ruff check .` and `ruff format .`.
+line-length = 100
+target-version = "py311"
+# Roots of first-party modules, so import sorting can tell Kanchi's modules from libraries.
+src = ["agent", "scripts/local", "scripts/test-celery-app"]
+
+[lint]
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+    "UP", # pyupgrade
+]
+ignore = [
+    "E501",  # `ruff format` owns line length; what it leaves long is strings and comments.
+    "UP042", # StrEnum would change str()/format() of these enums, which callers rely on.
+]
+
+[lint.flake8-bugbear]
+# FastAPI declares dependencies and parameters as calls in argument defaults.
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Cookie",
+    "fastapi.Depends",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+]
