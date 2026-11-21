@@ -1,4 +1,5 @@
 import logging
+import threading
 from datetime import UTC, datetime
 
 from connection_manager import ConnectionManager
@@ -16,6 +17,9 @@ from services import (
 
 logger = logging.getLogger(__name__)
 
+# Seconds between a worker-offline event and marking that worker's tasks as orphaned.
+ORPHAN_GRACE_SECONDS = 2
+
 
 class EventHandler:
     def __init__(
@@ -27,6 +31,7 @@ class EventHandler:
         self.db_manager = db_manager
         self.connection_manager = connection_manager
         self.workflow_engine = workflow_engine
+        self.orphan_grace_seconds = ORPHAN_GRACE_SECONDS
 
     def handle_task_event(self, task_event: TaskEvent):
         try:
@@ -103,13 +108,12 @@ class EventHandler:
                     exc,
                 )
 
-            with self.db_manager.get_session() as session:
-                if worker_event.event_type == EventType.WORKER_OFFLINE.value:
-                    logger.info(
-                        f"Worker {worker_event.hostname} went offline, marking tasks as orphaned"
-                    )
-                    orphaned_at = datetime.now(UTC)
-                    self._mark_tasks_as_orphaned(session, worker_event.hostname, orphaned_at)
+            if worker_event.event_type == EventType.WORKER_OFFLINE.value:
+                logger.info(
+                    f"Worker {worker_event.hostname} went offline, marking tasks as orphaned "
+                    f"in {self.orphan_grace_seconds}s"
+                )
+                self.schedule_orphan_marking(worker_event.hostname, datetime.now(UTC))
 
             self.connection_manager.queue_worker_broadcast(worker_event)
 
@@ -119,29 +123,40 @@ class EventHandler:
         except Exception as e:
             logger.error(f"Error handling worker event {worker_event.hostname}: {e}", exc_info=True)
 
-    def _mark_tasks_as_orphaned(
-        self, session, hostname: str, orphaned_at: datetime, grace_period_seconds: int = 2
-    ):
+    def schedule_orphan_marking(self, hostname: str, orphaned_at: datetime) -> None:
+        """Mark the worker's unfinished tasks as orphaned after the grace period.
+
+        Runs on a timer thread: this is called on the thread that consumes every broker
+        event, which must not sleep. The grace period lets task events the worker sent
+        just before going offline arrive first.
+        """
+        timer = threading.Timer(
+            self.orphan_grace_seconds,
+            self.mark_worker_tasks_orphaned,
+            args=(hostname, orphaned_at),
+        )
+        timer.daemon = True
+        timer.start()
+
+    def mark_worker_tasks_orphaned(self, hostname: str, orphaned_at: datetime) -> list:
+        """Mark, broadcast and dispatch to workflows the worker's unfinished tasks."""
         try:
-            import time
-
-            if grace_period_seconds > 0:
-                time.sleep(grace_period_seconds)
-
-            orphan_service = OrphanDetectionService(session)
-            orphaned_tasks = orphan_service.find_and_mark_orphaned_tasks(
-                hostname=hostname,
-                orphaned_at=orphaned_at,
-                grace_period_seconds=grace_period_seconds,
-            )
-
-            if orphaned_tasks:
-                orphan_service.broadcast_orphan_events(
-                    orphaned_tasks, orphaned_at, self.connection_manager, self.workflow_engine
+            with self.db_manager.get_session() as session:
+                orphan_service = OrphanDetectionService(session)
+                orphaned_tasks = orphan_service.find_and_mark_orphaned_tasks(
+                    hostname=hostname,
+                    orphaned_at=orphaned_at,
+                    grace_period_seconds=self.orphan_grace_seconds,
                 )
+
+                if orphaned_tasks:
+                    orphan_service.broadcast_orphan_events(
+                        orphaned_tasks, orphaned_at, self.connection_manager, self.workflow_engine
+                    )
+                return orphaned_tasks
 
         except Exception as e:
             logger.error(
                 f"Error marking tasks as orphaned for worker {hostname}: {e}", exc_info=True
             )
-            session.rollback()
+            return []

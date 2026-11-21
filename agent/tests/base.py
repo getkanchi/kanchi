@@ -9,6 +9,9 @@ from models import TaskEvent
 
 
 class DatabaseTestCase(unittest.TestCase):
+    # When true, create_task_event_db also writes the task_latest snapshot, as ingest does.
+    maintain_task_latest = False
+
     def setUp(self):
         self.engine = create_engine("sqlite:///:memory:", echo=False)
         Base.metadata.create_all(self.engine)
@@ -86,6 +89,12 @@ class DatabaseTestCase(unittest.TestCase):
             **kwargs,
         )
         self.session.add(event)
+        self.session.flush()
+        if self.maintain_task_latest:
+            # Production writes the task_latest snapshot with every event.
+            from services.task_service import TaskService
+
+            TaskService(self.session)._upsert_task_latest(event)
         self.session.commit()
         return event
 

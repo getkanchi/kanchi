@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 
 from database import DatabaseManager
 from event_handler import EventHandler
-from services import OrphanDetectionService
 
 logger = logging.getLogger(__name__)
 
@@ -81,37 +80,9 @@ class WorkerHealthMonitor:
             logger.info(f"Marked {len(offline_workers)} workers as offline: {offline_workers}")
 
     def _mark_worker_tasks_as_orphaned(self, hostname: str, orphaned_at: datetime):
+        """Mark the worker's unfinished tasks as orphaned now.
+
+        The worker has been silent for ``worker_timeout`` seconds, so no grace period is
+        needed; this runs on the health monitor's own thread.
         """
-        Mark all running tasks on a worker as orphaned.
-
-        Note: This method is called by the health monitor when it detects a worker
-        has not sent a heartbeat within the timeout period. Unlike the event handler,
-        the health monitor waits before calling this method, so the grace period has
-        already passed.
-
-        Args:
-            hostname: Worker hostname
-            orphaned_at: Timestamp when worker was detected as offline
-        """
-        try:
-            with self.db_manager.get_session() as session:
-                orphan_service = OrphanDetectionService(session)
-
-                orphaned_tasks = orphan_service.find_and_mark_orphaned_tasks(
-                    hostname=hostname,
-                    orphaned_at=orphaned_at,
-                    grace_period_seconds=self.orphan_grace_period,
-                )
-
-                if orphaned_tasks:
-                    orphan_service.broadcast_orphan_events(
-                        orphaned_tasks,
-                        orphaned_at,
-                        self.event_handler.connection_manager,
-                        self.event_handler.workflow_engine,
-                    )
-
-        except Exception as e:
-            logger.error(
-                f"Error marking tasks as orphaned for worker {hostname}: {e}", exc_info=True
-            )
+        self.event_handler.mark_worker_tasks_orphaned(hostname, orphaned_at)

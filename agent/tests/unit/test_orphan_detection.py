@@ -6,6 +6,8 @@ from tests.base import DatabaseTestCase
 
 
 class TestOrphanDetectionService(DatabaseTestCase):
+    maintain_task_latest = True
+
     def setUp(self):
         super().setUp()
         self.service = OrphanDetectionService(self.session)

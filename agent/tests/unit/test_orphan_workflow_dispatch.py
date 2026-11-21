@@ -1,14 +1,30 @@
+import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, call, patch
 
+from database import Base, DatabaseManager, TaskLatestDB
 from event_handler import EventHandler
-from models import WorkerEvent
+from models import TaskEvent, WorkerEvent
+from services.task_service import TaskService
 from tests.base import DatabaseTestCase
 from worker_health_monitor import WorkerHealthMonitor
 
 
+class ImmediateTimer:
+    """Stands in for threading.Timer: runs the function at start(), on this thread."""
+
+    def __init__(self, interval, function, args=()):
+        self.function, self.args = function, args
+        self.daemon = False
+
+    def start(self):
+        self.function(*self.args)
+
+
 class TestOrphanWorkflowDispatch(DatabaseTestCase):
+    maintain_task_latest = True
+
     def setUp(self):
         super().setUp()
         self.now = datetime.now(UTC)
@@ -38,7 +54,7 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
 
     def detect_orphans(self, path):
         if path == "offline":
-            with patch("time.sleep"):
+            with patch("event_handler.threading.Timer", ImmediateTimer):
                 self.handler.handle_worker_event(self.worker_event)
         else:
             self.health_monitor._check_worker_health()
@@ -82,3 +98,37 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
         self.handler.workflow_engine = None
         self.detect_orphans("heartbeat")
         self.assertEqual(self.connections.queue_broadcast.call_count, 2)
+
+
+def test_offline_event_returns_at_once_and_marks_after_the_grace_period(tmp_path):
+    db = DatabaseManager(f"sqlite:///{tmp_path / 'grace.db'}")
+    Base.metadata.create_all(db.engine)
+    handler = EventHandler(db, Mock(), None)
+    handler.orphan_grace_seconds = 0.3
+    with db.get_session() as session:
+        TaskService(session).save_task_event(
+            TaskEvent(
+                task_id="lost",
+                task_name="tasks.example",
+                event_type="task-started",
+                timestamp=datetime.now(UTC),
+                hostname="worker1",
+            )
+        )
+
+    def is_orphan():
+        with db.get_session() as session:
+            return session.get(TaskLatestDB, "lost").is_orphan
+
+    started = time.monotonic()
+    handler.handle_worker_event(
+        WorkerEvent(hostname="worker1", event_type="worker-offline", timestamp=datetime.now(UTC))
+    )
+    assert time.monotonic() - started < 0.2
+    assert not is_orphan()
+
+    deadline = time.monotonic() + 5
+    while not is_orphan() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert is_orphan()
+    db.engine.dispose()
