@@ -225,3 +225,6 @@ frontend/.nuxt-local/
 frontend/playwright-report/
 frontend/test-results/
 PLAN.md
+
+# macOS Finder metadata
+.DS_Store
