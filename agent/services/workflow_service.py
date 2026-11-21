@@ -35,18 +35,6 @@ class WorkflowService:
         self.session = session
 
     @staticmethod
-    def _ensure_aware_utc(dt: datetime | None) -> datetime | None:
-        """
-        Ensure datetime objects are timezone-aware and normalized to UTC.
-        SQLite sometimes returns naive datetimes even for timezone-aware columns.
-        """
-        if dt is None:
-            return None
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=UTC)
-        return dt.astimezone(UTC)
-
-    @staticmethod
     def _circuit_candidate_fields(
         workflow: WorkflowDefinition, config: CircuitBreakerConfig
     ) -> list[str]:
@@ -445,18 +433,13 @@ class WorkflowService:
             logger.error(f"Workflow execution not found: {execution_id}")
             return
 
+        completed_at = datetime.now(UTC)
         execution_db.status = status
-        execution_db.completed_at = self._ensure_aware_utc(datetime.now(UTC))
+        execution_db.completed_at = completed_at
 
-        # Normalize started/completed timestamps to avoid naive vs aware subtraction
-        if execution_db.started_at and execution_db.started_at.tzinfo is None:
-            execution_db.started_at = execution_db.started_at.replace(tzinfo=UTC)
-
-        started_at = self._ensure_aware_utc(execution_db.started_at)
-        completed_at = self._ensure_aware_utc(execution_db.completed_at)
-
-        if started_at and completed_at:
-            duration = (completed_at - started_at).total_seconds() * 1000
+        # Columns are UTCDateTime, so started_at is aware UTC on every database.
+        if execution_db.started_at:
+            duration = (completed_at - execution_db.started_at).total_seconds() * 1000
             execution_db.duration_ms = int(duration)
 
         if actions_executed is not None:
