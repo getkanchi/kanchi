@@ -129,8 +129,8 @@ def request_is_https(request: Request) -> bool:
 
 
 def _local_path(request: Request) -> str:
-    root_path = (request.scope.get("root_path") or "").rstrip("/")
-    path = request.scope.get("path", request.url.path)
+    root_path = str(request.scope.get("root_path") or "").rstrip("/")
+    path = str(request.scope.get("path", request.url.path))
     if root_path and path.startswith(root_path):
         return path[len(root_path) :] or "/"
     return path

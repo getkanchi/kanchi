@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
 
@@ -80,7 +81,7 @@ class AuthService:
         # Every authenticated request lands here; write last_active at most once a minute
         # per session instead of committing on every request.
         now = datetime.now(UTC)
-        last_active = self._normalize_timestamp(session_db.last_active)
+        last_active = self._normalize_timestamp(cast(datetime | None, session_db.last_active))
         if last_active is None or now - last_active >= LAST_ACTIVE_WRITE_INTERVAL:
             session_db.last_active = now
             self.session.commit()
@@ -492,7 +493,7 @@ class AuthService:
         return data
 
     @staticmethod
-    def _email_verified(userinfo: dict[str, any]) -> bool:
+    def _email_verified(userinfo: dict[str, Any]) -> bool:
         """Google's OpenID userinfo says email_verified; GitHub's is set in _fetch_userinfo."""
         verified = userinfo.get("email_verified")
         return verified is True or (isinstance(verified, str) and verified.lower() == "true")

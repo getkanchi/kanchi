@@ -3,7 +3,7 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
@@ -99,7 +99,9 @@ class ActionConfigService:
         for field, value in update_dict.items():
             if field == "config" and value is not None:
                 value = self._sanitize_config(
-                    config_db.action_type, value, current=config_db.config or {}
+                    str(config_db.action_type),
+                    value,
+                    current=cast(dict[str, Any] | None, config_db.config),
                 )
             if hasattr(config_db, field):
                 setattr(config_db, field, value)
@@ -174,7 +176,9 @@ class ActionConfigService:
         config = (
             dict(config_db.config or {})
             if reveal_secrets
-            else self._public_config(config_db.action_type, config_db.config)
+            else self._public_config(
+                str(config_db.action_type), cast(dict[str, Any] | None, config_db.config)
+            )
         )
         return ActionConfigDefinition(
             id=config_db.id,

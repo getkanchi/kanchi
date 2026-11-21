@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import cast
 from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -42,7 +43,7 @@ def create_router(app_state) -> APIRouter:
     def login_limiter() -> LoginRateLimiter:
         if app_state.login_limiter is None:
             app_state.login_limiter = LoginRateLimiter()
-        return app_state.login_limiter
+        return cast(LoginRateLimiter, app_state.login_limiter)
 
     def get_db():
         if not app_state.db_manager:
@@ -218,6 +219,7 @@ def create_router(app_state) -> APIRouter:
     ):
         config = get_config()
         allowed_origins = _resolve_post_message_origins(config, None, request)
+        response: Response
 
         if error:
             known = error in _PROVIDER_ERROR_MESSAGES
