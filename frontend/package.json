@@ -11,7 +11,9 @@
     "postinstall": "nuxt prepare",
     "generate:api": "./generate-api-types.sh",
     "generate:api:local": "./generate-api-types.sh http://localhost:8765",
-    "test:workflows": "playwright test tests/e2e --workers=1"
+    "test:workflows": "playwright test tests/e2e --workers=1",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

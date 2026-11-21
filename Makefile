@@ -1,15 +1,31 @@
-.PHONY: dev logs backend frontend build-ui seed demo-data help
+.PHONY: dev logs backend frontend build-ui seed demo-data help local local-down local-tasks test-e2e
 
 help:
 	@echo "Kanchi Development Commands"
 	@echo "==========================="
 	@echo "make dev      - Start both backend and frontend in development mode"
+	@echo "make local    - Bootstrap an isolated sandbox with hot reload, Redis, worker and local OAuth"
+	@echo "make local-down - Stop the sandbox Redis container (Ctrl-C stops the local processes)"
+	@echo "make local-tasks - Submit sample success, failure and progress tasks"
+	@echo "make test-e2e - Bootstrap and run browser tests against an isolated sandbox"
 	@echo "make logs     - Tail unified log file (last 100 lines and follow)"
 	@echo "make backend  - Start backend only"
 	@echo "make frontend - Start frontend only"
 	@echo "make build-ui - Build frontend assets for backend hosting"
 	@echo "make seed     - Seed database with marketing/demo data (clears existing data)"
 	@echo "make demo-data - Seed database with full demo dataset (clears existing data)"
+
+local:
+	python3 scripts/local.py serve
+
+local-down:
+	python3 scripts/local.py down
+
+local-tasks:
+	python3 scripts/local.py tasks
+
+test-e2e:
+	python3 scripts/local.py test
 
 dev:
 	@echo "Starting Kanchi in development mode..."

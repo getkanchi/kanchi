@@ -8,6 +8,16 @@ Kanchi is a Celery task monitoring system with a Python FastAPI backend and Nuxt
 
 ### Quick Start (from root directory)
 ```bash
+# Self-contained issue reproduction: installs dependencies and starts isolated
+# Redis, worker, backend, frontend with hot reload and a local OAuth provider.
+make local
+
+# Browser regression suite (separate ports/database, automatic cleanup)
+make test-e2e
+
+# Submit deterministic success/failure/progress tasks to the running sandbox
+make local-tasks
+
 # Start both backend and frontend in development mode
 make dev
 
@@ -20,6 +30,14 @@ make backend
 # Start frontend only
 make frontend
 ```
+
+Prefer `make local` for issue implementation and reproduction. It requires uv,
+Node.js 20.19+ (or 22.12+) and running Docker with Compose. Open
+`http://127.0.0.1:13000/ui/` and use the simulated Google login. Backend/frontend
+edits reload automatically; logs/database are isolated under `.local/dev/`.
+`make test-e2e` uses `.local/e2e/` and separate ports. See README.md for port
+overrides and browser artifacts. The OAuth fixture is local-only; production
+authentication must continue to use the real providers.
 
 ### Backend (from `agent/` directory)
 ```bash

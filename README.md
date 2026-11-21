@@ -250,6 +250,58 @@ Every login issues short-lived access tokens plus refresh tokens. You can adjust
 
 ## Local Development
 
+### One-command sandbox (recommended for issue fixes)
+
+On macOS or Linux, install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 20.19+ (or 22.12+) and Docker with Compose, then start Docker and run:
+
+```bash
+make local
+```
+
+Open **http://127.0.0.1:13000/ui/**. Click **Continue with Google**, then **Sign in**
+in the local test provider. No Google account, OAuth credentials, existing broker,
+or manually installed Python dependencies are needed. The fixture is loaded only
+by the sandbox entry point; production startup continues to use real providers.
+
+The command installs the locked backend/frontend dependencies on its first run,
+then starts Redis, one Celery worker, the FastAPI backend and the Nuxt frontend.
+It submits deterministic success, failure and progress tasks. Backend and frontend
+edits reload automatically. Dependency setup is skipped until the lockfiles change.
+The sandbox uses its own database and logs under `.local/dev/`, a dedicated Docker
+project, and loopback ports 13000 (UI), 18765 (API), 18766 (OAuth) and 16379 (Redis).
+It explicitly configures local services and does not use production credentials.
+
+```bash
+make local-tasks  # Submit another batch of sample tasks while the sandbox runs
+make test-e2e     # Bootstrap and run Chromium browser tests in a separate sandbox
+KANCHI_E2E_BROWSER=chrome make test-e2e  # Run the same suite in installed Google Chrome
+make local-down  # Stop the development Redis container if a run was interrupted
+```
+
+Ctrl-C stops the local processes and removes the sandbox Redis container. The
+development database remains for inspection; remove `.local/dev/kanchi.db` while
+the sandbox is stopped to start with a fresh database. Logs for each process are
+in `.local/dev/`; end-to-end logs are in `.local/e2e/`. The test command uses ports
+13010, 18775, 18776 and 16389, resets only its own database, and stops its services
+afterward. Override ports with `KANCHI_LOCAL_UI_PORT`, `KANCHI_LOCAL_API_PORT`,
+`KANCHI_LOCAL_OAUTH_PORT` and `KANCHI_LOCAL_REDIS_PORT` if they are occupied.
+
+The browser suite uses a fresh private browser context per test and runs the real
+SPA, signed OAuth state, backend callback, token creation, database, broker and
+worker. Only the external OAuth provider is simulated. It covers normal login,
+a missing opener, provider isolation via `Cross-Origin-Opener-Policy`, denied
+consent, blocked popups, slow authorization, unrelated messages, authenticated API
+access and live Celery events. It does not exercise Google's consent service.
+Failure screenshots/traces are saved in `frontend/test-results/`; open the HTML
+report with `cd frontend && npx playwright show-report`.
+On minimal Linux installations, install Chromium's system libraries once with
+`cd frontend && npx playwright install-deps chromium` before running browser tests.
+
+For an agent handoff, provide the issue and ask it to run `make local`, implement
+the change, and verify with `make test-e2e`. Existing project commands remain
+available below for development against your own broker or OAuth provider.
+
 ### Prerequisites
 
 - Python 3.11+
