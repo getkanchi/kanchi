@@ -108,6 +108,11 @@ class Config:
         )
     )
 
+    # When set, GET /metrics requires "Authorization: Bearer <token>".
+    metrics_auth_token: str | None = field(
+        default_factory=lambda: os.getenv("METRICS_AUTH_TOKEN") or None
+    )
+
     # Performance settings
     max_clients: int = int(os.getenv("MAX_WS_CLIENTS", 100))
     event_buffer_size: int = int(os.getenv("EVENT_BUFFER_SIZE", 1000))
