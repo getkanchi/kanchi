@@ -210,7 +210,7 @@ NITRO_HOST=0.0.0.0
 ### Code Standards
 - **Python**: Black formatting, Ruff linting, MyPy type checking
 - **Line length**: 100 characters for Python
-- **Python version**: 3.8+ minimum
+- **Python version**: 3.11+ minimum
 
 ## Development Workflow
 

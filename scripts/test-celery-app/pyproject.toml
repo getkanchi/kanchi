@@ -6,16 +6,16 @@ authors = ["czyber <czypka.github@gmail.com>"]
 package-mode = false
 
 [tool.poetry.dependencies]
-python = "^3.9"
-celery = "^5.5.3"
-redis = "^6.4.0"
-kombu = "^5.5.4"
-flower = "^2.0.1"
+python = "^3.11"
+celery = "^5.7.0"
+redis = "^8.2.0"
+kombu = "^5.7.0"
+flower = "^2.2.0"
 kanchi-sdk = "^0.0.1"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.4.2"
-pytest-celery = "^1.2.1"
+pytest = "^9.2.0"
+pytest-celery = "^1.3.0"
 
 [build-system]
 requires = ["poetry-core"]
