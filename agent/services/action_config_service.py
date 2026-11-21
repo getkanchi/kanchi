@@ -4,6 +4,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,21 @@ from database import ActionConfigDB
 from models import ActionConfigCreateRequest, ActionConfigDefinition, ActionConfigUpdateRequest
 
 logger = logging.getLogger(__name__)
+
+MASK = "\u2026"  # Marks a masked secret; a value containing it is never stored.
+
+
+def mask_webhook_url(url: object) -> str | None:
+    """Show only the scheme, the host and the last four characters of a webhook URL."""
+    if not url or not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        host = None
+    origin = f"{parts.scheme}://{host}/" if host and parts.scheme else ""
+    return f"{origin}{MASK}{url[-4:]}"
 
 
 class ActionConfigService:
@@ -23,7 +39,9 @@ class ActionConfigService:
         """Create a new action configuration."""
         config_id = str(uuid.uuid4())
 
-        sanitized_config = self._sanitize_config(config_data.action_type, config_data.config)
+        sanitized_config = self._sanitize_config(
+            config_data.action_type, config_data.config, current=None
+        )
 
         config_db = ActionConfigDB(
             id=config_id,
@@ -40,10 +58,12 @@ class ActionConfigService:
 
         return self._db_to_config(config_db)
 
-    def get_config(self, config_id: str) -> ActionConfigDefinition | None:
-        """Get action config by ID."""
+    def get_config(
+        self, config_id: str, *, reveal_secrets: bool = False
+    ) -> ActionConfigDefinition | None:
+        """Get action config by ID. Secrets are masked unless an action needs them to run."""
         config_db = self.session.query(ActionConfigDB).filter_by(id=config_id).first()
-        return self._db_to_config(config_db) if config_db else None
+        return self._db_to_config(config_db, reveal_secrets=reveal_secrets) if config_db else None
 
     def get_config_by_name(self, name: str) -> ActionConfigDefinition | None:
         """Get action config by name."""
@@ -78,7 +98,9 @@ class ActionConfigService:
 
         for field, value in update_dict.items():
             if field == "config" and value is not None:
-                value = self._sanitize_config(config_db.action_type, value)
+                value = self._sanitize_config(
+                    config_db.action_type, value, current=config_db.config or {}
+                )
             if hasattr(config_db, field):
                 setattr(config_db, field, value)
 
@@ -111,27 +133,55 @@ class ActionConfigService:
             config_db.last_used_at = datetime.now(UTC)
             self.session.commit()
 
-    def _sanitize_config(self, action_type: str, config: dict[str, Any] | None) -> dict[str, Any]:
-        """Restrict config fields to the ones supported by the action type."""
-        if not config:
-            return {}
+    def _sanitize_config(
+        self,
+        action_type: str,
+        config: dict[str, Any] | None,
+        *,
+        current: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Restrict config fields to the ones supported by the action type.
+
+        `current` is the stored config on update. A Slack webhook URL that is missing, empty
+        or still the masked form the API returned means "keep the current one".
+        """
+        config = config or {}
 
         if action_type == "slack.notify":
-            webhook_url = config.get("webhook_url", "")
+            webhook_url = config.get("webhook_url")
             if isinstance(webhook_url, str):
                 webhook_url = webhook_url.strip()
-            return {"webhook_url": webhook_url} if webhook_url else {}
+            if not webhook_url or (isinstance(webhook_url, str) and MASK in webhook_url):
+                kept = (current or {}).get("webhook_url")
+                return {"webhook_url": kept} if kept else {}
+            return {"webhook_url": webhook_url}
 
         return dict(config)
 
-    def _db_to_config(self, config_db: ActionConfigDB) -> ActionConfigDefinition:
+    def _public_config(self, action_type: str, config: dict[str, Any] | None) -> dict[str, Any]:
+        """The config as the API shows it: webhook URLs masked, with a flag that one is set."""
+        config = dict(config or {})
+        if action_type == "slack.notify":
+            webhook_url = config.pop("webhook_url", None)
+            config["webhook_url"] = mask_webhook_url(webhook_url)
+            config["webhook_url_set"] = bool(webhook_url)
+        return config
+
+    def _db_to_config(
+        self, config_db: ActionConfigDB, *, reveal_secrets: bool = False
+    ) -> ActionConfigDefinition:
         """Convert database model to Pydantic model."""
+        config = (
+            dict(config_db.config or {})
+            if reveal_secrets
+            else self._public_config(config_db.action_type, config_db.config)
+        )
         return ActionConfigDefinition(
             id=config_db.id,
             name=config_db.name,
             description=config_db.description,
             action_type=config_db.action_type,
-            config=config_db.config,
+            config=config,
             created_at=config_db.created_at,
             updated_at=config_db.updated_at,
             created_by=config_db.created_by,

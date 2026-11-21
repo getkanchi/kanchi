@@ -30,10 +30,13 @@ def create_router(app_state) -> APIRouter:
     def create_action_config(
         config_data: ActionConfigCreateRequest, session: Session = Depends(get_db)
     ):
-        """Create a new action configuration (e.g., Slack webhook)."""
+        """Create a new action configuration (e.g., Slack webhook).
+
+        Responses never contain a stored webhook URL: `config.webhook_url` is masked and
+        `config.webhook_url_set` says whether one is stored.
+        """
         config_service = ActionConfigService(session)
-        config = config_service.create_config(config_data)
-        return config
+        return config_service.create_config(config_data)
 
     @router.get("", response_model=list[ActionConfigDefinition])
     def list_action_configs(
@@ -62,7 +65,10 @@ def create_router(app_state) -> APIRouter:
     def update_action_config(
         config_id: str, updates: ActionConfigUpdateRequest, session: Session = Depends(get_db)
     ):
-        """Update an action configuration."""
+        """Update an action configuration.
+
+        A missing, empty or masked `config.webhook_url` keeps the stored one.
+        """
         config_service = ActionConfigService(session)
         config = config_service.update_config(config_id, updates)
 
