@@ -23,7 +23,12 @@ from models import (
     RefreshRequest,
     UserInfo,
 )
-from security.auth import OAUTH_BINDING_COOKIE, AuthenticatedUser, AuthError
+from security.auth import (
+    EMAIL_NOT_VERIFIED_MESSAGE,
+    OAUTH_BINDING_COOKIE,
+    AuthenticatedUser,
+    AuthError,
+)
 from services import AuthService
 
 logger = logging.getLogger(__name__)
@@ -304,7 +309,7 @@ _GENERIC_LOGIN_ERROR = "Sign-in failed. Try again."
 _PUBLIC_LOGIN_ERRORS = {
     "Email not available from provider",
     "Email not allowed",
-    "Email address is not verified with the provider",
+    EMAIL_NOT_VERIFIED_MESSAGE,
     "Invalid OAuth state token",
     "OAuth state does not belong to this browser",
     "Missing OAuth response parameters",

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from database import UserDB, UserSessionDB
 from security.auth import (
+    EMAIL_NOT_VERIFIED_MESSAGE,
     AuthenticatedUser,
     AuthError,
     AuthManager,
@@ -200,6 +201,8 @@ class AuthService:
         email = (userinfo.get("email") or "").lower()
         if not email:
             raise AuthError("Email not available from provider")
+        if not self._email_verified(userinfo):
+            raise AuthError(EMAIL_NOT_VERIFIED_MESSAGE)
         if not self.auth_manager.is_email_allowed(email):
             raise AuthError("Email not allowed")
 
@@ -453,15 +456,35 @@ class AuthService:
                     raise AuthError("Failed to fetch user info from provider")
                 data = await response.json()
 
-        # Github may not return email in primary call
-        if provider_cfg.name == "github" and not data.get("email"):
+        if provider_cfg.name == "github":
+            # The profile's public email says nothing about verification; only the emails
+            # endpoint does. Use the verified primary address, or none at all.
+            data["email"] = None
+            data["email_verified"] = False
             async with aiohttp.ClientSession() as client:
                 async with client.get(
                     "https://api.github.com/user/emails", headers=headers
                 ) as response:
-                    if response.status < 400:
-                        emails = await response.json()
-                        primary = next((item for item in emails if item.get("primary")), None)
-                        if primary and primary.get("email"):
-                            data["email"] = primary["email"]
+                    emails = await response.json() if response.status < 400 else []
+            primary = select_github_primary_email(emails)
+            if primary:
+                data["email"] = primary
+                data["email_verified"] = True
         return data
+
+    @staticmethod
+    def _email_verified(userinfo: dict[str, any]) -> bool:
+        """Google's OpenID userinfo says email_verified; GitHub's is set in _fetch_userinfo."""
+        verified = userinfo.get("email_verified")
+        return verified is True or (isinstance(verified, str) and verified.lower() == "true")
+
+
+def select_github_primary_email(emails) -> str | None:
+    """Return GitHub's primary address if it is verified, else None."""
+    if not isinstance(emails, list):
+        return None
+    for item in emails:
+        if isinstance(item, dict) and item.get("primary") and item.get("verified"):
+            email = item.get("email")
+            return email if isinstance(email, str) and email else None
+    return None

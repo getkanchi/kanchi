@@ -81,5 +81,6 @@ def userinfo():
     return {
         "sub": "local-developer",
         "email": "developer@example.test",
+        "email_verified": True,
         "name": "Local developer",
     }

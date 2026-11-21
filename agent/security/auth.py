@@ -22,6 +22,9 @@ def _binding_digest(binding: str) -> str:
     return hashlib.sha256(binding.encode("utf-8")).hexdigest()
 
 
+EMAIL_NOT_VERIFIED_MESSAGE = "Email address is not verified with the provider"
+
+
 class AuthError(Exception):
     """Raised for authentication-related issues."""
 

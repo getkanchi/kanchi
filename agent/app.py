@@ -23,7 +23,7 @@ from event_handler import EventHandler
 from monitor import CeleryEventMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
-from security.exposure import enforce_exposure_policy
+from security.exposure import enforce_exposure_policy, warn_about_oauth_policy
 from security.headers import install_security_headers
 from worker_health_monitor import WorkerHealthMonitor
 
@@ -340,6 +340,7 @@ async def initialize_application():
         logging.basicConfig(level=getattr(logging, config.log_level), format=config.log_format)
 
     enforce_exposure_policy(config)
+    warn_about_oauth_policy(config)
 
     app_state.db_manager = DatabaseManager(config.database_url)
     logger.info(f"Running database migrations for: {mask_sensitive_url(config.database_url)}")

@@ -48,3 +48,21 @@ def enforce_exposure_policy(config: Config) -> None:
     if problem is None:
         return
     logger.warning(problem)  # To refuse start-up instead: raise SystemExit(problem)
+
+
+def oauth_policy_warning(config: Config) -> str | None:
+    """Describe what an OAuth configuration lets through, when it deserves attention."""
+    oauth_on = config.auth_enabled and (config.auth_google_enabled or config.auth_github_enabled)
+    if not oauth_on or config.allowed_email_patterns:
+        return None
+    return (
+        "OAuth is enabled and ALLOWED_EMAIL_PATTERNS is empty: any Google or GitHub account "
+        "with a verified email can sign in to Kanchi. Set ALLOWED_EMAIL_PATTERNS (for "
+        "example *@example.com) to admit only your own addresses."
+    )
+
+
+def warn_about_oauth_policy(config: Config) -> None:
+    message = oauth_policy_warning(config)
+    if message:
+        logger.warning(message)
