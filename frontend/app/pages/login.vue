@@ -2,7 +2,12 @@
   <div class="flex min-h-screen bg-background-base">
     <div class="mx-auto grid min-h-screen w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
       <div class="hidden w-full max-w-lg flex-col gap-6 lg:flex">
-        <Badge variant="outline" class="w-fit border-primary-border text-primary">Kanchi</Badge>
+        <Badge
+          variant="outline"
+          class="w-fit border-primary-border text-primary"
+        >
+          Kanchi
+        </Badge>
         <h1 class="text-4xl font-semibold leading-tight text-text-primary">
           Real-time clarity for every Celery task.
         </h1>
@@ -15,7 +20,9 @@
               <Sparkles class="h-5 w-5" />
             </div>
             <div class="space-y-1">
-              <p class="text-sm font-medium text-text-primary">Unified visibility</p>
+              <p class="text-sm font-medium text-text-primary">
+                Unified visibility
+              </p>
               <p class="text-xs text-text-secondary">
                 One surface for queues, workers, workflows, and historical context.
               </p>
@@ -26,7 +33,9 @@
               <Activity class="h-5 w-5" />
             </div>
             <div class="space-y-1">
-              <p class="text-sm font-medium text-text-primary">Instant insight</p>
+              <p class="text-sm font-medium text-text-primary">
+                Instant insight
+              </p>
               <p class="text-xs text-text-secondary">
                 Jump from alert to root cause with task timelines and worker state.
               </p>
@@ -38,11 +47,19 @@
       <div class="w-full max-w-md justify-self-center">
         <Card class="shadow-xl">
           <CardHeader class="space-y-2 pb-4">
-            <CardTitle class="text-2xl font-semibold text-text-primary">Sign in to Kanchi</CardTitle>
-            <CardDescription v-if="authEnabled" class="text-sm text-text-secondary">
+            <CardTitle class="text-2xl font-semibold text-text-primary">
+              Sign in to Kanchi
+            </CardTitle>
+            <CardDescription
+              v-if="authEnabled"
+              class="text-sm text-text-secondary"
+            >
               Choose your preferred sign-in method. Sessions persist until you sign out.
             </CardDescription>
-            <CardDescription v-else class="text-sm text-text-secondary">
+            <CardDescription
+              v-else
+              class="text-sm text-text-secondary"
+            >
               Authentication is disabled for this workspace.
             </CardDescription>
           </CardHeader>
@@ -80,7 +97,10 @@
               </Button>
             </form>
 
-            <div v-if="authEnabled && hasOAuthAndBasic" class="relative">
+            <div
+              v-if="authEnabled && hasOAuthAndBasic"
+              class="relative"
+            >
               <div class="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center">
                 <span class="bg-background-surface px-2 text-[11px] uppercase tracking-[0.2em] text-text-muted">
                   or
@@ -127,7 +147,12 @@
               </Button>
             </div>
 
-            <Button v-if="oauthInProgress" variant="ghost" class="w-full" @click="cancelOAuth">
+            <Button
+              v-if="oauthInProgress"
+              variant="ghost"
+              class="w-full"
+              @click="cancelOAuth"
+            >
               Cancel sign-in
             </Button>
 
@@ -138,17 +163,28 @@
               {{ error }}
             </div>
 
-            <div v-if="!authEnabled" class="space-y-3">
+            <div
+              v-if="!authEnabled"
+              class="space-y-3"
+            >
               <p class="text-sm text-text-secondary">
                 Anyone with the link can explore the dashboard. Return to the main view when you're ready.
               </p>
-              <Button as="NuxtLink" to="/" variant="secondary" class="w-full">
+              <Button
+                as="NuxtLink"
+                to="/"
+                variant="secondary"
+                class="w-full"
+              >
                 Go to dashboard
               </Button>
             </div>
           </CardContent>
         </Card>
-        <p v-if="authEnabled" class="mt-6 text-center text-xs text-text-muted">
+        <p
+          v-if="authEnabled"
+          class="mt-6 text-center text-xs text-text-muted"
+        >
           Single sign-on honours your workspace policies. Sessions can be revoked from Workspace settings.
         </p>
       </div>
@@ -237,7 +273,7 @@ const providerOptions = computed(() => {
 })
 
 const hasOAuthAndBasic = computed(() =>
-  Boolean(config.value?.basic_enabled && providerOptions.value.length)
+  Boolean(config.value?.basic_enabled && providerOptions.value.length),
 )
 
 function isAbsoluteUrl(url: string): boolean {
@@ -276,7 +312,7 @@ async function handleOAuthMessage(event: MessageEvent) {
   await completeOAuth(event.data)
 }
 
-async function completeOAuth(data: { type: string; payload?: unknown }) {
+async function completeOAuth(data: { type: string, payload?: unknown }) {
   if (!oauthInProgress.value || data?.type !== 'oauth-complete') return
 
   const { payload } = data

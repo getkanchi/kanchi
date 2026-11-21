@@ -42,7 +42,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
 
   const hasActiveEnvironment = computed(() => activeEnvironment.value !== null)
   const defaultEnvironment = computed(() =>
-    environments.value.find(env => env.is_default) || null
+    environments.value.find(env => env.is_default) || null,
   )
 
   watch(
@@ -56,7 +56,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
       } else {
         activeEnvironment.value = null
       }
-    }
+    },
   )
 
   async function fetchEnvironments() {
@@ -194,7 +194,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
 
     if (sessionStore.session?.active_environment_id) {
       const env = environments.value.find(
-        e => e.id === sessionStore.session?.active_environment_id
+        e => e.id === sessionStore.session?.active_environment_id,
       )
       if (env) {
         activeEnvironment.value = env
@@ -218,6 +218,6 @@ export const useEnvironmentStore = defineStore('environment', () => {
     deleteEnvironment,
     activateEnvironment,
     deactivateAll,
-    initialize
+    initialize,
   }
 })

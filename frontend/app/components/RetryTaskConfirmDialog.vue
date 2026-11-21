@@ -17,7 +17,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  isLoading: false
+  isLoading: false,
 })
 
 const emit = defineEmits<{
@@ -43,12 +43,12 @@ const getStatusBadge = (task: TaskEventResponse) => {
   if (task.is_orphan) {
     return { variant: 'revoked' as const, text: 'Orphaned' }
   }
-  
+
   const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
   const status = eventTypeToStatus(task.event_type)
   return {
     variant: getStatusVariant(status),
-    text: formatStatus(status)
+    text: formatStatus(status),
   }
 }
 
@@ -72,15 +72,18 @@ defineExpose({ open })
     <template #trigger>
       <Button style="display: none;" />
     </template>
-    
+
     <template #content>
-      <div v-if="task" class="space-y-4">
+      <div
+        v-if="task"
+        class="space-y-4"
+      >
         <!-- Task identification -->
         <div class="text-center">
           <div class="mb-2">
-            <TaskName 
-              :name="task.task_name || 'Unknown Task'" 
-              size="lg" 
+            <TaskName
+              :name="task.task_name || 'Unknown Task'"
+              size="lg"
               :max-length="50"
               :expandable="true"
             />
@@ -96,7 +99,7 @@ defineExpose({ open })
             />
           </div>
         </div>
-        
+
         <!-- Task status info -->
         <div class="flex items-center justify-center gap-3">
           <Badge :variant="getStatusBadge(task).variant">
@@ -104,14 +107,21 @@ defineExpose({ open })
           </Badge>
           <template v-if="getTimestamp(task)">
             <span class="text-text-muted text-xs">at</span>
-            <Pill variant="subtle" size="sm" class="font-mono text-xs">
+            <Pill
+              variant="subtle"
+              size="sm"
+              class="font-mono text-xs"
+            >
               {{ formatTime(getTimestamp(task)) }}
             </Pill>
           </template>
         </div>
-        
+
         <!-- Warning about what will happen -->
-        <Alert variant="warning" title="This will create a new task instance">
+        <Alert
+          variant="warning"
+          title="This will create a new task instance"
+        >
           The task will be re-queued and executed again by an available worker.
         </Alert>
       </div>

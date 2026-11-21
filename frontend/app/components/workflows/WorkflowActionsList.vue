@@ -1,15 +1,27 @@
 <template>
   <div>
-    <div v-if="actions.length === 0" class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center">
+    <div
+      v-if="actions.length === 0"
+      class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center"
+    >
       <Zap class="h-8 w-8 text-text-muted mx-auto mb-2" />
-      <p class="text-sm text-text-secondary mb-3">No actions configured</p>
-      <Button size="sm" variant="outline" @click="showActionSelector = true">
+      <p class="text-sm text-text-secondary mb-3">
+        No actions configured
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        @click="showActionSelector = true"
+      >
         <Plus class="h-3.5 w-3.5 mr-1.5" />
         Add Action
       </Button>
     </div>
 
-    <div v-else class="space-y-3">
+    <div
+      v-else
+      class="space-y-3"
+    >
       <!-- Actions List -->
       <div
         v-for="(action, index) in actions"
@@ -23,7 +35,10 @@
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2 mb-1">
-                <component :is="getActionIcon(action.type)" class="h-4 w-4 text-primary flex-shrink-0" />
+                <component
+                  :is="getActionIcon(action.type)"
+                  class="h-4 w-4 text-primary flex-shrink-0"
+                />
                 <span class="text-sm font-medium text-text-primary">
                   {{ getActionLabel(action.type) }}
                 </span>
@@ -34,41 +49,74 @@
             </div>
           </div>
           <div class="flex items-center gap-1">
-            <Button variant="ghost" size="sm" class="h-7 w-7 p-0" @click="editAction(index)">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 w-7 p-0"
+              @click="editAction(index)"
+            >
               <Settings class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" class="h-7 w-7 p-0" @click="removeAction(index)">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 w-7 p-0"
+              @click="removeAction(index)"
+            >
               <X class="h-3.5 w-3.5 text-status-error" />
             </Button>
           </div>
         </div>
 
         <!-- Action Configuration Summary -->
-        <div v-if="action.type === 'slack.notify'" class="text-xs text-text-muted pl-7 space-y-1">
-          <div v-if="action.params.config_id">Config: {{ action.params.config_id }}</div>
-          <div v-if="action.params.channel">Channel: {{ action.params.channel }}</div>
-          <div v-if="action.params.template" class="font-mono bg-background-base px-2 py-1 rounded">
+        <div
+          v-if="action.type === 'slack.notify'"
+          class="text-xs text-text-muted pl-7 space-y-1"
+        >
+          <div v-if="action.params.config_id">
+            Config: {{ action.params.config_id }}
+          </div>
+          <div v-if="action.params.channel">
+            Channel: {{ action.params.channel }}
+          </div>
+          <div
+            v-if="action.params.template"
+            class="font-mono bg-background-base px-2 py-1 rounded"
+          >
             {{ truncate(action.params.template, 60) }}
           </div>
         </div>
 
-        <div v-if="action.type === 'task.retry'" class="text-xs text-text-muted pl-7">
+        <div
+          v-if="action.type === 'task.retry'"
+          class="text-xs text-text-muted pl-7"
+        >
           <div v-if="action.params.delay_seconds">
             Delay: {{ action.params.delay_seconds }}s
           </div>
-          <div v-else>Retry immediately</div>
+          <div v-else>
+            Retry immediately
+          </div>
         </div>
       </div>
 
       <!-- Add Action Button -->
-      <Button size="sm" variant="outline" @click="showActionSelector = true" class="w-full">
+      <Button
+        size="sm"
+        variant="outline"
+        class="w-full"
+        @click="showActionSelector = true"
+      >
         <Plus class="h-3.5 w-3.5 mr-1.5" />
         Add Action
       </Button>
     </div>
 
     <!-- Action Type Selector Dialog -->
-    <Dialog :open="showActionSelector" @update:open="showActionSelector = $event">
+    <Dialog
+      :open="showActionSelector"
+      @update:open="showActionSelector = $event"
+    >
       <DialogContent class="max-w-lg">
         <DialogHeader>
           <DialogTitle>Add Action</DialogTitle>
@@ -77,14 +125,20 @@
           </DialogDescription>
         </DialogHeader>
 
-        <div v-if="actionTypes.length" class="grid grid-cols-2 gap-3">
+        <div
+          v-if="actionTypes.length"
+          class="grid grid-cols-2 gap-3"
+        >
           <button
             v-for="actionType in actionTypes"
             :key="actionType.type"
             class="p-4 rounded-lg border border-border-subtle hover:border-primary hover:bg-background-hover transition-colors text-left"
             @click="selectActionType(actionType.type)"
           >
-            <component :is="getActionIcon(actionType.type)" class="h-6 w-6 text-primary mb-2" />
+            <component
+              :is="getActionIcon(actionType.type)"
+              class="h-6 w-6 text-primary mb-2"
+            />
             <div class="text-sm font-medium text-text-primary mb-1">
               {{ actionType.label }}
             </div>
@@ -93,7 +147,10 @@
             </div>
           </button>
         </div>
-        <div v-else class="text-sm text-text-muted">
+        <div
+          v-else
+          class="text-sm text-text-muted"
+        >
           No actions available. Configure action metadata on the backend.
         </div>
       </DialogContent>
@@ -127,7 +184,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogHeader,
-  DialogTitle
+  DialogTitle,
 } from '~/components/ui/dialog'
 import WorkflowSlackActionConfig from './WorkflowSlackActionConfig.vue'
 import WorkflowRetryActionConfig from './WorkflowRetryActionConfig.vue'
@@ -149,14 +206,14 @@ const workflowStore = useWorkflowsStore()
 const actionTypes = computed(() => workflowStore.actionCatalog)
 const ACTION_ICONS: Record<string, any> = {
   'slack.notify': MessageSquare,
-  'task.retry': RotateCw
+  'task.retry': RotateCw,
 }
 
 async function selectActionType(type: string) {
   const newAction: ActionConfig = {
     type,
     params: {},
-    continue_on_failure: true
+    continue_on_failure: true,
   }
 
   emit('update:actions', [...props.actions, newAction])

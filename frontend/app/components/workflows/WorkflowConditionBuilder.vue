@@ -1,21 +1,42 @@
 <template>
   <div>
-    <div v-if="!conditions || conditions.conditions.length === 0" class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center">
+    <div
+      v-if="!conditions || conditions.conditions.length === 0"
+      class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center"
+    >
       <Filter class="h-8 w-8 text-text-muted mx-auto mb-2" />
-      <p class="text-sm text-text-secondary mb-3">No conditions (workflow will always execute)</p>
-      <Button size="sm" variant="outline" @click="addCondition">
+      <p class="text-sm text-text-secondary mb-3">
+        No conditions (workflow will always execute)
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        @click="addCondition"
+      >
         <Plus class="h-3.5 w-3.5 mr-1.5" />
         Add Condition
       </Button>
     </div>
 
-    <div v-else class="space-y-3">
+    <div
+      v-else
+      class="space-y-3"
+    >
       <!-- Operator Toggle -->
       <div class="flex items-center gap-2 mb-2">
         <span class="text-xs text-text-muted">Match</span>
-        <Select :model-value="conditions.operator" @update:model-value="updateOperator" class="w-20 h-7 text-xs" size="sm">
-          <option value="AND">ALL</option>
-          <option value="OR">ANY</option>
+        <Select
+          :model-value="conditions.operator"
+          class="w-20 h-7 text-xs"
+          size="sm"
+          @update:model-value="updateOperator"
+        >
+          <option value="AND">
+            ALL
+          </option>
+          <option value="OR">
+            ANY
+          </option>
         </Select>
         <span class="text-xs text-text-muted">conditions</span>
       </div>
@@ -30,15 +51,33 @@
           <div class="flex items-start gap-2">
             <div class="flex-1 grid grid-cols-[1fr_auto_1fr] gap-2 items-center">
               <!-- Field -->
-              <Select :model-value="condition.field" @update:model-value="updateConditionField(index, $event)" class="h-8 text-xs" size="sm">
-                <option v-for="field in availableFields" :key="field.value" :value="field.value">
+              <Select
+                :model-value="condition.field"
+                class="h-8 text-xs"
+                size="sm"
+                @update:model-value="updateConditionField(index, $event)"
+              >
+                <option
+                  v-for="field in availableFields"
+                  :key="field.value"
+                  :value="field.value"
+                >
                   {{ field.label }}
                 </option>
               </Select>
 
               <!-- Operator -->
-              <Select :model-value="condition.operator" @update:model-value="updateConditionOperator(index, $event)" class="h-8 text-xs w-32" size="sm">
-                <option v-for="op in operators" :key="op.value" :value="op.value">
+              <Select
+                :model-value="condition.operator"
+                class="h-8 text-xs w-32"
+                size="sm"
+                @update:model-value="updateConditionOperator(index, $event)"
+              >
+                <option
+                  v-for="op in operators"
+                  :key="op.value"
+                  :value="op.value"
+                >
                   {{ op.label }}
                 </option>
               </Select>
@@ -46,9 +85,9 @@
               <!-- Value -->
               <Input
                 :value="condition.value"
-                @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
                 placeholder="Value"
                 class="h-8 text-xs"
+                @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
               />
             </div>
 
@@ -66,7 +105,12 @@
       </div>
 
       <!-- Add Condition Button -->
-      <Button size="sm" variant="outline" @click="addCondition" class="w-full">
+      <Button
+        size="sm"
+        variant="outline"
+        class="w-full"
+        @click="addCondition"
+      >
         <Plus class="h-3.5 w-3.5 mr-1.5" />
         Add Condition
       </Button>
@@ -103,7 +147,7 @@ const availableFields = [
   { value: 'hostname', label: 'Hostname' },
   { value: 'worker_name', label: 'Worker Name' },
   { value: 'event_type', label: 'Event Type' },
-  { value: 'state', label: 'State' }
+  { value: 'state', label: 'State' },
 ]
 
 // Available operators
@@ -119,25 +163,25 @@ const operators = [
   { value: 'lt', label: '<' },
   { value: 'lte', label: '<=' },
   { value: 'in', label: 'in list' },
-  { value: 'not_in', label: 'not in list' }
+  { value: 'not_in', label: 'not in list' },
 ]
 
 function addCondition() {
   const newCondition: Condition = {
     field: 'task_name',
     operator: 'equals',
-    value: ''
+    value: '',
   }
 
   if (!props.conditions) {
     emit('update:conditions', {
       operator: 'AND',
-      conditions: [newCondition]
+      conditions: [newCondition],
     })
   } else {
     emit('update:conditions', {
       ...props.conditions,
-      conditions: [...props.conditions.conditions, newCondition]
+      conditions: [...props.conditions.conditions, newCondition],
     })
   }
 }
@@ -152,7 +196,7 @@ function removeCondition(index: number) {
   } else {
     emit('update:conditions', {
       ...props.conditions,
-      conditions: newConditions
+      conditions: newConditions,
     })
   }
 }
@@ -162,7 +206,7 @@ function updateOperator(operator: 'AND' | 'OR') {
 
   emit('update:conditions', {
     ...props.conditions,
-    operator
+    operator,
   })
 }
 
@@ -174,7 +218,7 @@ function updateConditionField(index: number, field: string) {
 
   emit('update:conditions', {
     ...props.conditions,
-    conditions: updated
+    conditions: updated,
   })
 }
 
@@ -186,7 +230,7 @@ function updateConditionOperator(index: number, operator: string) {
 
   emit('update:conditions', {
     ...props.conditions,
-    conditions: updated
+    conditions: updated,
   })
 }
 
@@ -203,7 +247,7 @@ function updateConditionValue(index: number, value: string) {
 
   emit('update:conditions', {
     ...props.conditions,
-    conditions: updated
+    conditions: updated,
   })
 }
 </script>

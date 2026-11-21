@@ -10,7 +10,7 @@ const props = withDefaults(
     fixedWeeks: true,
     weekdayFormat: 'short',
     weekStartsOn: 0,
-  }
+  },
 )
 
 const emits = defineEmits<CalendarRootEmits>()

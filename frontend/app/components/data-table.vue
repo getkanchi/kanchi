@@ -19,16 +19,16 @@ import { Button } from '@/components/ui/button'
 import { ChevronRight, ChevronDown, Clock, Hash, Database, Cpu, AlertTriangle, ChevronLeft, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, Search, RefreshCw, CornerDownRight } from 'lucide-vue-next'
 import { Card, CardContent } from '@/components/ui/card'
 
-import {Badge} from "~/components/ui/badge";
-import StatusDot from "~/components/StatusDot.vue";
-import CopyButton from "~/components/CopyButton.vue";
-import SearchInput from "~/components/SearchInput.vue";
-import TimeRangeFilter from "~/components/TimeRangeFilter.vue";
-import RetryChain from "~/components/RetryChain.vue";
-import IconButton from "~/components/common/IconButton.vue";
+import { Badge } from '~/components/ui/badge'
+import StatusDot from '~/components/StatusDot.vue'
+import CopyButton from '~/components/CopyButton.vue'
+import SearchInput from '~/components/SearchInput.vue'
+import TimeRangeFilter from '~/components/TimeRangeFilter.vue'
+import RetryChain from '~/components/RetryChain.vue'
+import IconButton from '~/components/common/IconButton.vue'
 import { Select } from '~/components/common'
-import PythonValueViewer from "~/components/PythonValueViewer.vue";
-import TimeDisplay from "~/components/TimeDisplay.vue";
+import PythonValueViewer from '~/components/PythonValueViewer.vue'
+import TimeDisplay from '~/components/TimeDisplay.vue'
 import { Checkbox } from '~/components/ui/checkbox'
 import type { ParsedFilter } from '~/composables/useFilterParser'
 import type { TimeRange } from '~/components/TimeRangeFilter.vue'
@@ -49,7 +49,7 @@ const props = defineProps<{
   pageSize: number
   pagination?: any
   isLoading?: boolean
-  sorting?: { id: string; desc: boolean }[]
+  sorting?: { id: string, desc: boolean }[]
   searchQuery?: string
   filters?: ParsedFilter[]
   timeRange?: TimeRange
@@ -59,7 +59,7 @@ const emit = defineEmits<{
   toggleLiveMode: []
   setPageIndex: [index: number]
   setPageSize: [size: number]
-  setSorting: [sorting: { id: string; desc: boolean }[]]
+  setSorting: [sorting: { id: string, desc: boolean }[]]
   setSearchQuery: [query: string]
   setFilters: [filters: ParsedFilter[]]
   setTimeRange: [range: TimeRange]
@@ -108,10 +108,10 @@ const table = useVueTable({
   state: {
     get sorting() {
       return props.sorting || []
-    }
+    },
   },
   onSortingChange: (updater) => {
-    const newSorting = typeof updater === 'function' 
+    const newSorting = typeof updater === 'function'
       ? updater(props.sorting || [])
       : updater
     emit('setSorting', newSorting)
@@ -122,7 +122,7 @@ const table = useVueTable({
 const visibleTaskIds = computed(() =>
   table.getRowModel().rows
     .map(row => (row.original as any)?.task_id)
-    .filter(Boolean)
+    .filter(Boolean),
 )
 
 const selectedCount = computed(() => selectedTaskIds.value.size)
@@ -244,7 +244,7 @@ const mapTaskToRetryChainFormat = (task: any) => {
     is_retry: task.is_retry || false,
     is_orphan: task.is_orphan || false,
     has_retries: task.has_retries || false,
-    event_type: task.event_type || 'unknown'
+    event_type: task.event_type || 'unknown',
   }
 }
 
@@ -254,7 +254,7 @@ const getStatusMeta = (task: any) => {
   const status = task?.is_orphan ? 'ORPHANED' : eventTypeToStatus(task?.event_type || 'unknown')
   return {
     label: formatStatus(status),
-    variant: getStatusVariant(status)
+    variant: getStatusVariant(status),
   }
 }
 
@@ -275,7 +275,6 @@ const getProgressSnapshot = (taskId: string) => {
 
 const getProgressPercent = (snapshot: any) => snapshot?.latest?.progress ?? null
 const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
-
 </script>
 
 <template>
@@ -298,28 +297,33 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
           @update:model-value="emit('setTimeRange', $event)"
           @disable-live-mode="emit('toggleLiveMode')"
         />
-
       </div>
-      
+
       <div class="ml-4 flex shrink-0 items-center gap-2">
         <TaskActionActivityButton />
 
         <!-- Live mode indicator badge -->
         <Badge
           v-if="isLiveMode"
-          @click="emit('toggleLiveMode')"
           variant="success"
-
+          @click="emit('toggleLiveMode')"
         >
-          <StatusDot status="success" :pulse="true" class="mr-1.5" />
+          <StatusDot
+            status="success"
+            :pulse="true"
+            class="mr-1.5"
+          />
           Live
         </Badge>
         <Badge
           v-else
-          @click="emit('toggleLiveMode')"
           variant="outline"
-          >
-          <StatusDot status="muted" class="mr-1.5" />
+          @click="emit('toggleLiveMode')"
+        >
+          <StatusDot
+            status="muted"
+            class="mr-1.5"
+          />
           Start Live Mode
         </Badge>
       </div>
@@ -336,7 +340,11 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
 
     <Table>
       <TableHeader>
-        <TableRow class="border-border-subtle" v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
+        <TableRow
+          v-for="headerGroup in table.getHeaderGroups()"
+          :key="headerGroup.id"
+          class="border-border-subtle"
+        >
           <TableHead class="w-10 pl-4 pr-0">
             <Checkbox
               :checked="headerChecked"
@@ -344,7 +352,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
               @update:checked="toggleVisibleSelection"
             />
           </TableHead>
-          <TableHead class="w-12"></TableHead>
+          <TableHead class="w-12" />
           <TableHead
             v-for="header in headerGroup.headers"
             :key="header.id"
@@ -354,7 +362,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
               v-if="!header.isPlaceholder"
               :class="{
                 'cursor-pointer select-none flex items-center gap-2': header.column.getCanSort(),
-                'cursor-default': !header.column.getCanSort()
+                'cursor-default': !header.column.getCanSort(),
               }"
               @click="header.column.getCanSort() ? header.column.getToggleSortingHandler()?.({}) : undefined"
             >
@@ -362,10 +370,22 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
                 :render="header.column.columnDef.header"
                 :props="header.getContext()"
               />
-              <div v-if="header.column.getCanSort()" class="ml-auto">
-                <ArrowUpDown v-if="!header.column.getIsSorted()" class="h-4 w-4 text-gray-400" />
-                <ArrowUp v-else-if="header.column.getIsSorted() === 'asc'" class="h-4 w-4 text-gray-300" />
-                <ArrowDown v-else-if="header.column.getIsSorted() === 'desc'" class="h-4 w-4 text-gray-300" />
+              <div
+                v-if="header.column.getCanSort()"
+                class="ml-auto"
+              >
+                <ArrowUpDown
+                  v-if="!header.column.getIsSorted()"
+                  class="h-4 w-4 text-gray-400"
+                />
+                <ArrowUp
+                  v-else-if="header.column.getIsSorted() === 'asc'"
+                  class="h-4 w-4 text-gray-300"
+                />
+                <ArrowDown
+                  v-else-if="header.column.getIsSorted() === 'desc'"
+                  class="h-4 w-4 text-gray-300"
+                />
               </div>
             </div>
           </TableHead>
@@ -373,12 +393,18 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
       </TableHeader>
       <TableBody>
         <template v-if="table.getRowModel().rows?.length">
-          <template v-for="row in table.getRowModel().rows" :key="row.id">
+          <template
+            v-for="row in table.getRowModel().rows"
+            :key="row.id"
+          >
             <TableRow
               class="border-border-subtle cursor-pointer hover:bg-background-hover-subtle transition-colors duration-150"
               @click="toggleRowExpansion(row.original.task_id)"
             >
-              <TableCell class="w-10 pl-4 pr-0" @click.stop>
+              <TableCell
+                class="w-10 pl-4 pr-0"
+                @click.stop
+              >
                 <Checkbox
                   :checked="selectedTaskIds.has(row.original.task_id)"
                   :aria-label="`Select task ${row.original.task_id}`"
@@ -386,21 +412,28 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
                 />
               </TableCell>
               <TableCell class="w-12">
-                <ChevronRight class="h-4 w-4 text-gray-400 transition-transform duration-200 ease-in-out"
-                  :class="expandedRows.has(row.original.task_id) ? 'rotate-90' : 'rotate-0'"/>
+                <ChevronRight
+                  class="h-4 w-4 text-gray-400 transition-transform duration-200 ease-in-out"
+                  :class="expandedRows.has(row.original.task_id) ? 'rotate-90' : 'rotate-0'"
+                />
               </TableCell>
               <TableCell
                 v-for="cell in row.getVisibleCells()"
                 :key="cell.id"
                 :class="cell.column.columnDef.meta?.columnClass"
               >
-                <FlexRender :render="cell.column.columnDef.cell" :props="cell.getContext()" />
+                <FlexRender
+                  :render="cell.column.columnDef.cell"
+                  :props="cell.getContext()"
+                />
               </TableCell>
             </TableRow>
-            
-            
+
             <TableRow class="bg-background-raised border-border-subtle cursor-default">
-              <TableCell :colspan="columns.length + 2" class="p-0">
+              <TableCell
+                :colspan="columns.length + 2"
+                class="p-0"
+              >
                 <Transition
                   enter-active-class="transition-[opacity,transform,max-height] duration-250 ease-out"
                   enter-from-class="opacity-0 -translate-y-1 max-h-[0px]"
@@ -409,102 +442,114 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
                   leave-from-class="opacity-100 translate-y-0 max-h-[500px]"
                   leave-to-class="opacity-0 -translate-y-1 max-h-[0px]"
                 >
-                <div v-if="expandedRows.has(row.original.task_id)" >
-                  <TaskDetailsSection
-                    :task-name="row.original.human_readable_name || row.original.task_name || 'Task'"
-                    :status-label="getStatusMeta(row.original).label"
-                    :status-variant="getStatusMeta(row.original).variant"
-                    :started-timestamp="row.original.timestamp"
-                    :runtime-label="getRuntimeLabel(row.original.runtime)"
-                    :retry-label="getRetryCount(row.original)"
-                    :task-id="row.original.task_id"
-                    :routing-key="row.original.routing_key"
-                    :hostname="row.original.hostname"
-                    :args="row.original.args"
-                    :kwargs="row.original.kwargs"
-                    :result="row.original.result"
-                    :traceback="row.original.traceback"
-                  >
-                    <template #meta-extra>
-                      <div v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null" class="flex items-center gap-2">
-                        <span class="text-[11px] uppercase text-text-muted tracking-wider">Progress</span>
-                        <span class="text-xs font-mono text-text-primary">
-                          {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
-                        </span>
-                      </div>
-                    </template>
-                    <template #actions>
-                      <NuxtLink :to="`/tasks/${row.original.task_id}`">
+                  <div v-if="expandedRows.has(row.original.task_id)">
+                    <TaskDetailsSection
+                      :task-name="row.original.human_readable_name || row.original.task_name || 'Task'"
+                      :status-label="getStatusMeta(row.original).label"
+                      :status-variant="getStatusMeta(row.original).variant"
+                      :started-timestamp="row.original.timestamp"
+                      :runtime-label="getRuntimeLabel(row.original.runtime)"
+                      :retry-label="getRetryCount(row.original)"
+                      :task-id="row.original.task_id"
+                      :routing-key="row.original.routing_key"
+                      :hostname="row.original.hostname"
+                      :args="row.original.args"
+                      :kwargs="row.original.kwargs"
+                      :result="row.original.result"
+                      :traceback="row.original.traceback"
+                    >
+                      <template #meta-extra>
+                        <div
+                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
+                          class="flex items-center gap-2"
+                        >
+                          <span class="text-[11px] uppercase text-text-muted tracking-wider">Progress</span>
+                          <span class="text-xs font-mono text-text-primary">
+                            {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
+                          </span>
+                        </div>
+                      </template>
+                      <template #actions>
+                        <NuxtLink :to="`/tasks/${row.original.task_id}`">
+                          <Button
+                            variant="outline"
+                            size="xs"
+                          >
+                            <ChevronRight class="h-4 w-4" />
+                            Open
+                          </Button>
+                        </NuxtLink>
                         <Button
                           variant="outline"
                           size="xs"
+                          :disabled="taskActionsStore.isCreating"
+                          :loading="taskActionsStore.isCreating && currentRetryTaskId === row.original.task_id"
+                          @click="openSingleRerun(row.original)"
                         >
-                          <ChevronRight class="h-4 w-4" />
-                          Open
+                          <RefreshCw class="h-4 w-4" />
+                          Rerun
                         </Button>
-                      </NuxtLink>
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        @click="openSingleRerun(row.original)"
-                        :disabled="taskActionsStore.isCreating"
-                        :loading="taskActionsStore.isCreating && currentRetryTaskId === row.original.task_id"    
-                      >
-                        <RefreshCw class="h-4 w-4" />
-                        Rerun
-                      </Button>
-                    </template>
+                      </template>
 
-                    <!-- Retry Chain Section -->
-                    <div v-if="row.original.is_retry || row.original.has_retries"
-                         class="p-4 border border-border-subtle rounded-md bg-background-surface">
-                      <RetryChain
-                        :current-task="mapTaskToRetryChainFormat(row.original)"
-                        :parent-task="row.original.retry_of ? mapTaskToRetryChainFormat(row.original.retry_of) : undefined"
-                        :retries="row.original.retried_by ? row.original.retried_by
-                          .map((retryTask, index) => {
-                            const mapped = mapTaskToRetryChainFormat(retryTask)
-                            return mapped ? { ...mapped, retry_number: index + 2 } : null
-                          })
-                          .filter(task => task !== null) : []"
-                        :show-details="false"
-                      />
-                    </div>
-
-                    <!-- Progress & Steps -->
-                    <div
-                      v-if="getProgressSnapshot(row.original.task_id)"
-                      class="p-4 border border-border-subtle rounded-md bg-background-surface space-y-3"
-                    >
+                      <!-- Retry Chain Section -->
                       <div
-                        v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
-                        class="flex items-center justify-between gap-3"
+                        v-if="row.original.is_retry || row.original.has_retries"
+                        class="p-4 border border-border-subtle rounded-md bg-background-surface"
                       >
-                        <h4 class="text-sm font-medium text-text-primary">Progress</h4>
-                        <span class="text-xs font-mono text-text-primary">
-                          {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
-                        </span>
-                      </div>
-                      <div
-                        v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
-                        class="h-2 rounded-full bg-border-subtle overflow-hidden"
-                      >
-                        <div
-                          class="h-full bg-primary transition-all duration-300"
-                          :style="{ width: `${getProgressPercent(getProgressSnapshot(row.original.task_id)) || 0}%` }"
+                        <RetryChain
+                          :current-task="mapTaskToRetryChainFormat(row.original)"
+                          :parent-task="row.original.retry_of ? mapTaskToRetryChainFormat(row.original.retry_of) : undefined"
+                          :retries="row.original.retried_by ? row.original.retried_by
+                            .map((retryTask, index) => {
+                              const mapped = mapTaskToRetryChainFormat(retryTask)
+                              return mapped ? { ...mapped, retry_number: index + 2 } : null
+                            })
+                            .filter(task => task !== null) : []"
+                          :show-details="false"
                         />
                       </div>
-                      <p v-if="getProgressMessage(getProgressSnapshot(row.original.task_id))" class="text-xs text-text-muted">
-                        {{ getProgressMessage(getProgressSnapshot(row.original.task_id)) }}
-                      </p>
 
-                      <div v-if="getProgressSnapshot(row.original.task_id)?.steps?.length" class="pt-2">
-                        <TaskProgressSteps :snapshot="getProgressSnapshot(row.original.task_id)" />
+                      <!-- Progress & Steps -->
+                      <div
+                        v-if="getProgressSnapshot(row.original.task_id)"
+                        class="p-4 border border-border-subtle rounded-md bg-background-surface space-y-3"
+                      >
+                        <div
+                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
+                          class="flex items-center justify-between gap-3"
+                        >
+                          <h4 class="text-sm font-medium text-text-primary">
+                            Progress
+                          </h4>
+                          <span class="text-xs font-mono text-text-primary">
+                            {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
+                          </span>
+                        </div>
+                        <div
+                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
+                          class="h-2 rounded-full bg-border-subtle overflow-hidden"
+                        >
+                          <div
+                            class="h-full bg-primary transition-all duration-300"
+                            :style="{ width: `${getProgressPercent(getProgressSnapshot(row.original.task_id)) || 0}%` }"
+                          />
+                        </div>
+                        <p
+                          v-if="getProgressMessage(getProgressSnapshot(row.original.task_id))"
+                          class="text-xs text-text-muted"
+                        >
+                          {{ getProgressMessage(getProgressSnapshot(row.original.task_id)) }}
+                        </p>
+
+                        <div
+                          v-if="getProgressSnapshot(row.original.task_id)?.steps?.length"
+                          class="pt-2"
+                        >
+                          <TaskProgressSteps :snapshot="getProgressSnapshot(row.original.task_id)" />
+                        </div>
                       </div>
-                    </div>
-                    
-                  </TaskDetailsSection>
-                </div>
+                    </TaskDetailsSection>
+                  </div>
                 </Transition>
               </TableCell>
             </TableRow>
@@ -512,60 +557,76 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
         </template>
         <template v-else>
           <TableRow class="border-border-subtle">
-            <TableCell :colspan="columns.length + 2" class="h-24 text-center">
+            <TableCell
+              :colspan="columns.length + 2"
+              class="h-24 text-center"
+            >
               No results.
             </TableCell>
           </TableRow>
         </template>
       </TableBody>
     </Table>
-    
-    
+
     <div class="flex items-center justify-between p-4 border-t border-border-subtle">
       <div class="flex items-center space-x-2">
-        <span v-if="isLoading" class="text-sm text-gray-500">
+        <span
+          v-if="isLoading"
+          class="text-sm text-gray-500"
+        >
           Loading...
         </span>
-        <span v-else class="text-sm text-gray-500">
-          Showing {{ pageIndex * pageSize + 1 }} to 
-          {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }} 
+        <span
+          v-else
+          class="text-sm text-gray-500"
+        >
+          Showing {{ pageIndex * pageSize + 1 }} to
+          {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }}
           of {{ pagination?.total || 0 }} entries
         </span>
       </div>
-      
+
       <div class="flex items-center space-x-2">
-        
         <div class="flex items-center space-x-2">
           <span class="text-sm text-gray-500">Show</span>
           <Select
             :model-value="pageSize"
-            @update:model-value="(val) => emit('setPageSize', parseInt(val))"
             size="sm"
+            @update:model-value="(val) => emit('setPageSize', parseInt(val))"
           >
-            <option value="5">5</option>
-            <option value="10">10</option>
-            <option value="20">20</option>
-            <option value="50">50</option>
-            <option value="100">100</option>
+            <option value="5">
+              5
+            </option>
+            <option value="10">
+              10
+            </option>
+            <option value="20">
+              20
+            </option>
+            <option value="50">
+              50
+            </option>
+            <option value="100">
+              100
+            </option>
           </Select>
           <span class="text-sm text-gray-500">per page</span>
         </div>
-        
-        
+
         <div class="flex items-center space-x-1">
           <IconButton
             :icon="ChevronsLeft"
             variant="ghost"
             size="md"
-            @click="emit('setPageIndex', 0)"
             :disabled="!tasksStore.hasPrevPage"
+            @click="emit('setPageIndex', 0)"
           />
           <IconButton
             :icon="ChevronLeft"
             variant="ghost"
             size="md"
-            @click="emit('setPageIndex', pageIndex - 1)"
             :disabled="!tasksStore.hasPrevPage"
+            @click="emit('setPageIndex', pageIndex - 1)"
           />
 
           <span class="px-2 text-sm text-gray-500">
@@ -576,15 +637,15 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
             :icon="ChevronRight"
             variant="ghost"
             size="md"
-            @click="emit('setPageIndex', pageIndex + 1)"
             :disabled="!tasksStore.hasNextPage"
+            @click="emit('setPageIndex', pageIndex + 1)"
           />
           <IconButton
             :icon="ChevronsRight"
             variant="ghost"
             size="md"
-            @click="emit('setPageIndex', (pagination?.total_pages || 1) - 1)"
             :disabled="!tasksStore.hasNextPage"
+            @click="emit('setPageIndex', (pagination?.total_pages || 1) - 1)"
           />
         </div>
       </div>

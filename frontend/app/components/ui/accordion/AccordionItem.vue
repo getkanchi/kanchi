@@ -13,7 +13,10 @@ const delegatedProps = computed(() => {
 </script>
 
 <template>
-  <AccordionItem v-bind="delegatedProps" :class="cn('border-b', props.class)">
+  <AccordionItem
+    v-bind="delegatedProps"
+    :class="cn('border-b', props.class)"
+  >
     <slot />
   </AccordionItem>
 </template>

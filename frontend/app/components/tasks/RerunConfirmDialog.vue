@@ -38,9 +38,9 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  preflight: []
-  confirm: []
-  cancel: []
+  'preflight': []
+  'confirm': []
+  'cancel': []
 }>()
 
 const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
@@ -52,8 +52,8 @@ const unavailableItems = computed(() => items.value.filter(item => !item.ready))
 const canConfirm = computed(() => readyItems.value.length > 0 && !props.isLoading && !props.isPreflighting)
 
 const groupedUnavailable = computed(() => {
-  const groups = new Map<string, { reason: string; count: number }>()
-  unavailableItems.value.forEach(item => {
+  const groups = new Map<string, { reason: string, count: number }>()
+  unavailableItems.value.forEach((item) => {
     const key = item.reason_code || 'unavailable'
     const existing = groups.get(key) || { reason: item.reason || 'Unavailable', count: 0 }
     existing.count += 1
@@ -62,7 +62,7 @@ const groupedUnavailable = computed(() => {
   return Array.from(groups.entries()).map(([code, value]) => ({ code, ...value }))
 })
 
-function taskFor(item: { task_id: string; task?: TaskEventResponse | null }) {
+function taskFor(item: { task_id: string, task?: TaskEventResponse | null }) {
   return item.task || taskMap.value.get(item.task_id) || null
 }
 
@@ -90,7 +90,10 @@ watch(() => props.open, (next) => {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="handleOpenChange">
+  <Dialog
+    :open="open"
+    @update:open="handleOpenChange"
+  >
     <DialogContent class="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
@@ -131,24 +134,47 @@ watch(() => props.open, (next) => {
         <template v-else-if="preflight">
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="rounded-md border border-status-success-border bg-status-success-bg/40 p-3">
-              <div class="text-2xl font-semibold text-status-success">{{ preflight.ready_count }}</div>
-              <div class="text-xs text-text-secondary">ready to rerun</div>
+              <div class="text-2xl font-semibold text-status-success">
+                {{ preflight.ready_count }}
+              </div>
+              <div class="text-xs text-text-secondary">
+                ready to rerun
+              </div>
             </div>
             <div class="rounded-md border border-status-warning-border bg-status-warning-bg/30 p-3">
-              <div class="text-2xl font-semibold text-status-warning">{{ preflight.unavailable_count }}</div>
-              <div class="text-xs text-text-secondary">unavailable</div>
+              <div class="text-2xl font-semibold text-status-warning">
+                {{ preflight.unavailable_count }}
+              </div>
+              <div class="text-xs text-text-secondary">
+                unavailable
+              </div>
             </div>
           </div>
 
-          <Alert v-if="preflight.ready_count === 0" variant="warning" title="No tasks can be rerun">
+          <Alert
+            v-if="preflight.ready_count === 0"
+            variant="warning"
+            title="No tasks can be rerun"
+          >
             Kanchi cannot reconstruct the selected task{{ taskIds.length === 1 ? '' : 's' }} from captured data.
           </Alert>
-          <Alert v-else-if="preflight.unavailable_count > 0" variant="warning" title="Partial rerun">
+          <Alert
+            v-else-if="preflight.unavailable_count > 0"
+            variant="warning"
+            title="Partial rerun"
+          >
             Rerunnable tasks will proceed. Unavailable selected tasks will be recorded as skipped.
           </Alert>
 
-          <div v-if="groupedUnavailable.length" class="space-y-1 text-xs text-text-secondary">
-            <div v-for="group in groupedUnavailable" :key="group.code" class="flex justify-between rounded border border-border-subtle px-3 py-2">
+          <div
+            v-if="groupedUnavailable.length"
+            class="space-y-1 text-xs text-text-secondary"
+          >
+            <div
+              v-for="group in groupedUnavailable"
+              :key="group.code"
+              class="flex justify-between rounded border border-border-subtle px-3 py-2"
+            >
               <span>{{ group.reason }}</span>
               <span class="font-mono">{{ group.count }}</span>
             </div>
@@ -162,20 +188,47 @@ watch(() => props.open, (next) => {
             >
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <TaskName :name="item.task_name || taskFor(item)?.task_name || 'Unknown task'" size="sm" :max-length="42" />
-                  <Badge :variant="statusMeta(taskFor(item)).variant" class="text-[11px]">
+                  <TaskName
+                    :name="item.task_name || taskFor(item)?.task_name || 'Unknown task'"
+                    size="sm"
+                    :max-length="42"
+                  />
+                  <Badge
+                    :variant="statusMeta(taskFor(item)).variant"
+                    class="text-[11px]"
+                  >
                     {{ statusMeta(taskFor(item)).label }}
                   </Badge>
-                  <Badge v-if="item.ready" variant="success" class="text-[11px]">Ready</Badge>
-                  <Badge v-else variant="pending" class="text-[11px]">Skipped</Badge>
+                  <Badge
+                    v-if="item.ready"
+                    variant="success"
+                    class="text-[11px]"
+                  >
+                    Ready
+                  </Badge>
+                  <Badge
+                    v-else
+                    variant="pending"
+                    class="text-[11px]"
+                  >
+                    Skipped
+                  </Badge>
                 </div>
                 <div class="mt-1 flex items-center gap-2 text-xs text-text-muted">
-                  <UuidDisplay :uuid="item.task_id" :truncate-length="12" size="sm" />
+                  <UuidDisplay
+                    :uuid="item.task_id"
+                    :truncate-length="12"
+                    size="sm"
+                  />
                   <span v-if="!item.ready && item.reason">{{ item.reason }}</span>
                 </div>
               </div>
               <NuxtLink :to="`/tasks/${item.task_id}`">
-                <Button variant="outline" size="xs" class="gap-1">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  class="gap-1"
+                >
                   <ChevronRight class="h-3.5 w-3.5" />
                   Open
                 </Button>
@@ -184,7 +237,11 @@ watch(() => props.open, (next) => {
           </div>
         </template>
 
-        <Alert v-else variant="warning" title="No preflight result">
+        <Alert
+          v-else
+          variant="warning"
+          title="No preflight result"
+        >
           <span class="flex items-center gap-2">
             <AlertTriangle class="h-3.5 w-3.5" />
             Rerun availability has not been checked yet.
@@ -193,11 +250,23 @@ watch(() => props.open, (next) => {
       </div>
 
       <DialogFooter class="gap-2">
-        <Button variant="outline" :disabled="isLoading" @click="handleOpenChange(false)">
+        <Button
+          variant="outline"
+          :disabled="isLoading"
+          @click="handleOpenChange(false)"
+        >
           Cancel
         </Button>
-        <Button variant="outline" class="gap-2" :disabled="!canConfirm" @click="emit('confirm')">
-          <RefreshCw v-if="isLoading" class="h-4 w-4 animate-spin" />
+        <Button
+          variant="outline"
+          class="gap-2"
+          :disabled="!canConfirm"
+          @click="emit('confirm')"
+        >
+          <RefreshCw
+            v-if="isLoading"
+            class="h-4 w-4 animate-spin"
+          />
           Rerun
         </Button>
       </DialogFooter>

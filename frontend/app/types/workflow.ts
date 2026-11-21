@@ -5,19 +5,19 @@
 
 // ==================== Condition Types ====================
 
-export type ConditionOperator =
-  | 'equals'
-  | 'not_equals'
-  | 'in'
-  | 'not_in'
-  | 'matches'
-  | 'gt'
-  | 'lt'
-  | 'gte'
-  | 'lte'
-  | 'contains'
-  | 'starts_with'
-  | 'ends_with'
+export type ConditionOperator
+  = | 'equals'
+    | 'not_equals'
+    | 'in'
+    | 'not_in'
+    | 'matches'
+    | 'gt'
+    | 'lt'
+    | 'gte'
+    | 'lte'
+    | 'contains'
+    | 'starts_with'
+    | 'ends_with'
 
 export interface Condition {
   field: string
@@ -114,13 +114,13 @@ export interface WorkflowUpdateRequest {
 
 // ==================== Workflow Execution Types ====================
 
-export type WorkflowExecutionStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'rate_limited'
-  | 'circuit_open'
+export type WorkflowExecutionStatus
+  = | 'pending'
+    | 'running'
+    | 'completed'
+    | 'failed'
+    | 'rate_limited'
+    | 'circuit_open'
 
 export interface WorkflowExecutionRecord {
   id: number

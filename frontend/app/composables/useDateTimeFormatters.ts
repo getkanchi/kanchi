@@ -6,9 +6,9 @@ const DATE_LOCALE = 'en-GB'
 const isToday = (date: Date): boolean => {
   const now = new Date()
   return (
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear()
+    date.getDate() === now.getDate()
+    && date.getMonth() === now.getMonth()
+    && date.getFullYear() === now.getFullYear()
   )
 }
 
@@ -16,9 +16,9 @@ const isYesterday = (date: Date): boolean => {
   const yesterday = new Date()
   yesterday.setDate(yesterday.getDate() - 1)
   return (
-    date.getDate() === yesterday.getDate() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getFullYear() === yesterday.getFullYear()
+    date.getDate() === yesterday.getDate()
+    && date.getMonth() === yesterday.getMonth()
+    && date.getFullYear() === yesterday.getFullYear()
   )
 }
 
@@ -58,7 +58,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
       timeStr: '-',
       colorClass: 'text-gray-500',
       fullDateTime: '',
-      diffSeconds: 0
+      diffSeconds: 0,
     }
   }
 
@@ -72,7 +72,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false
+    hour12: false,
   })
 
   // Full datetime for tooltip
@@ -83,7 +83,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false
+    hour12: false,
   })
 
   // Determine context label and color based on recency
@@ -129,7 +129,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
     contextLabel = date.toLocaleDateString(DATE_LOCALE, {
       day: '2-digit',
       month: 'short',
-      year: 'numeric'
+      year: 'numeric',
     })
     colorClass = 'text-gray-600'
   }
@@ -139,7 +139,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
     timeStr,
     colorClass,
     fullDateTime,
-    diffSeconds: seconds
+    diffSeconds: seconds,
   }
 }
 
@@ -154,7 +154,7 @@ export const formatTime = (timestamp: string): string => {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false
+    hour12: false,
   })
 }
 

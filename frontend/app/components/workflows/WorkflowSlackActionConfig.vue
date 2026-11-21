@@ -1,6 +1,9 @@
 <template>
   <div>
-    <Dialog :open="open" @update:open="$emit('close')">
+    <Dialog
+      :open="open"
+      @update:open="$emit('close')"
+    >
       <DialogContent class="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Configure Slack Notification</DialogTitle>
@@ -21,7 +24,12 @@
                 class="w-full h-9 text-sm"
                 @update:model-value="value => localAction.params.config_id = value as string"
               >
-                <option disabled value="">Select configuration</option>
+                <option
+                  disabled
+                  value=""
+                >
+                  Select configuration
+                </option>
                 <option
                   v-for="config in slackConfigs"
                   :key="config.id"
@@ -51,9 +59,9 @@
             </label>
             <Input
               :value="localAction.params.channel"
-              @input="localAction.params.channel = ($event.target as HTMLInputElement).value"
               placeholder="#channel-name"
               class="w-full"
+              @input="localAction.params.channel = ($event.target as HTMLInputElement).value"
             />
             <p class="text-xs text-text-muted mt-1">
               Specify the channel to send this notification to
@@ -67,19 +75,24 @@
             </label>
             <Textarea
               :model-value="localAction.params.template"
-              @update:model-value="localAction.params.template = $event"
               :placeholder="templatePlaceholder"
               :rows="4"
               class="w-full font-mono text-xs"
+              @update:model-value="localAction.params.template = $event"
             />
             <p class="text-xs text-text-muted mt-1">
-              Available variables: <span v-text="availableVariables"></span>
+              Available variables: <span v-text="availableVariables" />
             </p>
           </div>
 
           <!-- Preview -->
-          <div v-if="localAction.params.template" class="border border-border-subtle rounded-lg p-3 bg-background-base">
-            <div class="text-xs font-medium text-text-secondary mb-2">Preview</div>
+          <div
+            v-if="localAction.params.template"
+            class="border border-border-subtle rounded-lg p-3 bg-background-base"
+          >
+            <div class="text-xs font-medium text-text-secondary mb-2">
+              Preview
+            </div>
             <div class="text-sm text-text-primary font-mono whitespace-pre-wrap">
               {{ previewMessage }}
             </div>
@@ -94,7 +107,9 @@
               <div class="flex items-center justify-between">
                 <div>
                   <label class="text-xs font-medium text-text-primary">Continue on Failure</label>
-                  <p class="text-xs text-text-muted">Continue to next action if this fails</p>
+                  <p class="text-xs text-text-muted">
+                    Continue to next action if this fails
+                  </p>
                 </div>
                 <Switch
                   :model-value="localAction.continue_on_failure"
@@ -105,12 +120,26 @@
                 <label class="text-xs font-medium text-text-secondary mb-1.5 block">
                   Color
                 </label>
-                <Select v-model="localAction.params.color" class="w-full h-8 text-xs" size="sm">
-                  <option value="">Default</option>
-                  <option value="#36a64f">Green (Success)</option>
-                  <option value="#ff0000">Red (Error)</option>
-                  <option value="#ffa500">Orange (Warning)</option>
-                  <option value="#0000ff">Blue (Info)</option>
+                <Select
+                  v-model="localAction.params.color"
+                  class="w-full h-8 text-xs"
+                  size="sm"
+                >
+                  <option value="">
+                    Default
+                  </option>
+                  <option value="#36a64f">
+                    Green (Success)
+                  </option>
+                  <option value="#ff0000">
+                    Red (Error)
+                  </option>
+                  <option value="#ffa500">
+                    Orange (Warning)
+                  </option>
+                  <option value="#0000ff">
+                    Blue (Info)
+                  </option>
                 </Select>
               </div>
             </div>
@@ -118,8 +147,18 @@
         </div>
 
         <DialogFooter>
-          <Button variant="outline" @click="$emit('close')">Cancel</Button>
-          <Button @click="save" :disabled="!isValid">Save</Button>
+          <Button
+            variant="outline"
+            @click="$emit('close')"
+          >
+            Cancel
+          </Button>
+          <Button
+            :disabled="!isValid"
+            @click="save"
+          >
+            Save
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -147,7 +186,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle
+  DialogTitle,
 } from '~/components/ui/dialog'
 import type { ActionConfig } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
@@ -165,7 +204,7 @@ const emit = defineEmits<{
 const localAction = ref<ActionConfig>({ ...props.action, params: { ...props.action.params } })
 const workflowStore = useWorkflowsStore()
 const slackConfigs = computed(() =>
-  workflowStore.actionConfigs.filter(config => config.action_type === 'slack.notify')
+  workflowStore.actionConfigs.filter(config => config.action_type === 'slack.notify'),
 )
 const showConfigManager = ref(false)
 
@@ -177,8 +216,8 @@ const availableVariables = '{{task_id}}, {{task_name}}, {{queue}}, {{exception}}
 const templatePlaceholder = 'e.g., 🚨 Task {{task_name}} failed!'
 
 const isValid = computed(() => {
-  return localAction.value.params.config_id?.toString().trim().length > 0 &&
-         localAction.value.params.template?.trim().length > 0
+  return localAction.value.params.config_id?.toString().trim().length > 0
+    && localAction.value.params.template?.trim().length > 0
 })
 
 const previewMessage = computed(() => {
@@ -211,8 +250,8 @@ function handleConfigSelected(configId: string) {
 
   if (!configId) {
     if (
-      localAction.value.params.config_id &&
-      !slackConfigs.value.some(cfg => cfg.id === localAction.value.params.config_id)
+      localAction.value.params.config_id
+      && !slackConfigs.value.some(cfg => cfg.id === localAction.value.params.config_id)
     ) {
       localAction.value.params.config_id = ''
     }

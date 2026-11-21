@@ -1,10 +1,10 @@
 <template>
-  <div 
+  <div
     class="border border-border-subtle rounded-lg overflow-hidden glow-border transition-all duration-300"
-    :class="summaryClasses">
-    
+    :class="summaryClasses"
+  >
     <!-- Collapsed Summary View -->
-    <div 
+    <div
       class="p-2 border-b border-border-subtle cursor-pointer hover:bg-background-hover-subtle transition-colors duration-200"
       @click="toggleExpanded"
     >
@@ -16,15 +16,15 @@
             :class="{ 'rotate-90': isExpanded }"
           />
           <div class="flex items-center gap-2">
-            <StatusDot 
-              :status="overallStatus" 
+            <StatusDot
+              :status="overallStatus"
               :pulse="overallStatus === 'online'"
               class="scale-125"
             />
             <span class="font-medium text-sm">{{ statusText }}</span>
           </div>
         </div>
-        
+
         <!-- Quick Stats -->
         <div class="flex flex-1 items-center gap-2 text-xs text-text-secondary min-w-0">
           <span class="flex items-center gap-1">
@@ -35,7 +35,10 @@
             <span class="font-mono">{{ totalActiveTasks }}</span>
             <span>active tasks</span>
           </span>
-          <span v-if="totalErrors > 0" class="flex items-center gap-1 text-status-error">
+          <span
+            v-if="totalErrors > 0"
+            class="flex items-center gap-1 text-status-error"
+          >
             <span class="font-mono">{{ totalErrors }}</span>
             <span>errors</span>
           </span>
@@ -43,7 +46,10 @@
       </div>
 
       <!-- Mobile Quick Stats (when collapsed) -->
-      <div v-if="!isExpanded" class="sm:hidden flex items-center gap-4 text-xs text-text-secondary mt-2 pt-2 border-t border-border/50">
+      <div
+        v-if="!isExpanded"
+        class="sm:hidden flex items-center gap-4 text-xs text-text-secondary mt-2 pt-2 border-t border-border/50"
+      >
         <span class="flex items-center gap-1">
           <span class="font-mono">{{ activeWorkersCount }}</span>
           <span>online</span>
@@ -52,7 +58,10 @@
           <span class="font-mono">{{ totalActiveTasks }}</span>
           <span>tasks</span>
         </span>
-        <span v-if="totalErrors > 0" class="flex items-center gap-1 text-status-error">
+        <span
+          v-if="totalErrors > 0"
+          class="flex items-center gap-1 text-status-error"
+        >
           <span class="font-mono">{{ totalErrors }}</span>
           <span>errors</span>
         </span>
@@ -60,15 +69,18 @@
     </div>
 
     <!-- Expanded Worker Grid -->
-    <div 
-      v-if="isExpanded" 
+    <div
+      v-if="isExpanded"
       class="border-t border-border-subtle bg-background-surface/30"
     >
       <div class="p-4 space-y-4">
         <!-- Active Workers Section -->
         <div v-if="activeWorkers.length > 0">
           <h3 class="text-sm font-medium text-text-secondary mb-3 flex items-center gap-2">
-            <StatusDot status="online" class="scale-90" />
+            <StatusDot
+              status="online"
+              class="scale-90"
+            />
             Active Workers ({{ activeWorkers.length }})
           </h3>
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2">
@@ -82,9 +94,16 @@
         </div>
 
         <!-- Offline Workers Section (Collapsible) -->
-        <div v-if="offlineWorkers.length > 0" class="pt-2">
+        <div
+          v-if="offlineWorkers.length > 0"
+          class="pt-2"
+        >
           <!-- Info Alert about offline workers -->
-          <Alert variant="info" size="sm" class="mb-3">
+          <Alert
+            variant="info"
+            size="sm"
+            class="mb-3"
+          >
             {{ offlineWorkers.length }} worker{{ offlineWorkers.length === 1 ? '' : 's' }} offline — normal during scaling, restarts, or deployments
           </Alert>
 
@@ -93,7 +112,10 @@
             @click="toggleOfflineExpanded"
           >
             <h3 class="text-sm font-medium text-text-secondary flex items-center gap-2">
-              <StatusDot status="muted" class="scale-90" />
+              <StatusDot
+                status="muted"
+                class="scale-90"
+              />
               Offline Workers ({{ offlineWorkers.length }})
             </h3>
             <div class="flex items-center gap-2">
@@ -107,7 +129,12 @@
                 stroke="currentColor"
                 viewBox="0 0 24 24"
               >
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 9l-7 7-7-7"
+                />
               </svg>
             </div>
           </div>
@@ -125,15 +152,30 @@
             />
           </div>
         </div>
-        
+
         <!-- Empty State -->
-        <div v-if="workers.length === 0" class="col-span-full text-center py-8">
+        <div
+          v-if="workers.length === 0"
+          class="col-span-full text-center py-8"
+        >
           <div class="text-text-muted text-sm">
-            <svg class="w-8 h-8 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            <svg
+              class="w-8 h-8 mx-auto mb-2 opacity-50"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+              />
             </svg>
             <p>No workers detected</p>
-            <p class="text-xs mt-1">Workers will appear here when they come online</p>
+            <p class="text-xs mt-1">
+              Workers will appear here when they come online
+            </p>
           </div>
         </div>
       </div>
@@ -162,7 +204,7 @@ interface WorkerInfo {
   error_count?: number
   tasks_per_minute?: number
   queue_depth?: number
-  recent_errors?: Array<{time: string, task: string, error?: string}>
+  recent_errors?: Array<{ time: string, task: string, error?: string }>
   active_task_details?: Array<{
     name: string
     progress: number

@@ -6,51 +6,55 @@ function normalizeBaseURL(value: string | undefined): string {
 }
 
 export default defineNuxtConfig({
-  ssr: false,
-  compatibilityDate: '2025-07-15',
-  buildDir: process.env.KANCHI_LOCAL_BUILD_DIR || '.nuxt',
-  devtools: { enabled: true },
-  app: {
-    baseURL: normalizeBaseURL(process.env.NUXT_APP_BASE_URL),
-    head: {
-      script: process.env.KANCHI_LOCAL_BACKEND_URL ? [{
-        innerHTML: `window.__KANCHI_BACKEND_URLS__=${JSON.stringify({
-          wsUrl: `${process.env.KANCHI_LOCAL_BACKEND_URL}/ws`,
-        })};`,
-      }] : [],
-    },
-  },
   modules: [
     '@nuxt/eslint',
     '@nuxtjs/tailwindcss',
     '@pinia/nuxt',
   ],
+  ssr: false,
+  devtools: { enabled: true },
+  app: {
+    baseURL: normalizeBaseURL(process.env.NUXT_APP_BASE_URL),
+    head: {
+      script: process.env.KANCHI_LOCAL_BACKEND_URL
+        ? [{
+            innerHTML: `window.__KANCHI_BACKEND_URLS__=${JSON.stringify({
+              wsUrl: `${process.env.KANCHI_LOCAL_BACKEND_URL}/ws`,
+            })};`,
+          }]
+        : [],
+    },
+  },
+  runtimeConfig: {
+    public: {
+      kanchiVersion: process.env.NUXT_PUBLIC_KANCHI_VERSION || 'dev',
+    },
+  },
+  buildDir: process.env.KANCHI_LOCAL_BUILD_DIR || '.nuxt',
+  compatibilityDate: '2025-07-15',
+  // The local sandbox keeps UI, API and OAuth callbacks on one origin.
+  // Its WebSocket connects directly to FastAPI because Nitro devProxy handles HTTP.
+  nitro: {
+    devProxy: process.env.KANCHI_LOCAL_BACKEND_URL
+      ? {
+          '/api': { target: `${process.env.KANCHI_LOCAL_BACKEND_URL}/api`, changeOrigin: true },
+        }
+      : {},
+  },
+  vite: {
+    server: {
+      fs: {
+        strict: false,
+      },
+    },
+    optimizeDeps: {
+      include: ['@vue/devtools-core', '@vue/devtools-kit'],
+    },
+  },
   eslint: {
     config: {
       // Matches the existing code: single quotes, no semicolons.
       stylistic: { quotes: 'single', semi: false, braceStyle: '1tbs', arrowParens: false, commaDangle: 'always-multiline' },
     },
   },
-  // The local sandbox keeps UI, API and OAuth callbacks on one origin.
-  // Its WebSocket connects directly to FastAPI because Nitro devProxy handles HTTP.
-  nitro: {
-    devProxy: process.env.KANCHI_LOCAL_BACKEND_URL ? {
-      '/api': { target: `${process.env.KANCHI_LOCAL_BACKEND_URL}/api`, changeOrigin: true },
-    } : {},
-  },
-  runtimeConfig: {
-    public: {
-      kanchiVersion: process.env.NUXT_PUBLIC_KANCHI_VERSION || 'dev'
-    }
-  },
-  vite: {
-    server: {
-      fs: {
-        strict: false
-      }
-    },
-    optimizeDeps: {
-      include: ['@vue/devtools-core', '@vue/devtools-kit']
-    }
-  }
 })

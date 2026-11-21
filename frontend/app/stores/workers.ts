@@ -12,11 +12,11 @@ export const useWorkersStore = defineStore('workers', () => {
   const error = ref<string | null>(null)
 
   const activeWorkers = computed(() =>
-    workers.value.filter(worker => worker.status === 'online')
+    workers.value.filter(worker => worker.status === 'online'),
   )
 
   const offlineWorkers = computed(() =>
-    workers.value.filter(worker => worker.status === 'offline')
+    workers.value.filter(worker => worker.status === 'offline'),
   )
 
   const totalWorkers = computed(() => workers.value.length)
@@ -25,7 +25,7 @@ export const useWorkersStore = defineStore('workers', () => {
 
   const workersByHostname = computed(() => {
     const map = new Map<string, WorkerInfo>()
-    workers.value.forEach(worker => {
+    workers.value.forEach((worker) => {
       map.set(worker.hostname, worker)
     })
     return map
@@ -55,7 +55,7 @@ export const useWorkersStore = defineStore('workers', () => {
       } else {
         workers.value.push(worker)
       }
-      
+
       return worker
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to fetch worker'

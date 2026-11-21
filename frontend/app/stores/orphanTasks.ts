@@ -11,10 +11,10 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const error = ref<string | null>(null)
 
   const orphanedTasksCount = computed(() => orphanedTasks.value.length)
-  
+
   const recentOrphanedTasks = computed(() => {
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
-    return orphanedTasks.value.filter(task => {
+    return orphanedTasks.value.filter((task) => {
       if (!task.orphaned_at) return false
       return new Date(task.orphaned_at) > oneHourAgo
     })
@@ -24,7 +24,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
 
   const orphanedTasksByHostname = computed(() => {
     const map = new Map<string, TaskEventResponse[]>()
-    orphanedTasks.value.forEach(task => {
+    orphanedTasks.value.forEach((task) => {
       const hostname = task.hostname || 'unknown'
       if (!map.has(hostname)) {
         map.set(hostname, [])
@@ -70,14 +70,14 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
 
   function applyResolutionState(taskId: string, resolved: boolean, resolved_by?: string | null, resolved_at?: string | null) {
     const normalizedResolvedAt = resolved_at ? new Date(resolved_at).toISOString() : null
-    orphanedTasks.value = orphanedTasks.value.map(task => {
+    orphanedTasks.value = orphanedTasks.value.map((task) => {
       if (task.task_id !== taskId) return task
       return {
         ...task,
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean; resolved_by?: string | null; resolved_at?: string | null }
+      } as TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
@@ -89,7 +89,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
         taskId,
         true,
         response.resolved_by ?? resolvedBy ?? null,
-        response.resolved_at ?? new Date().toISOString()
+        response.resolved_at ?? new Date().toISOString(),
       )
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to resolve orphaned task'

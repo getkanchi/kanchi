@@ -2,7 +2,6 @@ import { h } from 'vue'
 import type { ColumnDef } from '@tanstack/vue-table'
 import DropdownAction from '@/components/data-table-dropdown.vue'
 
-
 export interface Payment {
   id: string
   amount: number
@@ -29,10 +28,9 @@ export const payments: Payment[] = [
 export const columns: ColumnDef<Payment>[] = [
   {
     accessorKey: 'amount',
-    header: () => h('div', {class: 'text-center'}, 'Status'),
-    cell: ({row}) => {
-
-      return h('div', {class: 'text-center font-medium'}, "Hi")
+    header: () => h('div', { class: 'text-center' }, 'Status'),
+    cell: ({ row }) => {
+      return h('div', { class: 'text-center font-medium' }, 'Hi')
     },
   },
 
@@ -49,7 +47,7 @@ export const columns: ColumnDef<Payment>[] = [
       return h('div', { class: 'text-right font-medium' }, formatted)
     },
   },
-    {
+  {
     id: 'actions',
     enableHiding: false,
     cell: ({ row }) => {

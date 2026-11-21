@@ -24,7 +24,8 @@ for (const action of [
     const configure = page.locator('button').filter({ has: page.locator('svg.lucide-settings-icon') })
     const dialog = page.getByRole('dialog')
     const field = action.type === 'task.retry'
-      ? dialog.getByRole('spinbutton') : dialog.getByPlaceholder('#channel-name')
+      ? dialog.getByRole('spinbutton')
+      : dialog.getByPlaceholder('#channel-name')
     const original = action.type === 'task.retry' ? '10' : '#original'
     const changed = action.type === 'task.retry' ? '50' : '#changed'
 

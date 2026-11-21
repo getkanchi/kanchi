@@ -4,17 +4,17 @@ import { Input } from '~/components/ui/input'
 import { cn } from '@/lib/utils'
 
 interface TimePickerProps {
-  modelValue?: { hour: number; minute: number }
+  modelValue?: { hour: number, minute: number }
   disabled?: boolean
 }
 
 const props = withDefaults(defineProps<TimePickerProps>(), {
   modelValue: () => ({ hour: 0, minute: 0 }),
-  disabled: false
+  disabled: false,
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: { hour: number; minute: number }]
+  'update:modelValue': [value: { hour: number, minute: number }]
 }>()
 
 const hourInput = ref<string>(String(props.modelValue.hour).padStart(2, '0'))
@@ -78,8 +78,8 @@ function decrementMinute() {
       <button
         type="button"
         :disabled="disabled"
-        @click="incrementHour"
         class="px-2 py-1 text-xs rounded hover:bg-background-hover disabled:opacity-50 disabled:cursor-not-allowed"
+        @click="incrementHour"
       >
         ▲
       </button>
@@ -95,8 +95,8 @@ function decrementMinute() {
       <button
         type="button"
         :disabled="disabled"
-        @click="decrementHour"
         class="px-2 py-1 text-xs rounded hover:bg-background-hover disabled:opacity-50 disabled:cursor-not-allowed"
+        @click="decrementHour"
       >
         ▼
       </button>
@@ -106,8 +106,8 @@ function decrementMinute() {
       <button
         type="button"
         :disabled="disabled"
-        @click="incrementMinute"
         class="px-2 py-1 text-xs rounded hover:bg-background-hover disabled:opacity-50 disabled:cursor-not-allowed"
+        @click="incrementMinute"
       >
         ▲
       </button>
@@ -123,8 +123,8 @@ function decrementMinute() {
       <button
         type="button"
         :disabled="disabled"
-        @click="decrementMinute"
         class="px-2 py-1 text-xs rounded hover:bg-background-hover disabled:opacity-50 disabled:cursor-not-allowed"
+        @click="decrementMinute"
       >
         ▼
       </button>

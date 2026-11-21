@@ -16,10 +16,10 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   depth: 0,
   isArrayItem: false,
-  index: 0
+  index: 0,
 })
 
-const isOpen = ref(true)  // Expand by default
+const isOpen = ref(true) // Expand by default
 
 // Determine the type of the value
 const valueType = computed(() => {
@@ -55,13 +55,13 @@ const children = computed(() => {
   if (valueType.value === 'dict') {
     return Object.entries(props.value).map(([key, val]) => ({
       key,
-      value: val
+      value: val,
     }))
   }
   if (valueType.value === 'list') {
     return props.value.map((val: any, idx: number) => ({
       key: idx,
-      value: val
+      value: val,
     }))
   }
   return []
@@ -84,7 +84,7 @@ const valueColor = computed(() => {
     list: 'text-text-primary',
     dict: 'text-text-primary',
     undefined: 'text-text-muted',
-    unknown: 'text-text-muted'
+    unknown: 'text-text-muted',
   }
   return colors[valueType.value as keyof typeof colors] || colors.unknown
 })
@@ -97,9 +97,15 @@ const valueColor = computed(() => {
       v-if="isPlaceholder"
       class="flex items-center gap-2 py-1.5 border-b border-border-subtle text-xs"
     >
-      <span v-if="keyName !== undefined" class="text-text-secondary font-mono flex-shrink-0">
+      <span
+        v-if="keyName !== undefined"
+        class="text-text-secondary font-mono flex-shrink-0"
+      >
         <span v-if="typeof keyName === 'string'">{{ keyName }}</span>
-        <span v-else class="text-text-muted">[{{ keyName }}]</span>
+        <span
+          v-else
+          class="text-text-muted"
+        >[{{ keyName }}]</span>
         <span class="text-text-muted mx-1">:</span>
       </span>
 
@@ -107,7 +113,10 @@ const valueColor = computed(() => {
         <TooltipRoot>
           <TooltipTrigger as-child>
             <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-status-warning/10 text-status-warning cursor-default">
-              <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
+              <AlertTriangle
+                class="h-3.5 w-3.5"
+                aria-hidden="true"
+              />
               <span class="sr-only">Payload truncated</span>
             </span>
           </TooltipTrigger>
@@ -119,23 +128,39 @@ const valueColor = computed(() => {
     </div>
 
     <!-- Simple values -->
-    <div v-else-if="!isComplex" class="flex items-baseline gap-2 py-1.5 border-b border-border-subtle">
+    <div
+      v-else-if="!isComplex"
+      class="flex items-baseline gap-2 py-1.5 border-b border-border-subtle"
+    >
       <!-- Key name -->
-      <span v-if="keyName !== undefined" class="text-text-secondary text-xs font-mono flex-shrink-0">
+      <span
+        v-if="keyName !== undefined"
+        class="text-text-secondary text-xs font-mono flex-shrink-0"
+      >
         <span v-if="typeof keyName === 'string'">{{ keyName }}</span>
-        <span v-else class="text-text-muted">[{{ keyName }}]</span>
+        <span
+          v-else
+          class="text-text-muted"
+        >[{{ keyName }}]</span>
         <span class="text-text-muted mx-1">:</span>
       </span>
 
       <!-- Value -->
-      <span :class="valueColor" class="font-mono text-xs break-all">
+      <span
+        :class="valueColor"
+        class="font-mono text-xs break-all"
+      >
         {{ formattedValue }}
       </span>
     </div>
 
     <!-- Simple values -->
     <!-- Complex values (dict/list) -->
-    <Collapsible v-else v-model:open="isOpen" class="group">
+    <Collapsible
+      v-else
+      v-model:open="isOpen"
+      class="group"
+    >
       <CollapsibleTrigger
         class="flex items-baseline gap-2 w-full py-1.5 border-b border-border-subtle hover:bg-background-hover-subtle transition-colors"
       >
@@ -146,16 +171,25 @@ const valueColor = computed(() => {
         />
 
         <!-- Key name -->
-        <span v-if="keyName !== undefined" class="text-text-secondary text-xs font-mono flex-shrink-0">
+        <span
+          v-if="keyName !== undefined"
+          class="text-text-secondary text-xs font-mono flex-shrink-0"
+        >
           <span v-if="typeof keyName === 'string'">{{ keyName }}</span>
-          <span v-else class="text-text-muted">[{{ keyName }}]</span>
+          <span
+            v-else
+            class="text-text-muted"
+          >[{{ keyName }}]</span>
           <span class="text-text-muted mx-1">:</span>
         </span>
 
         <!-- Type indicator -->
         <span class="text-text-muted text-xs font-mono">
           {{ valueType === 'dict' ? '{' : '[' }}
-          <span v-if="!isOpen" class="text-text-muted">{{ itemCount }}</span>
+          <span
+            v-if="!isOpen"
+            class="text-text-muted"
+          >{{ itemCount }}</span>
           {{ valueType === 'dict' ? '}' : ']' }}
         </span>
       </CollapsibleTrigger>

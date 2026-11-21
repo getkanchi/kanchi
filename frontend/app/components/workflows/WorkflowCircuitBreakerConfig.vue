@@ -17,7 +17,10 @@
     </div>
 
     <!-- Circuit Breaker Configuration (shown when enabled) -->
-    <div v-if="localConfig?.enabled" class="space-y-4 pl-4 border-l-2 border-primary/20">
+    <div
+      v-if="localConfig?.enabled"
+      class="space-y-4 pl-4 border-l-2 border-primary/20"
+    >
       <!-- Context Field Selection -->
       <div>
         <label class="text-xs font-medium text-text-secondary mb-1.5 block">
@@ -25,23 +28,39 @@
         </label>
         <Select
           :model-value="localConfig.context_field || ''"
-          @update:model-value="updateContextField"
           class="w-full"
           size="sm"
+          @update:model-value="updateContextField"
         >
-          <option value="">Auto (recommended)</option>
+          <option value="">
+            Auto (recommended)
+          </option>
           <optgroup label="Task Context">
-            <option value="root_id">Task Chain (root_id)</option>
-            <option value="task_id">Individual Task (task_id)</option>
-            <option value="task_name">Task Name</option>
+            <option value="root_id">
+              Task Chain (root_id)
+            </option>
+            <option value="task_id">
+              Individual Task (task_id)
+            </option>
+            <option value="task_name">
+              Task Name
+            </option>
           </optgroup>
           <optgroup label="Worker Context">
-            <option value="hostname">Hostname</option>
-            <option value="worker_name">Worker Name</option>
+            <option value="hostname">
+              Hostname
+            </option>
+            <option value="worker_name">
+              Worker Name
+            </option>
           </optgroup>
           <optgroup label="Queue Context">
-            <option value="queue">Queue</option>
-            <option value="routing_key">Routing Key</option>
+            <option value="queue">
+              Queue
+            </option>
+            <option value="routing_key">
+              Routing Key
+            </option>
           </optgroup>
         </Select>
         <p class="text-xs text-text-muted mt-1.5">
@@ -80,10 +99,10 @@
           </label>
           <Input
             :value="localConfig.max_executions"
-            @input="updateMaxExecutions(($event.target as HTMLInputElement).value)"
             type="number"
             min="1"
             class="w-full"
+            @input="updateMaxExecutions(($event.target as HTMLInputElement).value)"
           />
           <p class="text-xs text-text-muted mt-1">
             Execution limit per window
@@ -95,10 +114,10 @@
           </label>
           <Input
             :value="localConfig.window_seconds"
-            @input="updateWindowSeconds(($event.target as HTMLInputElement).value)"
             type="number"
             min="1"
             class="w-full"
+            @input="updateWindowSeconds(($event.target as HTMLInputElement).value)"
           />
           <p class="text-xs text-text-muted mt-1">
             Sliding time window
@@ -154,7 +173,7 @@ function toggleEnabled(checked: boolean) {
       enabled: true,
       max_executions: 1,
       window_seconds: 300,
-      context_field: undefined
+      context_field: undefined,
     })
   }
 }
@@ -163,7 +182,7 @@ function updateContextField(value: string) {
   if (!localConfig.value) return
   const updated = {
     ...localConfig.value,
-    context_field: value === '' ? undefined : value
+    context_field: value === '' ? undefined : value,
   }
   emit('update:config', updated)
 }
@@ -174,7 +193,7 @@ function updateMaxExecutions(value: string) {
   if (!isNaN(num) && num >= 1) {
     const updated = {
       ...localConfig.value,
-      max_executions: num
+      max_executions: num,
     }
     emit('update:config', updated)
   }
@@ -186,7 +205,7 @@ function updateWindowSeconds(value: string) {
   if (!isNaN(num) && num >= 1) {
     const updated = {
       ...localConfig.value,
-      window_seconds: num
+      window_seconds: num,
     }
     emit('update:config', updated)
   }

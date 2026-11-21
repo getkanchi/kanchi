@@ -16,7 +16,10 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
-  <AccordionRoot v-bind="forwarded" :class="cn(props.class)">
+  <AccordionRoot
+    v-bind="forwarded"
+    :class="cn(props.class)"
+  >
     <slot />
   </AccordionRoot>
 </template>

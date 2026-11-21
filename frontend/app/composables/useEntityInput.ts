@@ -39,7 +39,7 @@ export const useEntityInput = () => {
             id: crypto.randomUUID(),
             type: 'filter',
             display: word,
-            data: filter
+            data: filter,
           })
         }
       }
@@ -61,8 +61,8 @@ export const useEntityInput = () => {
   function isAtEntityBoundary(
     text: string,
     cursorPos: number,
-    entities: Entity[]
-  ): { entity: Entity | null; atStart: boolean; atEnd: boolean } {
+    entities: Entity[],
+  ): { entity: Entity | null, atStart: boolean, atEnd: boolean } {
     const textBeforeCursor = text.substring(0, cursorPos)
     const textAfterCursor = text.substring(cursorPos)
 
@@ -90,6 +90,6 @@ export const useEntityInput = () => {
   return {
     parseInputToEntities,
     entitiesToString,
-    isAtEntityBoundary
+    isAtEntityBoundary,
   }
 }

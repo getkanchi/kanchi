@@ -5,20 +5,46 @@
       :class="headerClasses"
       @click="collapsible && headerClickable ? toggle() : undefined"
     >
-      <slot name="header" :is-expanded="isExpanded" :toggle="toggle" />
+      <slot
+        name="header"
+        :is-expanded="isExpanded"
+        :toggle="toggle"
+      />
     </div>
 
-    <Transition v-if="collapsible" :name="transitionName">
-      <div v-if="isExpanded" :class="bodyClasses">
-        <slot :is-expanded="isExpanded" :toggle="toggle" />
+    <Transition
+      v-if="collapsible"
+      :name="transitionName"
+    >
+      <div
+        v-if="isExpanded"
+        :class="bodyClasses"
+      >
+        <slot
+          :is-expanded="isExpanded"
+          :toggle="toggle"
+        />
       </div>
     </Transition>
-    <div v-else :class="bodyClasses">
-      <slot :is-expanded="isExpanded" :toggle="toggle" />
+    <div
+      v-else
+      :class="bodyClasses"
+    >
+      <slot
+        :is-expanded="isExpanded"
+        :toggle="toggle"
+      />
     </div>
 
-    <div v-if="hasFooter" :class="footerClasses">
-      <slot name="footer" :is-expanded="isExpanded" :toggle="toggle" />
+    <div
+      v-if="hasFooter"
+      :class="footerClasses"
+    >
+      <slot
+        name="footer"
+        :is-expanded="isExpanded"
+        :toggle="toggle"
+      />
     </div>
   </div>
 </template>

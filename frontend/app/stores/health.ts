@@ -65,5 +65,4 @@ export const useHealthStore = defineStore('health', () => {
     fetchHealth,
     fetchHealthDetails,
   }
-
 })

@@ -22,7 +22,7 @@ async function expectAuthenticated(page: Page) {
   await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('kanchi_access_token')))).toBe(true)
   const response = await page.evaluate(async () => {
     const headers = {
-      Authorization: `Bearer ${localStorage.getItem('kanchi_access_token')}`,
+      'Authorization': `Bearer ${localStorage.getItem('kanchi_access_token')}`,
       'X-Session-ID': localStorage.getItem('kanchi_session_id') || '',
     }
     const user = await fetch('/api/auth/me', { headers })
@@ -84,7 +84,7 @@ test('popup blocking shows an actionable error without requesting authorization'
   await page.addInitScript(() => { window.open = () => null })
   await openLogin(page)
   let authorizeRequests = 0
-  page.on('request', request => {
+  page.on('request', (request) => {
     if (request.url().includes('/oauth/google/authorize')) authorizeRequests++
   })
   await page.getByRole('button', { name: 'Continue with Google' }).click()
@@ -96,8 +96,8 @@ test('popup blocking shows an actionable error without requesting authorization'
 test('popup is opened before a slow authorization request loses user activation', async ({ page }) => {
   await openLogin(page)
   let release!: () => void
-  const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/auth/oauth/google/authorize?**', async route => {
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/auth/oauth/google/authorize?**', async (route) => {
     await gate
     await route.continue()
   })
@@ -130,8 +130,8 @@ test('unrelated windows and channels cannot complete a pending login', async ({ 
 test('cancelling a pending authorization closes the popup and allows a new login', async ({ page }) => {
   await openLogin(page)
   let release!: () => void
-  const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/api/auth/oauth/google/authorize?**', async route => {
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/auth/oauth/google/authorize?**', async (route) => {
     await gate
     await route.continue()
   })
@@ -181,14 +181,14 @@ test('authenticated task monitoring receives worker events and live WebSocket up
     encoding: 'utf8',
   }).trim().split('\n')
   expect(taskIds).toHaveLength(3)
-  await expect.poll(async () => page.evaluate(async ids => {
+  await expect.poll(async () => page.evaluate(async (ids) => {
     const headers = { Authorization: `Bearer ${localStorage.getItem('kanchi_access_token')}` }
     const histories = await Promise.all(ids.map(id => fetch(`/api/events/${id}`, { headers }).then(r => r.json())))
     return histories.map(events => Array.isArray(events) ? events.some(event => ['task-succeeded', 'task-failed'].includes(event.event_type)) : false)
   }, taskIds), { timeout: 30_000 }).toEqual([true, true, true])
   await expect.poll(() => frames.some(frame => taskIds.some(id => frame.includes(id))), { timeout: 20_000 }).toBe(true)
   await expect(page.getByRole('checkbox', { name: `Select task ${taskIds[1]}`, exact: true })).toBeVisible()
-  const progress = await page.evaluate(async id => {
+  const progress = await page.evaluate(async (id) => {
     const response = await fetch(`/api/tasks/${id}/progress`, {
       headers: { Authorization: `Bearer ${localStorage.getItem('kanchi_access_token')}` },
     })
