@@ -105,14 +105,13 @@ class RetryActionHandler(ActionHandler):
 
             duration = int((datetime.now() - start_time).total_seconds() * 1000)
 
+            # Task arguments often carry secrets; they are never written to the log.
             logger.info(
-                "Workflow action retried task %s -> %s (retry %d/%d, args=%s kwargs=%s)",
+                "Workflow action retried task %s -> %s (retry %d/%d)",
                 task_id,
                 new_task_id,
                 current_retry_count + 1,
                 max_retries,
-                args,
-                kwargs,
             )
 
             return ActionResult(
