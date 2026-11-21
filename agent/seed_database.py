@@ -8,11 +8,9 @@ to showcase the application's capabilities in screenshots, demos, and marketing 
 
 import os
 import random
-import sys
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
-from config import Config
 from database import (
     ActionConfigDB,
     DatabaseManager,

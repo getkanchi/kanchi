@@ -15,7 +15,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
-from kanchi_sdk import send_kanchi_progress
 
 from config import Config, mask_sensitive_url
 from connection_manager import ConnectionManager

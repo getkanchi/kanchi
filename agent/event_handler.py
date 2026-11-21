@@ -12,7 +12,6 @@ from services import (
     ProgressService,
     TaskRegistryService,
     TaskService,
-    WorkerService,
 )
 
 logger = logging.getLogger(__name__)

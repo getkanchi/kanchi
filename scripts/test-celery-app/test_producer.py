@@ -8,7 +8,6 @@ import random
 import time
 from datetime import datetime
 
-from celery_app import app
 from tasks import (
     cpu_intensive_task,
     dynamic_task,
@@ -40,7 +39,7 @@ class TaskProducer:
         """Generate simple arithmetic tasks."""
         print(f"Generating {count} simple tasks...")
         results = []
-        for i in range(count):
+        for _ in range(count):
             x, y = random.randint(1, 100), random.randint(1, 100)
             result = simple_task.delay(x, y)
             results.append(result)
@@ -53,7 +52,7 @@ class TaskProducer:
         """Generate long-running tasks."""
         print(f"Generating {count} long-running tasks...")
         results = []
-        for i in range(count):
+        for _ in range(count):
             duration = random.randint(5, 20)
             result = long_running_task.delay(duration=duration)
             results.append(result)
@@ -66,7 +65,7 @@ class TaskProducer:
         """Generate tasks that will fail and retry."""
         print(f"Generating {count} failing tasks...")
         results = []
-        for i in range(count):
+        for _ in range(count):
             result = failing_task.delay(should_fail=True)
             results.append(result)
             self.task_count += 1
@@ -99,7 +98,7 @@ class TaskProducer:
             (memory_intensive_task, {"size_mb": random.randint(5, 20)}),
         ]
 
-        for i in range(count):
+        for _ in range(count):
             task_func, kwargs = random.choice(task_types)
             result = task_func.delay(**kwargs)
             results.append(result)
@@ -114,7 +113,7 @@ class TaskProducer:
         results = []
         workflow_types = ["chain", "group", "chord"]
 
-        for i in range(count):
+        for _ in range(count):
             workflow_type = random.choice(workflow_types)
             result = trigger_workflow.delay(workflow_type=workflow_type)
             results.append(result)
@@ -129,7 +128,7 @@ class TaskProducer:
         results = []
         error_types = ["exception", "division", "retry", "timeout"]
 
-        for i in range(count):
+        for _ in range(count):
             error_type = random.choice(error_types)
             result = error_types_task.delay(error_type=error_type)
             results.append(result)

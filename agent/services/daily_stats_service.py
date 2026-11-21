@@ -3,7 +3,6 @@
 import logging
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import TaskDailyStatsDB

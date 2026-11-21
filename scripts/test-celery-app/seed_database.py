@@ -10,7 +10,6 @@ Options:
     --tasks N  Number of tasks to create (default: 10)
 """
 
-import os
 import random
 import sys
 import uuid
@@ -21,9 +20,13 @@ from pathlib import Path
 agent_path = Path(__file__).parent.parent.parent / "agent"
 sys.path.insert(0, str(agent_path))
 
-from sqlalchemy import func
 
-from database import DatabaseManager, TaskDailyStatsDB, TaskEventDB, TaskRegistryDB
+from database import (  # noqa: E402 (needs the sys.path entry above)
+    DatabaseManager,
+    TaskDailyStatsDB,
+    TaskEventDB,
+    TaskRegistryDB,
+)
 
 
 class DatabaseSeeder:
@@ -227,7 +230,7 @@ class DatabaseSeeder:
                 total_executions = int(pattern["executions_per_hour"] * hours_back)
 
                 # Generate events spread across time period
-                for i in range(total_executions):
+                for _ in range(total_executions):
                     # Random timestamp within the period
                     random_offset = random.uniform(0, hours_back * 3600)
                     timestamp = start_time + timedelta(seconds=random_offset)

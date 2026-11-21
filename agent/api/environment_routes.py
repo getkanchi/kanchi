@@ -38,7 +38,7 @@ def create_router(app_state) -> APIRouter:
             return service.create_environment(env_create)
         except Exception as e:
             logger.error(f"Error creating environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.get("", response_model=list[EnvironmentResponse])
     def list_environments(session: Session = Depends(get_db)):
@@ -48,7 +48,7 @@ def create_router(app_state) -> APIRouter:
             return service.list_environments()
         except Exception as e:
             logger.error(f"Error listing environments: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.get("/{env_id}", response_model=EnvironmentResponse)
     def get_environment(env_id: str, session: Session = Depends(get_db)):
@@ -63,7 +63,7 @@ def create_router(app_state) -> APIRouter:
             raise
         except Exception as e:
             logger.error(f"Error getting environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.patch("/{env_id}", response_model=EnvironmentResponse)
     def update_environment(
@@ -80,7 +80,7 @@ def create_router(app_state) -> APIRouter:
             raise
         except Exception as e:
             logger.error(f"Error updating environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.delete("/{env_id}", status_code=204)
     def delete_environment(env_id: str, session: Session = Depends(get_db)):
@@ -93,6 +93,6 @@ def create_router(app_state) -> APIRouter:
             raise
         except Exception as e:
             logger.error(f"Error deleting environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     return router

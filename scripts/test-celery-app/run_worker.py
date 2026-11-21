@@ -4,8 +4,6 @@ Script to run Celery worker with different configurations.
 """
 
 import argparse
-import os
-import sys
 
 # Import tasks to register them
 import tasks  # noqa: F401

@@ -10,14 +10,7 @@ def my_monitor(app):
         # will keep track of this for us.
         task = state.tasks.get(event["uuid"])
 
-        print(
-            "TASK FAILED: %s[%s] %s"
-            % (
-                task.name,
-                task.uuid,
-                task.info(),
-            )
-        )
+        print(f"TASK FAILED: {task.name}[{task.uuid}] {task.info()}")
 
     with app.connection() as connection:
         recv = app.events.Receiver(

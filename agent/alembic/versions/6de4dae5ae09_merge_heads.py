@@ -8,9 +8,6 @@ Create Date: 2025-10-12 09:19:22.764979
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
-from alembic import op
-
 # revision identifiers, used by Alembic.
 revision: str = "6de4dae5ae09"
 down_revision: str | None = ("1eaba5f8ab12", "d9f3a1e5c2b8")

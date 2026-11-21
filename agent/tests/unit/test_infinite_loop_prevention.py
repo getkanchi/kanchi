@@ -5,7 +5,7 @@ import sys
 import unittest
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
@@ -142,7 +142,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
         max_retries = 5
         execution_count = 0
 
-        for i in range(10):
+        for _ in range(10):
             context = {"root_id": root_id, "task_id": task_id}
 
             state = self.workflow_service.is_circuit_breaker_open(workflow, context)

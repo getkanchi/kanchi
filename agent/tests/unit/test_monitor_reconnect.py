@@ -2,12 +2,9 @@
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from monitor import (
     _RECONNECT_BASE_DELAY,
     _RECONNECT_MAX_DELAY,
-    _RECONNECT_MULTIPLIER,
     CeleryEventMonitor,
 )
 
@@ -205,7 +202,7 @@ class TestStateReset:
 
         assert len(states_seen) == 3
         # Each attempt should have gotten a distinct State instance
-        assert len(set(id(s) for s in states_seen)) == 3, (
+        assert len({id(s) for s in states_seen}) == 3, (
             "state should be reset to a new object on each reconnect"
         )
 

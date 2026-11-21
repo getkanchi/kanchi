@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from database import Base, DatabaseManager, RetryRelationshipDB, TaskEventDB, WorkerEventDB
-from models import TaskEvent, WorkerEvent
+from database import Base, RetryRelationshipDB, TaskEventDB, WorkerEventDB
+from models import TaskEvent
 
 
 class DatabaseTestCase(unittest.TestCase):

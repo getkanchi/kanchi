@@ -7,7 +7,7 @@ import threading
 from typing import Any
 
 from models import Condition, ConditionOperator, TaskEvent, WorkerEvent, WorkflowDefinition
-from services.workflow_catalog import EVENT_TRIGGER_MAP, TRIGGER_METADATA
+from services.workflow_catalog import EVENT_TRIGGER_MAP
 from services.workflow_executor import WorkflowExecutor
 from services.workflow_service import WorkflowService
 

@@ -47,7 +47,7 @@ def create_router(app_state) -> APIRouter:
         try:
             workflow = workflow_service.create_workflow(workflow_data)
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         return workflow
 
     @router.get("", response_model=list[WorkflowDefinition])
@@ -85,7 +85,7 @@ def create_router(app_state) -> APIRouter:
         try:
             workflow = workflow_service.update_workflow(workflow_id, updates)
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
         if not workflow:
             raise HTTPException(status_code=404, detail="Workflow not found")

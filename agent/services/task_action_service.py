@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-# ruff: noqa: UP006, UP007
+# ruff: noqa: UP006, UP007, UP035
 import ast
 import hashlib
 import json

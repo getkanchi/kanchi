@@ -3,12 +3,9 @@ Sample Celery tasks for testing Kanchi monitoring capabilities.
 """
 
 import hashlib
-import json
 import random
-import sys
 import time
 from datetime import datetime
-from pathlib import Path
 
 from celery import Task, chain, chord, group
 

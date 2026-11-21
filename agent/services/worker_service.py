@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from constants import WORKER_STATUS_MAP
 from database import WorkerEventDB
-from models import WorkerEvent, WorkerInfo
+from models import WorkerEvent
 
 logger = logging.getLogger(__name__)
 

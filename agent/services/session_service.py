@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from database import UserSessionDB
-from models import UserSessionCreate, UserSessionResponse, UserSessionUpdate
+from models import UserSessionResponse, UserSessionUpdate
 
 logger = logging.getLogger(__name__)
 

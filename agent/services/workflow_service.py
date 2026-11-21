@@ -6,10 +6,10 @@ from datetime import UTC, date, datetime, timedelta
 from enum import Enum
 from typing import Any
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
-from database import WorkflowDB, WorkflowExecutionDB, ensure_utc_isoformat, utc_now
+from database import WorkflowDB, WorkflowExecutionDB, ensure_utc_isoformat
 from models import (
     ActionConfig,
     CircuitBreakerConfig,
@@ -275,7 +275,7 @@ class WorkflowService:
         query = self.session.query(WorkflowDB)
 
         if enabled_only:
-            query = query.filter(WorkflowDB.enabled == True)
+            query = query.filter(WorkflowDB.enabled == True)  # noqa: E712 (SQL expression)
 
         if trigger_type:
             query = query.filter(WorkflowDB.trigger_type == trigger_type)
@@ -350,7 +350,12 @@ class WorkflowService:
         """Get all enabled workflows for a specific trigger type."""
         workflows_db = (
             self.session.query(WorkflowDB)
-            .filter(and_(WorkflowDB.enabled == True, WorkflowDB.trigger_type == trigger_type))
+            .filter(
+                and_(
+                    WorkflowDB.enabled == True,  # noqa: E712 (SQL expression)
+                    WorkflowDB.trigger_type == trigger_type,
+                )
+            )
             .order_by(WorkflowDB.priority.desc())
             .all()
         )

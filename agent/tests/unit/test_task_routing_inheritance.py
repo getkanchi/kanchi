@@ -1,9 +1,5 @@
-import sys
-import types
 import unittest
 from datetime import UTC, datetime, timedelta
-
-sys.modules.setdefault("aiohttp", types.SimpleNamespace(ClientSession=None))
 
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase

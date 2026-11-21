@@ -261,7 +261,7 @@ class TaskService:
         latest_orphaned_sq = self.session.query(
             TaskEventDB.task_id,
             func.max(TaskEventDB.timestamp).label("max_timestamp"),
-        ).filter(TaskEventDB.is_orphan == True)
+        ).filter(TaskEventDB.is_orphan == True)  # noqa: E712 (SQL expression)
 
         if self.active_env:
             env_conditions = []

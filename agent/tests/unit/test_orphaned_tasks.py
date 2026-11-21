@@ -1,7 +1,7 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from database import RetryRelationshipDB, TaskEventDB
+from database import RetryRelationshipDB
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
 
