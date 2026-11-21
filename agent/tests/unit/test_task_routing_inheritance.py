@@ -10,7 +10,6 @@ from tests.base import DatabaseTestCase
 
 
 class TestTaskRoutingInheritance(DatabaseTestCase):
-
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)

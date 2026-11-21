@@ -1,6 +1,5 @@
 """API routes for action configuration management."""
 
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -29,8 +28,7 @@ def create_router(app_state) -> APIRouter:
 
     @router.post("", response_model=ActionConfigDefinition, status_code=201)
     def create_action_config(
-        config_data: ActionConfigCreateRequest,
-        session: Session = Depends(get_db)
+        config_data: ActionConfigCreateRequest, session: Session = Depends(get_db)
     ):
         """Create a new action configuration (e.g., Slack webhook)."""
         config_service = ActionConfigService(session)
@@ -42,22 +40,15 @@ def create_router(app_state) -> APIRouter:
         action_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
-        session: Session = Depends(get_db)
+        session: Session = Depends(get_db),
     ):
         """List all action configurations."""
         config_service = ActionConfigService(session)
-        configs = config_service.list_configs(
-            action_type=action_type,
-            limit=limit,
-            offset=offset
-        )
+        configs = config_service.list_configs(action_type=action_type, limit=limit, offset=offset)
         return configs
 
     @router.get("/{config_id}", response_model=ActionConfigDefinition)
-    def get_action_config(
-        config_id: str,
-        session: Session = Depends(get_db)
-    ):
+    def get_action_config(config_id: str, session: Session = Depends(get_db)):
         """Get a specific action configuration."""
         config_service = ActionConfigService(session)
         config = config_service.get_config(config_id)
@@ -69,9 +60,7 @@ def create_router(app_state) -> APIRouter:
 
     @router.put("/{config_id}", response_model=ActionConfigDefinition)
     def update_action_config(
-        config_id: str,
-        updates: ActionConfigUpdateRequest,
-        session: Session = Depends(get_db)
+        config_id: str, updates: ActionConfigUpdateRequest, session: Session = Depends(get_db)
     ):
         """Update an action configuration."""
         config_service = ActionConfigService(session)
@@ -83,10 +72,7 @@ def create_router(app_state) -> APIRouter:
         return config
 
     @router.delete("/{config_id}", status_code=204)
-    def delete_action_config(
-        config_id: str,
-        session: Session = Depends(get_db)
-    ):
+    def delete_action_config(config_id: str, session: Session = Depends(get_db)):
         """Delete an action configuration."""
         config_service = ActionConfigService(session)
         success = config_service.delete_config(config_id)

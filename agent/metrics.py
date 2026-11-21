@@ -109,9 +109,7 @@ class MetricsCollector:
             self._set_active(worker, 0)
             self._reset_prefetch_for_worker(worker)
 
-    def _record_queue_wait(
-        self, task_id: str, task_name: str, worker: str, started_ts: float
-    ):
+    def _record_queue_wait(self, task_id: str, task_name: str, worker: str, started_ts: float):
         with self._lock:
             received_ts = self._received_at.pop(task_id, None)
 

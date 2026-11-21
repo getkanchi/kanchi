@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class LoginResult:
     """Result returned after a successful login/refresh."""
+
     user: UserDB
     session: UserSessionDB
     access_token: str
@@ -50,9 +51,11 @@ class AuthService:
     def authenticate_access_token(self, token: str) -> AuthenticatedUser:
         payload = self.auth_manager.decode_access_token(token)
 
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == payload.session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB)
+            .filter(UserSessionDB.session_id == payload.session_id)
+            .first()
+        )
         if not session_db or not session_db.user_id:
             raise AuthError("Session not found for token")
 
@@ -86,9 +89,11 @@ class AuthService:
 
     def authenticate_refresh_token(self, token: str) -> UserSessionDB:
         payload = self.auth_manager.decode_refresh_token(token)
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == payload.session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB)
+            .filter(UserSessionDB.session_id == payload.session_id)
+            .first()
+        )
         if not session_db or not session_db.user_id:
             raise AuthError("Session not found for refresh token")
 
@@ -103,9 +108,9 @@ class AuthService:
         return session_db
 
     def logout_session(self, session_id: str) -> None:
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
         if not session_db:
             return
 
@@ -118,7 +123,9 @@ class AuthService:
         self.session.commit()
 
     # Login flows
-    def basic_login(self, username: str, password: str, session_id: str | None = None) -> LoginResult:
+    def basic_login(
+        self, username: str, password: str, session_id: str | None = None
+    ) -> LoginResult:
         if not self.auth_manager.verify_basic_credentials(username, password):
             raise AuthError("Invalid username or password")
 
@@ -133,7 +140,9 @@ class AuthService:
             provider_account_id=email,
             avatar_url=None,
         )
-        return self._create_session_for_user(user, provider="basic", scopes=(), session_id=session_id)
+        return self._create_session_for_user(
+            user, provider="basic", scopes=(), session_id=session_id
+        )
 
     async def build_oauth_authorization_url(
         self,
@@ -194,10 +203,7 @@ class AuthService:
             raise AuthError("Email not allowed")
 
         provider_account_id = str(
-            userinfo.get("sub")
-            or userinfo.get("id")
-            or userinfo.get("user_id")
-            or email
+            userinfo.get("sub") or userinfo.get("id") or userinfo.get("user_id") or email
         )
 
         user = self._get_or_create_user(
@@ -235,7 +241,9 @@ class AuthService:
         )
 
         session_db.access_token_hash = self.auth_manager.token_manager.hash_token(access_token)
-        session_db.refresh_token_hash = self.auth_manager.token_manager.hash_token(new_refresh_token)
+        session_db.refresh_token_hash = self.auth_manager.token_manager.hash_token(
+            new_refresh_token
+        )
         session_db.access_token_expires_at = access_exp
         session_db.refresh_token_expires_at = refresh_exp
         session_db.last_active = datetime.now(UTC)
@@ -260,9 +268,11 @@ class AuthService:
     ) -> LoginResult:
         now = datetime.now(UTC)
         if session_id:
-            session_db = self.session.query(UserSessionDB).filter(
-                UserSessionDB.session_id == session_id
-            ).first()
+            session_db = (
+                self.session.query(UserSessionDB)
+                .filter(UserSessionDB.session_id == session_id)
+                .first()
+            )
         else:
             session_db = None
 
@@ -325,10 +335,14 @@ class AuthService:
         provider_account_id: str,
         avatar_url: str | None,
     ) -> UserDB:
-        user = self.session.query(UserDB).filter(
-            UserDB.email == email,
-            UserDB.provider == provider,
-        ).first()
+        user = (
+            self.session.query(UserDB)
+            .filter(
+                UserDB.email == email,
+                UserDB.provider == provider,
+            )
+            .first()
+        )
 
         now = datetime.now(UTC)
         if user:
@@ -401,7 +415,9 @@ class AuthService:
 
         return origins
 
-    async def _exchange_oauth_code(self, provider_cfg, code: str, redirect_uri: str) -> dict[str, any]:
+    async def _exchange_oauth_code(
+        self, provider_cfg, code: str, redirect_uri: str
+    ) -> dict[str, any]:
         payload = {
             "client_id": provider_cfg.client_id,
             "client_secret": provider_cfg.client_secret,
@@ -412,7 +428,9 @@ class AuthService:
 
         headers = {"Accept": "application/json"}
         async with aiohttp.ClientSession() as client:
-            async with client.post(provider_cfg.token_url, data=payload, headers=headers) as response:
+            async with client.post(
+                provider_cfg.token_url, data=payload, headers=headers
+            ) as response:
                 if response.status >= 400:
                     text = await response.text()
                     logger.error("OAuth token exchange failed: %s", text)
@@ -437,7 +455,9 @@ class AuthService:
         # Github may not return email in primary call
         if provider_cfg.name == "github" and not data.get("email"):
             async with aiohttp.ClientSession() as client:
-                async with client.get("https://api.github.com/user/emails", headers=headers) as response:
+                async with client.get(
+                    "https://api.github.com/user/emails", headers=headers
+                ) as response:
                     if response.status < 400:
                         emails = await response.json()
                         primary = next((item for item in emails if item.get("primary")), None)

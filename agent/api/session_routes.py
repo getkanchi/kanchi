@@ -37,7 +37,7 @@ def create_router(app_state) -> APIRouter:
     def initialize_session(
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """
         Initialize or retrieve a session.
@@ -45,14 +45,21 @@ def create_router(app_state) -> APIRouter:
         """
         if not session_id:
             raise HTTPException(
-                status_code=400,
-                detail="session_id required in X-Session-Id header"
+                status_code=400, detail="session_id required in X-Session-Id header"
             )
 
         try:
             service = SessionService(db_session)
-            user_id = current_user.id if (config.auth_enabled and isinstance(current_user, AuthenticatedUser)) else None
-            auth_provider = current_user.provider if (config.auth_enabled and isinstance(current_user, AuthenticatedUser)) else None
+            user_id = (
+                current_user.id
+                if (config.auth_enabled and isinstance(current_user, AuthenticatedUser))
+                else None
+            )
+            auth_provider = (
+                current_user.provider
+                if (config.auth_enabled and isinstance(current_user, AuthenticatedUser))
+                else None
+            )
             return service.get_or_create_session(
                 session_id,
                 user_id=user_id,
@@ -66,13 +73,12 @@ def create_router(app_state) -> APIRouter:
     def get_current_session(
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Get current session info."""
         if not session_id:
             raise HTTPException(
-                status_code=400,
-                detail="session_id required in X-Session-Id header"
+                status_code=400, detail="session_id required in X-Session-Id header"
             )
 
         if config.auth_enabled and not isinstance(current_user, AuthenticatedUser):
@@ -98,13 +104,12 @@ def create_router(app_state) -> APIRouter:
         session_update: UserSessionUpdate,
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Update current session preferences."""
         if not session_id:
             raise HTTPException(
-                status_code=400,
-                detail="session_id required in X-Session-Id header"
+                status_code=400, detail="session_id required in X-Session-Id header"
             )
 
         if config.auth_enabled and not isinstance(current_user, AuthenticatedUser):
@@ -130,13 +135,12 @@ def create_router(app_state) -> APIRouter:
         environment_id: str,
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Set active environment for current session."""
         if not session_id:
             raise HTTPException(
-                status_code=400,
-                detail="session_id required in X-Session-Id header"
+                status_code=400, detail="session_id required in X-Session-Id header"
             )
 
         if config.auth_enabled and not isinstance(current_user, AuthenticatedUser):
@@ -161,13 +165,12 @@ def create_router(app_state) -> APIRouter:
     def clear_session_environment(
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Clear active environment for current session (show all)."""
         if not session_id:
             raise HTTPException(
-                status_code=400,
-                detail="session_id required in X-Session-Id header"
+                status_code=400, detail="session_id required in X-Session-Id header"
             )
 
         if config.auth_enabled and not isinstance(current_user, AuthenticatedUser):

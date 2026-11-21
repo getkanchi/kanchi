@@ -53,7 +53,9 @@ class ProgressService:
             meta_steps, _ = sanitize_payload(steps_data)
             steps_json = meta_steps if isinstance(meta_steps, list) else []
 
-            existing = self.session.query(TaskStepsDB).filter_by(task_id=steps_event.task_id).one_or_none()
+            existing = (
+                self.session.query(TaskStepsDB).filter_by(task_id=steps_event.task_id).one_or_none()
+            )
             if existing:
                 existing.steps = steps_json
                 existing.task_name = steps_event.task_name
@@ -76,11 +78,7 @@ class ProgressService:
             raise
 
     def get_latest_progress(self, task_id: str) -> TaskProgressEvent | None:
-        latest = (
-            self.session.query(TaskProgressLatestDB)
-            .filter_by(task_id=task_id)
-            .one_or_none()
-        )
+        latest = self.session.query(TaskProgressLatestDB).filter_by(task_id=task_id).one_or_none()
         if not latest:
             return None
         return TaskProgressEvent(
@@ -115,11 +113,7 @@ class ProgressService:
         ]
 
     def get_steps(self, task_id: str) -> list[StepDefinition]:
-        record = (
-            self.session.query(TaskStepsDB)
-            .filter_by(task_id=task_id)
-            .one_or_none()
-        )
+        record = self.session.query(TaskStepsDB).filter_by(task_id=task_id).one_or_none()
         if not record:
             return []
 

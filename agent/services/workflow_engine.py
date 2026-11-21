@@ -39,7 +39,7 @@ class WorkflowEngine:
             thread = threading.Thread(
                 target=self._run_async_workflow_evaluation,
                 args=(trigger_type, context, event),
-                daemon=True
+                daemon=True,
             )
             thread.start()
 
@@ -47,10 +47,7 @@ class WorkflowEngine:
             logger.error(f"Error processing event for workflows: {e}", exc_info=True)
 
     def _run_async_workflow_evaluation(
-        self,
-        trigger_type: str,
-        context: dict[str, Any],
-        event: TaskEvent | WorkerEvent
+        self, trigger_type: str, context: dict[str, Any], event: TaskEvent | WorkerEvent
     ):
         """Run async workflow evaluation in a new event loop."""
         try:
@@ -59,10 +56,7 @@ class WorkflowEngine:
             logger.error(f"Error running workflow evaluation: {e}", exc_info=True)
 
     async def _evaluate_and_execute_workflows(
-        self,
-        trigger_type: str,
-        context: dict[str, Any],
-        event: TaskEvent | WorkerEvent
+        self, trigger_type: str, context: dict[str, Any], event: TaskEvent | WorkerEvent
     ):
         """Evaluate and execute matching workflows (async)."""
         with self.db_manager.get_session() as session:
@@ -108,41 +102,29 @@ class WorkflowEngine:
                     executor = WorkflowExecutor(
                         session=session,
                         db_manager=self.db_manager,
-                        monitor_instance=self.monitor_instance
+                        monitor_instance=self.monitor_instance,
                     )
 
                     await executor.execute_workflow(
-                        workflow,
-                        context,
-                        event,
-                        circuit_breaker_key=cb_state.key
+                        workflow, context, event, circuit_breaker_key=cb_state.key
                     )
 
                 except Exception as e:
                     logger.error(f"Error evaluating workflow {workflow.name}: {e}", exc_info=True)
 
-    def _evaluate_conditions(
-        self,
-        workflow: WorkflowDefinition,
-        context: dict[str, Any]
-    ) -> bool:
+    def _evaluate_conditions(self, workflow: WorkflowDefinition, context: dict[str, Any]) -> bool:
         if not workflow.conditions:
             return True
 
         return self._evaluate_condition_group(workflow.conditions, context)
 
-    def _evaluate_condition_group(
-        self,
-        condition_group,
-        context: dict[str, Any]
-    ) -> bool:
+    def _evaluate_condition_group(self, condition_group, context: dict[str, Any]) -> bool:
         """Evaluate a group of conditions with AND/OR logic."""
         if not condition_group.conditions:
             return True
 
         results = [
-            self._evaluate_single_condition(cond, context)
-            for cond in condition_group.conditions
+            self._evaluate_single_condition(cond, context) for cond in condition_group.conditions
         ]
 
         if condition_group.operator == "AND":
@@ -150,11 +132,7 @@ class WorkflowEngine:
         else:  # OR
             return any(results)
 
-    def _evaluate_single_condition(
-        self,
-        condition: Condition,
-        context: dict[str, Any]
-    ) -> bool:
+    def _evaluate_single_condition(self, condition: Condition, context: dict[str, Any]) -> bool:
         """Evaluate a single condition."""
         field_value = context.get(condition.field)
 

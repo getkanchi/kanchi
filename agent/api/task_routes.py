@@ -50,7 +50,7 @@ def create_router(app_state) -> APIRouter:
     def get_active_env(
         session: Session = Depends(get_db),
         x_session_id: str | None = Header(None),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Dependency to get active environment from session."""
         if not x_session_id:
@@ -69,7 +69,6 @@ def create_router(app_state) -> APIRouter:
         env_service = EnvironmentService(session)
         return env_service.get_environment(env_id)
 
-
     @router.get("/events/recent", response_model=dict[str, Any])
     def get_recent_events(
         limit: int = 100,
@@ -86,10 +85,12 @@ def create_router(app_state) -> APIRouter:
         filter_task: str | None = None,
         filter_queue: str | None = None,
         session: Session = Depends(get_db),
-        active_env = Depends(get_active_env)
+        active_env=Depends(get_active_env),
     ):
         """Get recent task events with filtering and pagination."""
-        logger.info(f"API /events/recent called with session env={active_env.name if active_env else 'None'}")
+        logger.info(
+            f"API /events/recent called with session env={active_env.name if active_env else 'None'}"
+        )
 
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_recent_events(
@@ -105,9 +106,8 @@ def create_router(app_state) -> APIRouter:
             filter_state=filter_state,
             filter_worker=filter_worker,
             filter_task=filter_task,
-            filter_queue=filter_queue
+            filter_queue=filter_queue,
         )
-
 
     @router.get("/events/{task_id}", response_model=list[TaskEvent])
     def get_task_events(task_id: str, session: Session = Depends(get_db)):
@@ -135,23 +135,15 @@ def create_router(app_state) -> APIRouter:
             history=history,
         )
 
-
     @router.get("/tasks/active", response_model=list[TaskEvent])
-    def get_active_tasks(
-        session: Session = Depends(get_db),
-        active_env = Depends(get_active_env)
-    ):
+    def get_active_tasks(session: Session = Depends(get_db), active_env=Depends(get_active_env)):
         """Get currently active tasks."""
         task_service = TaskService(session, active_env=active_env)
         active_events = task_service.get_active_tasks()
         return active_events
 
-
     @router.get("/tasks/orphaned", response_model=list[TaskEvent])
-    def get_orphaned_tasks(
-        session: Session = Depends(get_db),
-        active_env = Depends(get_active_env)
-    ):
+    def get_orphaned_tasks(session: Session = Depends(get_db), active_env=Depends(get_active_env)):
         """Get tasks that have been marked as orphaned and NOT yet retried."""
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_unretried_orphaned_tasks()
@@ -162,31 +154,30 @@ def create_router(app_state) -> APIRouter:
             default=None,
             ge=1,
             le=168,
-            description="Lookback window in hours (defaults to configured value)"
+            description="Lookback window in hours (defaults to configured value)",
         ),
         limit: int = 50,
         include_retried: bool = False,
         session: Session = Depends(get_db),
-        active_env = Depends(get_active_env)
+        active_env=Depends(get_active_env),
     ):
         """Get failed tasks within the last ``hours`` window."""
         task_service = TaskService(session, active_env=active_env)
         config_service = AppConfigService(session)
-        lookback_hours = hours if hours is not None else config_service.get_task_issue_lookback_hours()
+        lookback_hours = (
+            hours if hours is not None else config_service.get_task_issue_lookback_hours()
+        )
         failed_tasks = task_service.get_recent_failed_tasks(
-            hours=lookback_hours,
-            limit=limit,
-            exclude_retried=not include_retried
+            hours=lookback_hours, limit=limit, exclude_retried=not include_retried
         )
         return failed_tasks
-
 
     @router.post("/tasks/{task_id}/resolve")
     def resolve_task(
         task_id: str,
         payload: ResolveTaskRequest | None = None,
         session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep)
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         """Manually mark a task as resolved without altering its state."""
         task_service = TaskService(session)
@@ -203,9 +194,10 @@ def create_router(app_state) -> APIRouter:
             "task_id": task_id,
             "resolved": True,
             "resolved_by": resolution.resolved_by,
-            "resolved_at": ensure_utc_isoformat(resolution.resolved_at) if resolution.resolved_at else None,
+            "resolved_at": ensure_utc_isoformat(resolution.resolved_at)
+            if resolution.resolved_at
+            else None,
         }
-
 
     @router.delete("/tasks/{task_id}/resolve")
     def clear_task_resolution(
@@ -226,7 +218,6 @@ def create_router(app_state) -> APIRouter:
             "resolved_at": None,
         }
 
-
     @router.post("/tasks/{task_id}/retry")
     def retry_task(task_id: str, session: Session = Depends(get_db)):
         """Retry a failed task by creating a new task with the same parameters."""
@@ -242,15 +233,14 @@ def create_router(app_state) -> APIRouter:
 
         original_task = task_events[-1]
 
-        orphaned_task = session.query(TaskEventDB).filter_by(
-            task_id=task_id,
-            is_orphan=True
-        ).first()
+        orphaned_task = (
+            session.query(TaskEventDB).filter_by(task_id=task_id, is_orphan=True).first()
+        )
 
         args = tuple(original_task.args) if original_task.args else ()
         kwargs = original_task.kwargs if original_task.kwargs else {}
 
-        queue_name = original_task.queue if original_task.queue else 'default'
+        queue_name = original_task.queue if original_task.queue else "default"
 
         new_task_id = str(uuid.uuid4())
 
@@ -262,7 +252,7 @@ def create_router(app_state) -> APIRouter:
             args=args,
             kwargs=kwargs,
             queue=queue_name,
-            task_id=new_task_id  # Use our pre-generated ID
+            task_id=new_task_id,  # Use our pre-generated ID
         )
 
         return {
@@ -272,7 +262,7 @@ def create_router(app_state) -> APIRouter:
             "new_task_id": new_task_id,
             "task_name": original_task.task_name,
             "was_orphaned": orphaned_task is not None,
-            "timestamp": datetime.now(UTC).isoformat()
+            "timestamp": datetime.now(UTC).isoformat(),
         }
 
     return router

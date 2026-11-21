@@ -2,6 +2,7 @@
 """
 Test producer to generate various Celery tasks for monitoring testing.
 """
+
 import argparse
 import random
 import time
@@ -94,8 +95,8 @@ class TaskProducer:
         results = []
         task_types = [
             (cpu_intensive_task, {}),
-            (io_intensive_task, {'file_operations': random.randint(5, 20)}),
-            (memory_intensive_task, {'size_mb': random.randint(5, 20)})
+            (io_intensive_task, {"file_operations": random.randint(5, 20)}),
+            (memory_intensive_task, {"size_mb": random.randint(5, 20)}),
         ]
 
         for i in range(count):
@@ -111,7 +112,7 @@ class TaskProducer:
         """Generate workflow tasks (chains, groups, chords)."""
         print(f"Generating {count} workflow tasks...")
         results = []
-        workflow_types = ['chain', 'group', 'chord']
+        workflow_types = ["chain", "group", "chord"]
 
         for i in range(count):
             workflow_type = random.choice(workflow_types)
@@ -126,7 +127,7 @@ class TaskProducer:
         """Generate tasks with different error types."""
         print(f"Generating {count} error tasks...")
         results = []
-        error_types = ['exception', 'division', 'retry', 'timeout']
+        error_types = ["exception", "division", "retry", "timeout"]
 
         for i in range(count):
             error_type = random.choice(error_types)
@@ -144,13 +145,13 @@ class TaskProducer:
         results = []
 
         task_generators = [
-            (self.generate_simple_tasks, {'count': random.randint(5, 15)}),
-            (self.generate_long_running_tasks, {'count': random.randint(1, 3)}),
-            (self.generate_failing_tasks, {'count': random.randint(1, 3)}),
-            (self.generate_priority_tasks, {'count': random.randint(3, 8)}),
-            (self.generate_resource_intensive_tasks, {'count': random.randint(1, 3)}),
-            (self.generate_workflow_tasks, {'count': 1}),
-            (self.generate_error_tasks, {'count': random.randint(1, 2)})
+            (self.generate_simple_tasks, {"count": random.randint(5, 15)}),
+            (self.generate_long_running_tasks, {"count": random.randint(1, 3)}),
+            (self.generate_failing_tasks, {"count": random.randint(1, 3)}),
+            (self.generate_priority_tasks, {"count": random.randint(3, 8)}),
+            (self.generate_resource_intensive_tasks, {"count": random.randint(1, 3)}),
+            (self.generate_workflow_tasks, {"count": 1}),
+            (self.generate_error_tasks, {"count": random.randint(1, 2)}),
         ]
 
         while time.time() < end_time:
@@ -187,8 +188,7 @@ class TaskProducer:
                     result = low_priority_task.delay(f"data_{i}")
                 else:
                     result = dynamic_task.delay(
-                        operation='sum',
-                        values=[random.randint(1, 10) for _ in range(5)]
+                        operation="sum", values=[random.randint(1, 10) for _ in range(5)]
                     )
 
                 results.append(result)
@@ -234,60 +234,69 @@ class TaskProducer:
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Generate test Celery tasks')
-    parser.add_argument('--mode', '-m',
-                       default='mixed',
-                       choices=['simple', 'long', 'failing', 'priority', 'resource',
-                               'workflow', 'error', 'mixed', 'stress', 'sdk-progress', 'sdk-steps'],
-                       help='Type of tasks to generate')
-    parser.add_argument('--count', '-c',
-                       type=int,
-                       default=10,
-                       help='Number of tasks to generate')
-    parser.add_argument('--duration', '-d',
-                       type=int,
-                       default=60,
-                       help='Duration for mixed load (seconds)')
-    parser.add_argument('--rate', '-r',
-                       type=float,
-                       default=1.0,
-                       help='Task generation rate (tasks per second)')
-    parser.add_argument('--burst', '-b',
-                       action='store_true',
-                       help='Generate tasks in burst mode (no delays)')
+    parser = argparse.ArgumentParser(description="Generate test Celery tasks")
+    parser.add_argument(
+        "--mode",
+        "-m",
+        default="mixed",
+        choices=[
+            "simple",
+            "long",
+            "failing",
+            "priority",
+            "resource",
+            "workflow",
+            "error",
+            "mixed",
+            "stress",
+            "sdk-progress",
+            "sdk-steps",
+        ],
+        help="Type of tasks to generate",
+    )
+    parser.add_argument("--count", "-c", type=int, default=10, help="Number of tasks to generate")
+    parser.add_argument(
+        "--duration", "-d", type=int, default=60, help="Duration for mixed load (seconds)"
+    )
+    parser.add_argument(
+        "--rate", "-r", type=float, default=1.0, help="Task generation rate (tasks per second)"
+    )
+    parser.add_argument(
+        "--burst", "-b", action="store_true", help="Generate tasks in burst mode (no delays)"
+    )
 
     args = parser.parse_args()
 
     producer = TaskProducer(rate=args.rate, burst=args.burst)
 
     try:
-        if args.mode == 'simple':
+        if args.mode == "simple":
             results = producer.generate_simple_tasks(args.count)
-        elif args.mode == 'long':
+        elif args.mode == "long":
             results = producer.generate_long_running_tasks(args.count)
-        elif args.mode == 'failing':
+        elif args.mode == "failing":
             results = producer.generate_failing_tasks(args.count)
-        elif args.mode == 'priority':
+        elif args.mode == "priority":
             results = producer.generate_priority_tasks(args.count)
-        elif args.mode == 'resource':
+        elif args.mode == "resource":
             results = producer.generate_resource_intensive_tasks(args.count)
-        elif args.mode == 'workflow':
+        elif args.mode == "workflow":
             results = producer.generate_workflow_tasks(args.count)
-        elif args.mode == 'error':
+        elif args.mode == "error":
             results = producer.generate_error_tasks(args.count)
-        elif args.mode == 'mixed':
+        elif args.mode == "mixed":
             results = producer.generate_mixed_load(args.duration)
-        elif args.mode == 'stress':
+        elif args.mode == "stress":
             results = producer.generate_stress_test(args.count)
-        elif args.mode == 'sdk-progress':
+        elif args.mode == "sdk-progress":
             results = producer.generate_sdk_progress(args.count)
-        elif args.mode == 'sdk-steps':
+        elif args.mode == "sdk-steps":
             results = producer.generate_sdk_steps(args.count)
 
         producer.print_stats()
 
         # Optionally wait for some results
-        if args.mode in ['simple', 'priority'] and not args.burst:
+        if args.mode in ["simple", "priority"] and not args.burst:
             print("\nChecking first 5 task results...")
             for result in results[:5]:
                 try:
@@ -300,5 +309,5 @@ def main():
         producer.print_stats()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

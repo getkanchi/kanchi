@@ -28,9 +28,9 @@ class SessionService:
         Get an existing session or create a new one.
         This is the main entry point for session management.
         """
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if session_db:
             self._ensure_session_owner(session_db, user_id, auth_provider)
@@ -62,9 +62,9 @@ class SessionService:
         user_id: str | None = None,
     ) -> UserSessionResponse | None:
         """Get session by ID."""
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if session_db:
             self._ensure_session_owner(session_db, user_id, None)
@@ -79,9 +79,9 @@ class SessionService:
         user_id: str | None = None,
     ) -> UserSessionResponse | None:
         """Update session preferences."""
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if not session_db:
             return None
@@ -112,9 +112,9 @@ class SessionService:
         user_id: str | None = None,
     ) -> UserSessionResponse | None:
         """Set the active environment for a session."""
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if not session_db:
             return None
@@ -127,16 +127,16 @@ class SessionService:
         self.session.commit()
         self.session.refresh(session_db)
 
-        logger.info(
-            f"Set active environment for session {session_id}: {environment_id}"
-        )
+        logger.info(f"Set active environment for session {session_id}: {environment_id}")
         return UserSessionResponse.model_validate(session_db)
 
-    def get_active_environment_id(self, session_id: str, *, user_id: str | None = None) -> str | None:
+    def get_active_environment_id(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> str | None:
         """Get the active environment ID for a session."""
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if session_db:
             self._ensure_session_owner(session_db, user_id, None)
@@ -150,9 +150,11 @@ class SessionService:
         """
         cutoff_date = datetime.now(UTC) - timedelta(days=days)
 
-        deleted_count = self.session.query(UserSessionDB).filter(
-            UserSessionDB.last_active < cutoff_date
-        ).delete()
+        deleted_count = (
+            self.session.query(UserSessionDB)
+            .filter(UserSessionDB.last_active < cutoff_date)
+            .delete()
+        )
 
         self.session.commit()
 
@@ -163,9 +165,9 @@ class SessionService:
 
     def delete_session(self, session_id: str, *, user_id: str | None = None) -> bool:
         """Delete a session."""
-        session_db = self.session.query(UserSessionDB).filter(
-            UserSessionDB.session_id == session_id
-        ).first()
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
 
         if not session_db:
             return False

@@ -85,9 +85,7 @@ class TaskActionService:
         repairable_count = sum(
             1 for item in items if item.review_state == RerunReviewState.REPAIRABLE
         )
-        blocked_count = sum(
-            1 for item in items if item.review_state == RerunReviewState.BLOCKED
-        )
+        blocked_count = sum(1 for item in items if item.review_state == RerunReviewState.BLOCKED)
         return RerunPreflightResponse(
             total=len(items),
             ready_count=ready_count,
@@ -115,8 +113,7 @@ class TaskActionService:
             raise TaskActionValidationError("Each rerun review item must reference a unique task.")
 
         preflight_items = {
-            item.task_id: self._preflight_rerun_item(item.task_id)
-            for item in submit_items
+            item.task_id: self._preflight_rerun_item(item.task_id) for item in submit_items
         }
         prepared = []
         submit_count = 0
@@ -252,11 +249,7 @@ class TaskActionService:
         return [self._action_to_summary(row) for row in rows]
 
     def get_action(self, action_id: str) -> TaskActionDetail:
-        action = (
-            self.session.query(TaskActionDB)
-            .filter(TaskActionDB.id == action_id)
-            .one_or_none()
-        )
+        action = self.session.query(TaskActionDB).filter(TaskActionDB.id == action_id).one_or_none()
         if not action:
             raise KeyError(action_id)
 
@@ -324,12 +317,14 @@ class TaskActionService:
                     existing.resolved_at = now
                     existing.resolved_by = resolved_by or existing.resolved_by
                 else:
-                    self.session.add(TaskResolutionDB(
-                        task_id=task_id,
-                        resolved=True,
-                        resolved_at=now,
-                        resolved_by=resolved_by,
-                    ))
+                    self.session.add(
+                        TaskResolutionDB(
+                            task_id=task_id,
+                            resolved=True,
+                            resolved_at=now,
+                            resolved_by=resolved_by,
+                        )
+                    )
                 self._update_latest_resolution(task_id, True, resolved_by, now)
                 self._add_item(
                     action,
@@ -392,12 +387,14 @@ class TaskActionService:
                     queue=queue_name,
                     task_id=rerun_task_id,
                 )
-                self.session.add(TaskRerunRelationshipDB(
-                    original_task_id=task_id,
-                    rerun_task_id=rerun_task_id,
-                    action_id=action.id,
-                    created_by=initiated_by,
-                ))
+                self.session.add(
+                    TaskRerunRelationshipDB(
+                        original_task_id=task_id,
+                        rerun_task_id=rerun_task_id,
+                        action_id=action.id,
+                        created_by=initiated_by,
+                    )
+                )
                 self.session.flush()
                 self._add_item(
                     action,
@@ -489,12 +486,14 @@ class TaskActionService:
                     queue=queue_name,
                     task_id=attempted_task_id,
                 )
-                self.session.add(TaskRerunRelationshipDB(
-                    original_task_id=item.task_id,
-                    rerun_task_id=attempted_task_id,
-                    action_id=action.id,
-                    created_by=initiated_by,
-                ))
+                self.session.add(
+                    TaskRerunRelationshipDB(
+                        original_task_id=item.task_id,
+                        rerun_task_id=attempted_task_id,
+                        action_id=action.id,
+                        created_by=initiated_by,
+                    )
+                )
                 self.session.flush()
                 self._add_item(
                     action,
@@ -578,24 +577,30 @@ class TaskActionService:
                 source="unparseable_observed_task_inputs",
                 source_version=self._row_source_version(latest),
             )
-            required_replacements.append(RerunInputIssue(
-                path="$",
-                reason_code=RerunUnavailableReason.UNPARSEABLE_PAYLOAD.value,
-                message="Kanchi could not read the captured task inputs.",
-            ))
+            required_replacements.append(
+                RerunInputIssue(
+                    path="$",
+                    reason_code=RerunUnavailableReason.UNPARSEABLE_PAYLOAD.value,
+                    message="Kanchi could not read the captured task inputs.",
+                )
+            )
 
-        for path in find_placeholder_paths({
-            "args": baseline.args,
-            "kwargs": baseline.kwargs,
-        }):
-            required_replacements.append(RerunInputIssue(
-                path=path,
-                reason_code=RerunUnavailableReason.TRUNCATED_PAYLOAD.value,
-                message=(
-                    "Replace the truncated value, or set it to JSON null if that is "
-                    "intentional."
-                ),
-            ))
+        for path in find_placeholder_paths(
+            {
+                "args": baseline.args,
+                "kwargs": baseline.kwargs,
+            }
+        ):
+            required_replacements.append(
+                RerunInputIssue(
+                    path=path,
+                    reason_code=RerunUnavailableReason.TRUNCATED_PAYLOAD.value,
+                    message=(
+                        "Replace the truncated value, or set it to JSON null if that is "
+                        "intentional."
+                    ),
+                )
+            )
 
         if required_replacements:
             item = RerunPreflightItem(
@@ -673,9 +678,7 @@ class TaskActionService:
             "review_state": item.review_state.value,
             "target": item.target.model_dump(),
             "baseline": item.baseline.model_dump(),
-            "required_replacements": [
-                issue.model_dump() for issue in item.required_replacements
-            ],
+            "required_replacements": [issue.model_dump() for issue in item.required_replacements],
         }
         encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -813,8 +816,8 @@ class TaskActionService:
             )
             event_query = self.session.query(TaskEventDB).join(
                 latest_subquery,
-                (TaskEventDB.task_id == latest_subquery.c.task_id) &
-                (TaskEventDB.timestamp == latest_subquery.c.max_timestamp),
+                (TaskEventDB.task_id == latest_subquery.c.task_id)
+                & (TaskEventDB.timestamp == latest_subquery.c.max_timestamp),
             )
             event_query = EnvironmentFilter.apply(event_query, self.active_env)
             rows = event_query.all()
@@ -926,9 +929,7 @@ class TaskActionService:
         resolved_at: datetime | None,
     ) -> None:
         latest = (
-            self.session.query(TaskLatestDB)
-            .filter(TaskLatestDB.task_id == task_id)
-            .one_or_none()
+            self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id == task_id).one_or_none()
         )
         if latest:
             latest.resolved = resolved
@@ -991,9 +992,9 @@ class TaskActionService:
         blocked_skipped = counts.get(TaskActionItemOutcome.BLOCKED_SKIPPED.value, 0)
         skipped = legacy_skipped + user_skipped + blocked_skipped
         successful = (
-            counts.get(TaskActionItemOutcome.CHANGED.value, 0) +
-            counts.get(TaskActionItemOutcome.NOOP.value, 0) +
-            counts.get(TaskActionItemOutcome.CREATED.value, 0)
+            counts.get(TaskActionItemOutcome.CHANGED.value, 0)
+            + counts.get(TaskActionItemOutcome.NOOP.value, 0)
+            + counts.get(TaskActionItemOutcome.CREATED.value, 0)
         )
         rerun_kinds: Dict[str, int] = {}
         skip_categories: Dict[str, int] = {}

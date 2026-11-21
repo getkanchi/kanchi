@@ -43,6 +43,7 @@ def normalize_url_prefix(prefix: str) -> str:
 
 class ApplicationState:
     """Container for application state and dependencies."""
+
     def __init__(self):
         self.db_manager: DatabaseManager | None = None
         self.connection_manager: ConnectionManager | None = None
@@ -108,7 +109,7 @@ def create_app() -> FastAPI:
         content_type = response.headers.get("content-type", "")
         root_path = normalize_url_prefix(request.scope.get("root_path", ""))
         path = request.scope.get("path", request.url.path)
-        local_path = path[len(root_path):] if root_path and path.startswith(root_path) else path
+        local_path = path[len(root_path) :] if root_path and path.startswith(root_path) else path
         return local_path.startswith("/ui") and "text/html" in content_type
 
     root_path = normalize_url_prefix(config.asgi_root_path)
@@ -195,11 +196,11 @@ def create_app() -> FastAPI:
     def mask_broker_url(broker_url_full: str | None) -> str | None:
         if not broker_url_full:
             return None
-        if '@' in broker_url_full:
+        if "@" in broker_url_full:
             try:
-                protocol, rest = broker_url_full.split('://', 1)
-                if '@' in rest:
-                    _, host_part = rest.split('@', 1)
+                protocol, rest = broker_url_full.split("://", 1)
+                if "@" in rest:
+                    _, host_part = rest.split("@", 1)
                     return f"{protocol}://***@{host_part}"
                 return broker_url_full
             except (ValueError, IndexError) as exc:
@@ -208,7 +209,9 @@ def create_app() -> FastAPI:
         return broker_url_full
 
     def collect_health_metrics(include_database: bool = False) -> dict[str, Any]:
-        workers_count = len(app_state.monitor_instance.get_workers_info()) if app_state.monitor_instance else 0
+        workers_count = (
+            len(app_state.monitor_instance.get_workers_info()) if app_state.monitor_instance else 0
+        )
         uptime_seconds = int((datetime.now(UTC) - APP_START_TIME).total_seconds())
         config_ref = app_state.config or Config.from_env()
 
@@ -222,8 +225,12 @@ def create_app() -> FastAPI:
 
         base_stats: dict[str, Any] = {
             "status": "healthy",
-            "monitor_running": app_state.monitor_thread.is_alive() if app_state.monitor_thread else False,
-            "connections": len(app_state.connection_manager.active_connections) if app_state.connection_manager else 0,
+            "monitor_running": app_state.monitor_thread.is_alive()
+            if app_state.monitor_thread
+            else False,
+            "connections": len(app_state.connection_manager.active_connections)
+            if app_state.connection_manager
+            else 0,
             "workers": workers_count,
             "uptime_seconds": uptime_seconds,
             "python_version": sys.version.split()[0],
@@ -258,7 +265,9 @@ def create_app() -> FastAPI:
 
             base_stats.update(
                 {
-                    "database_url": app_state.db_manager.engine.url.render_as_string(hide_password=True),
+                    "database_url": app_state.db_manager.engine.url.render_as_string(
+                        hide_password=True
+                    ),
                     "total_tasks_processed": total_tasks,
                     "first_task_at": first_task_timestamp if first_task_timestamp else None,
                 }
@@ -302,35 +311,29 @@ async def initialize_application():
     # Set up unified logging to file (only in development mode)
     if config.development_mode:
         # Clean the log file on startup
-        with open(config.log_file, 'w') as f:
-            f.write('')
+        with open(config.log_file, "w") as f:
+            f.write("")
 
         # Configure root logger
         logging.basicConfig(
             level=getattr(logging, config.log_level),
-            format='%(asctime)s [BACKEND] %(levelname)s - %(message)s',
-            handlers=[
-                logging.FileHandler(config.log_file),
-                logging.StreamHandler()
-            ]
+            format="%(asctime)s [BACKEND] %(levelname)s - %(message)s",
+            handlers=[logging.FileHandler(config.log_file), logging.StreamHandler()],
         )
 
         # Configure frontend logger
-        frontend_logger = logging.getLogger('kanchi.frontend')
+        frontend_logger = logging.getLogger("kanchi.frontend")
         frontend_logger.setLevel(getattr(logging, config.log_level))
         # Create file handler with custom format for frontend logs
         fh = logging.FileHandler(config.log_file)
-        fh.setFormatter(logging.Formatter('%(asctime)s [FRONTEND] %(levelname)s - %(message)s'))
+        fh.setFormatter(logging.Formatter("%(asctime)s [FRONTEND] %(levelname)s - %(message)s"))
         frontend_logger.addHandler(fh)
         frontend_logger.propagate = False  # Don't propagate to root logger
 
         logger.info("Development mode enabled - unified logging active")
     else:
         # Production mode - standard logging without file output
-        logging.basicConfig(
-            level=getattr(logging, config.log_level),
-            format=config.log_format
-        )
+        logging.basicConfig(level=getattr(logging, config.log_level), format=config.log_format)
 
     app_state.db_manager = DatabaseManager(config.database_url)
     logger.info(f"Running database migrations for: {mask_sensitive_url(config.database_url)}")
@@ -359,16 +362,15 @@ async def initialize_application():
 
     # Initialize workflow engine
     from services.workflow_engine import WorkflowEngine
+
     app_state.workflow_engine = WorkflowEngine(
         db_manager=app_state.db_manager,
-        monitor_instance=None  # Will be set after monitor starts
+        monitor_instance=None,  # Will be set after monitor starts
     )
 
     # Pass workflow engine to event handler
     app_state.event_handler = EventHandler(
-        app_state.db_manager,
-        app_state.connection_manager,
-        app_state.workflow_engine
+        app_state.db_manager, app_state.connection_manager, app_state.workflow_engine
     )
 
     start_monitor(config)
@@ -409,9 +411,7 @@ def start_health_monitor():
         return
 
     app_state.health_monitor = WorkerHealthMonitor(
-        app_state.monitor_instance,
-        app_state.db_manager,
-        app_state.event_handler
+        app_state.monitor_instance, app_state.db_manager, app_state.event_handler
     )
     app_state.health_monitor.start()
 
@@ -439,7 +439,7 @@ def start_server():
         port=config.ws_port,
         root_path=normalize_url_prefix(config.asgi_root_path),
         log_level=config.log_level.lower(),
-        reload=False
+        reload=False,
     )
 
 

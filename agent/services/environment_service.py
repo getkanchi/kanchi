@@ -46,10 +46,11 @@ class EnvironmentService:
 
     def list_environments(self) -> list[EnvironmentResponse]:
         """List all environments."""
-        envs = self.session.query(EnvironmentDB).order_by(
-            desc(EnvironmentDB.is_default),
-            EnvironmentDB.name
-        ).all()
+        envs = (
+            self.session.query(EnvironmentDB)
+            .order_by(desc(EnvironmentDB.is_default), EnvironmentDB.name)
+            .all()
+        )
         return [EnvironmentResponse.model_validate(env) for env in envs]
 
     def get_environment(self, env_id: str) -> EnvironmentResponse | None:
@@ -59,7 +60,9 @@ class EnvironmentService:
             return EnvironmentResponse.model_validate(env)
         return None
 
-    def update_environment(self, env_id: str, env_update: EnvironmentUpdate) -> EnvironmentResponse | None:
+    def update_environment(
+        self, env_id: str, env_update: EnvironmentUpdate
+    ) -> EnvironmentResponse | None:
         """Update an environment."""
         env = self.session.query(EnvironmentDB).filter(EnvironmentDB.id == env_id).first()
         if not env:
@@ -127,7 +130,7 @@ class EnvironmentService:
         self,
         queue_name: str | None = None,
         worker_hostname: str | None = None,
-        env: EnvironmentResponse | None = None
+        env: EnvironmentResponse | None = None,
     ) -> bool:
         """
         Check if an event should be included based on environment filters.

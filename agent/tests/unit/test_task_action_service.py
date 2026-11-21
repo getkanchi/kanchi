@@ -297,11 +297,13 @@ class TestTaskActionService(DatabaseTestCase):
             event_type="task-succeeded",
             timestamp=self.base_time + timedelta(seconds=5),
         )
-        self.session.add(TaskRerunRelationshipDB(
-            original_task_id="original-1",
-            rerun_task_id="rerun-1",
-            created_by="tester",
-        ))
+        self.session.add(
+            TaskRerunRelationshipDB(
+                original_task_id="original-1",
+                rerun_task_id="rerun-1",
+                created_by="tester",
+            )
+        )
         self.session.commit()
 
         task_service = TaskService(self.session)

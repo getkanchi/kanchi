@@ -15,6 +15,7 @@ from monitor import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_monitor(broker_url: str = "redis://localhost/0") -> CeleryEventMonitor:
     """Return a monitor with a fully mocked Celery app."""
     with patch("monitor.Celery") as mock_celery_cls:
@@ -26,6 +27,7 @@ def _make_monitor(broker_url: str = "redis://localhost/0") -> CeleryEventMonitor
 # ---------------------------------------------------------------------------
 # stop() flag
 # ---------------------------------------------------------------------------
+
 
 class TestStopFlag:
     def test_stop_sets_flag(self):
@@ -52,6 +54,7 @@ class TestStopFlag:
 # ---------------------------------------------------------------------------
 # Reconnect on error
 # ---------------------------------------------------------------------------
+
 
 class TestReconnectOnError:
     def test_reconnects_after_broker_error(self):
@@ -96,6 +99,7 @@ class TestReconnectOnError:
 # ---------------------------------------------------------------------------
 # Exponential backoff
 # ---------------------------------------------------------------------------
+
 
 class TestExponentialBackoff:
     def test_backoff_increases_on_repeated_errors(self):
@@ -177,6 +181,7 @@ class TestExponentialBackoff:
 # State reset on reconnect
 # ---------------------------------------------------------------------------
 
+
 class TestStateReset:
     def test_state_is_reset_on_each_reconnect(self):
         """self.state must be a fresh Events.State on every connection attempt."""
@@ -208,6 +213,7 @@ class TestStateReset:
 # ---------------------------------------------------------------------------
 # KeyboardInterrupt exits cleanly
 # ---------------------------------------------------------------------------
+
 
 class TestKeyboardInterrupt:
     def test_keyboard_interrupt_exits_without_reconnect(self):

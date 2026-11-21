@@ -29,7 +29,9 @@ class RetentionSchedulerService:
             logger.warning("Retention scheduler already running")
             return
         self._stop_event.clear()
-        self._thread = threading.Thread(target=self._run_loop, name="retention-scheduler", daemon=True)
+        self._thread = threading.Thread(
+            target=self._run_loop, name="retention-scheduler", daemon=True
+        )
         self._thread.start()
         logger.info("Retention scheduler started")
 
@@ -117,7 +119,7 @@ class RetentionSchedulerService:
                         finished_at=datetime.now(UTC),
                         error=str(exc),
                     )
-            )
+                )
             return None
 
     def _run_loop(self) -> None:
@@ -129,7 +131,9 @@ class RetentionSchedulerService:
             self._stop_event.wait(self.poll_interval_seconds)
 
     @staticmethod
-    def is_due(schedule: RetentionScheduleConfig, last_run: RetentionLastRun, now: datetime) -> bool:
+    def is_due(
+        schedule: RetentionScheduleConfig, last_run: RetentionLastRun, now: datetime
+    ) -> bool:
         """Return whether a schedule is due at the given UTC time."""
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)

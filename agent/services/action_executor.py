@@ -41,10 +41,7 @@ class ActionExecutor:
         self.monitor_instance = monitor_instance
 
     async def execute(
-        self,
-        action_type: str,
-        context: dict[str, Any],
-        params: dict[str, Any]
+        self, action_type: str, context: dict[str, Any], params: dict[str, Any]
     ) -> ActionResult:
         """
         Execute an action.
@@ -65,13 +62,11 @@ class ActionExecutor:
                 action_type=action_type,
                 status="failed",
                 error_message=f"Unknown action type: {action_type}",
-                duration_ms=0
+                duration_ms=0,
             )
 
         handler = handler_class(
-            session=self.session,
-            db_manager=self.db_manager,
-            monitor_instance=self.monitor_instance
+            session=self.session, db_manager=self.db_manager, monitor_instance=self.monitor_instance
         )
 
         try:
@@ -80,10 +75,7 @@ class ActionExecutor:
         except Exception as e:
             logger.error(f"Action execution failed: {action_type} - {e}", exc_info=True)
             return ActionResult(
-                action_type=action_type,
-                status="failed",
-                error_message=str(e),
-                duration_ms=0
+                action_type=action_type, status="failed", error_message=str(e), duration_ms=0
             )
 
     @classmethod
@@ -94,7 +86,11 @@ class ActionExecutor:
     @classmethod
     def get_action_catalog(cls) -> list[dict[str, str]]:
         """Return metadata for supported actions."""
-        return [cls.ACTION_CATALOG[action] for action in cls.get_supported_actions() if action in cls.ACTION_CATALOG]
+        return [
+            cls.ACTION_CATALOG[action]
+            for action in cls.get_supported_actions()
+            if action in cls.ACTION_CATALOG
+        ]
 
     @classmethod
     def register_action_handler(cls, action_type: str, handler_class: type[ActionHandler]):

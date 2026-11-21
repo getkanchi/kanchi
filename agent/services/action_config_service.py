@@ -30,7 +30,7 @@ class ActionConfigService:
             name=config_data.name,
             description=config_data.description,
             action_type=config_data.action_type,
-            config=sanitized_config
+            config=sanitized_config,
         )
 
         self.session.add(config_db)
@@ -51,10 +51,7 @@ class ActionConfigService:
         return self._db_to_config(config_db) if config_db else None
 
     def list_configs(
-        self,
-        action_type: str | None = None,
-        limit: int = 100,
-        offset: int = 0
+        self, action_type: str | None = None, limit: int = 100, offset: int = 0
     ) -> list[ActionConfigDefinition]:
         """List action configs with filtering."""
         query = self.session.query(ActionConfigDB)
@@ -69,9 +66,7 @@ class ActionConfigService:
         return [self._db_to_config(c) for c in configs_db]
 
     def update_config(
-        self,
-        config_id: str,
-        updates: ActionConfigUpdateRequest
+        self, config_id: str, updates: ActionConfigUpdateRequest
     ) -> ActionConfigDefinition | None:
         """Update an existing action config."""
         config_db = self.session.query(ActionConfigDB).filter_by(id=config_id).first()
@@ -141,5 +136,5 @@ class ActionConfigService:
             updated_at=config_db.updated_at,
             created_by=config_db.created_by,
             usage_count=config_db.usage_count,
-            last_used_at=config_db.last_used_at
+            last_used_at=config_db.last_used_at,
         )

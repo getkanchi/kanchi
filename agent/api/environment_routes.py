@@ -31,10 +31,7 @@ def create_router(app_state) -> APIRouter:
             yield session
 
     @router.post("", response_model=EnvironmentResponse, status_code=201)
-    def create_environment(
-        env_create: EnvironmentCreate,
-        session: Session = Depends(get_db)
-    ):
+    def create_environment(env_create: EnvironmentCreate, session: Session = Depends(get_db)):
         """Create a new environment."""
         try:
             service = EnvironmentService(session)
@@ -70,9 +67,7 @@ def create_router(app_state) -> APIRouter:
 
     @router.patch("/{env_id}", response_model=EnvironmentResponse)
     def update_environment(
-        env_id: str,
-        env_update: EnvironmentUpdate,
-        session: Session = Depends(get_db)
+        env_id: str, env_update: EnvironmentUpdate, session: Session = Depends(get_db)
     ):
         """Update an environment."""
         try:
@@ -93,10 +88,7 @@ def create_router(app_state) -> APIRouter:
         try:
             service = EnvironmentService(session)
             if not service.delete_environment(env_id):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Cannot delete environment (not found)"
-                )
+                raise HTTPException(status_code=400, detail="Cannot delete environment (not found)")
         except HTTPException:
             raise
         except Exception as e:

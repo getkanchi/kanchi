@@ -48,8 +48,7 @@ class WorkflowService:
 
     @staticmethod
     def _circuit_candidate_fields(
-        workflow: WorkflowDefinition,
-        config: CircuitBreakerConfig
+        workflow: WorkflowDefinition, config: CircuitBreakerConfig
     ) -> list[str]:
         """Determine which context fields should be inspected for circuit breaker grouping."""
         candidates: list[str] = []
@@ -118,9 +117,7 @@ class WorkflowService:
         return value
 
     def resolve_circuit_breaker_key(
-        self,
-        workflow: WorkflowDefinition,
-        context: dict[str, Any]
+        self, workflow: WorkflowDefinition, context: dict[str, Any]
     ) -> tuple[str | None, str | None]:
         """Resolve the circuit breaker grouping key (value, field)."""
         config = workflow.circuit_breaker
@@ -138,9 +135,7 @@ class WorkflowService:
         return None, None
 
     def is_circuit_breaker_open(
-        self,
-        workflow: WorkflowDefinition,
-        context: dict[str, Any]
+        self, workflow: WorkflowDefinition, context: dict[str, Any]
     ) -> CircuitBreakerState:
         """Check whether the circuit breaker should prevent execution."""
         config = workflow.circuit_breaker
@@ -154,13 +149,17 @@ class WorkflowService:
 
         window_start = datetime.now(UTC) - timedelta(seconds=config.window_seconds)
 
-        recent_count = self.session.query(WorkflowExecutionDB).filter(
-            and_(
-                WorkflowExecutionDB.workflow_id == workflow.id,
-                WorkflowExecutionDB.circuit_breaker_key == key,
-                WorkflowExecutionDB.triggered_at >= window_start
+        recent_count = (
+            self.session.query(WorkflowExecutionDB)
+            .filter(
+                and_(
+                    WorkflowExecutionDB.workflow_id == workflow.id,
+                    WorkflowExecutionDB.circuit_breaker_key == key,
+                    WorkflowExecutionDB.triggered_at >= window_start,
+                )
             )
-        ).count()
+            .count()
+        )
 
         if recent_count >= config.max_executions:
             reason = (
@@ -180,7 +179,7 @@ class WorkflowService:
         trigger_event: dict[str, Any],
         workflow_snapshot: dict[str, Any],
         circuit_breaker_key: str | None,
-        reason: str
+        reason: str,
     ) -> None:
         """Persist a workflow execution record for a circuit breaker skip."""
         execution_db = WorkflowExecutionDB(
@@ -191,17 +190,13 @@ class WorkflowService:
             error_message=reason,
             actions_executed=[],
             circuit_breaker_key=circuit_breaker_key,
-            workflow_snapshot=self._json_safe(workflow_snapshot)
+            workflow_snapshot=self._json_safe(workflow_snapshot),
         )
 
         self.session.add(execution_db)
         self.session.commit()
 
-    def _validate_workflow_definition(
-        self,
-        trigger: TriggerConfig,
-        actions: list[ActionConfig]
-    ):
+    def _validate_workflow_definition(self, trigger: TriggerConfig, actions: list[ActionConfig]):
         valid_triggers = {meta["type"] for meta in TRIGGER_METADATA}
         if trigger.type not in valid_triggers:
             raise ValueError(f"Unsupported trigger type: {trigger.type}")
@@ -274,7 +269,7 @@ class WorkflowService:
         enabled_only: bool = False,
         trigger_type: str | None = None,
         limit: int = 100,
-        offset: int = 0
+        offset: int = 0,
     ) -> list[WorkflowDefinition]:
         """List workflows with filtering."""
         query = self.session.query(WorkflowDB)
@@ -292,9 +287,7 @@ class WorkflowService:
         return [self._db_to_workflow(w) for w in workflows_db]
 
     def update_workflow(
-        self,
-        workflow_id: str,
-        updates: WorkflowUpdateRequest
+        self, workflow_id: str, updates: WorkflowUpdateRequest
     ) -> WorkflowDefinition | None:
         """Update an existing workflow."""
         workflow_db = self.session.query(WorkflowDB).filter_by(id=workflow_id).first()
@@ -312,11 +305,13 @@ class WorkflowService:
             elif field == "conditions":
                 workflow_db.conditions = value
             elif field == "actions" and value is not None:
-                workflow_db.actions = [action.dict() if hasattr(action, 'dict') else action for action in value]
+                workflow_db.actions = [
+                    action.dict() if hasattr(action, "dict") else action for action in value
+                ]
             elif field == "circuit_breaker":
                 if value is None:
                     workflow_db.circuit_breaker_config = None
-                elif hasattr(value, 'dict'):
+                elif hasattr(value, "dict"):
                     workflow_db.circuit_breaker_config = value.dict()
                 else:
                     workflow_db.circuit_breaker_config = value
@@ -324,8 +319,7 @@ class WorkflowService:
                 setattr(workflow_db, field, value)
 
         trigger = TriggerConfig(
-            type=workflow_db.trigger_type,
-            config=workflow_db.trigger_config or {}
+            type=workflow_db.trigger_type, config=workflow_db.trigger_config or {}
         )
         actions_payload = self._coerce_actions(workflow_db.actions or [])
         self._validate_workflow_definition(trigger, actions_payload)
@@ -354,12 +348,12 @@ class WorkflowService:
 
     def get_active_workflows_for_trigger(self, trigger_type: str) -> list[WorkflowDefinition]:
         """Get all enabled workflows for a specific trigger type."""
-        workflows_db = self.session.query(WorkflowDB).filter(
-            and_(
-                WorkflowDB.enabled == True,
-                WorkflowDB.trigger_type == trigger_type
-            )
-        ).order_by(WorkflowDB.priority.desc()).all()
+        workflows_db = (
+            self.session.query(WorkflowDB)
+            .filter(and_(WorkflowDB.enabled == True, WorkflowDB.trigger_type == trigger_type))
+            .order_by(WorkflowDB.priority.desc())
+            .all()
+        )
 
         return [self._db_to_workflow(w) for w in workflows_db]
 
@@ -382,19 +376,25 @@ class WorkflowService:
 
         # Check cooldown
         if workflow_db.cooldown_seconds > 0 and workflow_db.last_executed_at:
-            cooldown_until = workflow_db.last_executed_at + timedelta(seconds=workflow_db.cooldown_seconds)
+            cooldown_until = workflow_db.last_executed_at + timedelta(
+                seconds=workflow_db.cooldown_seconds
+            )
             if now < cooldown_until:
                 return False, f"Cooldown active until {cooldown_until.isoformat()}"
 
         # Check rate limiting
         if workflow_db.max_executions_per_hour:
             one_hour_ago = now - timedelta(hours=1)
-            recent_executions = self.session.query(WorkflowExecutionDB).filter(
-                and_(
-                    WorkflowExecutionDB.workflow_id == workflow_id,
-                    WorkflowExecutionDB.triggered_at >= one_hour_ago
+            recent_executions = (
+                self.session.query(WorkflowExecutionDB)
+                .filter(
+                    and_(
+                        WorkflowExecutionDB.workflow_id == workflow_id,
+                        WorkflowExecutionDB.triggered_at >= one_hour_ago,
+                    )
                 )
-            ).count()
+                .count()
+            )
 
             if recent_executions >= workflow_db.max_executions_per_hour:
                 return False, f"Rate limit exceeded ({workflow_db.max_executions_per_hour}/hour)"
@@ -407,7 +407,7 @@ class WorkflowService:
         trigger_type: str,
         trigger_event: dict[str, Any],
         workflow_snapshot: dict[str, Any],
-        circuit_breaker_key: str | None = None
+        circuit_breaker_key: str | None = None,
     ) -> int:
         """Create workflow execution record."""
         execution_db = WorkflowExecutionDB(
@@ -417,7 +417,7 @@ class WorkflowService:
             status="running",
             started_at=datetime.now(UTC),
             workflow_snapshot=self._json_safe(workflow_snapshot),
-            circuit_breaker_key=circuit_breaker_key
+            circuit_breaker_key=circuit_breaker_key,
         )
 
         self.session.add(execution_db)
@@ -431,7 +431,7 @@ class WorkflowService:
         status: str,
         actions_executed: list[dict[str, Any]] | None = None,
         error_message: str | None = None,
-        stack_trace: str | None = None
+        stack_trace: str | None = None,
     ):
         """Update workflow execution record."""
         execution_db = self.session.query(WorkflowExecutionDB).filter_by(id=execution_id).first()
@@ -489,7 +489,7 @@ class WorkflowService:
         workflow_id: str | None = None,
         status: str | None = None,
         limit: int = 100,
-        offset: int = 0
+        offset: int = 0,
     ) -> list[WorkflowExecutionRecord]:
         """Get workflow execution history."""
         query = self.session.query(WorkflowExecutionDB)
@@ -511,8 +511,7 @@ class WorkflowService:
     def _db_to_workflow(self, workflow_db: WorkflowDB) -> WorkflowDefinition:
         """Convert database model to Pydantic model."""
         trigger = TriggerConfig(
-            type=workflow_db.trigger_type,
-            config=workflow_db.trigger_config or {}
+            type=workflow_db.trigger_type, config=workflow_db.trigger_config or {}
         )
 
         conditions = None
@@ -543,7 +542,7 @@ class WorkflowService:
             execution_count=workflow_db.execution_count,
             last_executed_at=workflow_db.last_executed_at,
             success_count=workflow_db.success_count,
-            failure_count=workflow_db.failure_count
+            failure_count=workflow_db.failure_count,
         )
 
     def _db_to_execution(self, execution_db: WorkflowExecutionDB) -> WorkflowExecutionRecord:
@@ -562,5 +561,5 @@ class WorkflowService:
             completed_at=execution_db.completed_at,
             duration_ms=execution_db.duration_ms,
             workflow_snapshot=execution_db.workflow_snapshot,
-            circuit_breaker_key=execution_db.circuit_breaker_key
+            circuit_breaker_key=execution_db.circuit_breaker_key,
         )

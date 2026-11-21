@@ -3,6 +3,7 @@
 Legacy main.py - now redirects to FastAPI app
 For backwards compatibility, this can still be used but FastAPI app is recommended
 """
+
 import argparse
 import logging
 
@@ -15,33 +16,30 @@ logger = logging.getLogger(__name__)
 
 def main():
     """Main entry point - now uses FastAPI app"""
-    parser = argparse.ArgumentParser(description='Celery Event Monitor with FastAPI and WebSocket Broadcasting')
-    parser.add_argument(
-        '--broker',
-        help='Celery broker URL (can also set CELERY_BROKER_URL env var)'
+    parser = argparse.ArgumentParser(
+        description="Celery Event Monitor with FastAPI and WebSocket Broadcasting"
     )
     parser.add_argument(
-        '--host',
-        default='localhost',
-        help='Server host (default: localhost, can also set WS_HOST env var)'
+        "--broker", help="Celery broker URL (can also set CELERY_BROKER_URL env var)"
     )
     parser.add_argument(
-        '--port',
+        "--host",
+        default="localhost",
+        help="Server host (default: localhost, can also set WS_HOST env var)",
+    )
+    parser.add_argument(
+        "--port",
         type=int,
         default=8765,
-        help='Server port (default: 8765, can also set WS_PORT env var)'
+        help="Server port (default: 8765, can also set WS_PORT env var)",
     )
     parser.add_argument(
-        '--log-level',
-        default='INFO',
-        choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
-        help='Logging level (default: INFO, can also set LOG_LEVEL env var)'
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        help="Logging level (default: INFO, can also set LOG_LEVEL env var)",
     )
-    parser.add_argument(
-        '--reload',
-        action='store_true',
-        help='Enable auto-reload for development'
-    )
+    parser.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
 
     args = parser.parse_args()
 
@@ -49,11 +47,11 @@ def main():
     config = Config.from_env()
     if args.broker:
         config.broker_url = args.broker
-    if args.host != 'localhost':
+    if args.host != "localhost":
         config.ws_host = args.host
     if args.port != 8765:
         config.ws_port = args.port
-    if args.log_level != 'INFO':
+    if args.log_level != "INFO":
         config.log_level = args.log_level
 
     logger.info(f"Starting Celery Event Monitor server on {config.ws_host}:{config.ws_port}")
@@ -67,9 +65,9 @@ def main():
         host=config.ws_host,
         port=config.ws_port,
         log_level=config.log_level.lower(),
-        reload=args.reload
+        reload=args.reload,
     )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

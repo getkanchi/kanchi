@@ -28,7 +28,6 @@ def create_router(app_state) -> APIRouter:
         with app_state.db_manager.get_session() as session:
             yield session
 
-
     @router.get("/workers", response_model=list[WorkerInfo])
     async def get_workers():
         """Get information about all workers."""
@@ -41,20 +40,19 @@ def create_router(app_state) -> APIRouter:
         for hostname, data in workers_data.items():
             worker_info = WorkerInfo(
                 hostname=hostname,
-                status=data.get('status', 'unknown'),
-                timestamp=data.get('timestamp', datetime.now(UTC)),
-                active_tasks=data.get('active', 0),
-                processed_tasks=data.get('processed', 0),
-                sw_ident=data.get('sw_ident'),
-                sw_ver=data.get('sw_ver'),
-                sw_sys=data.get('sw_sys'),
-                loadavg=data.get('loadavg'),
-                freq=data.get('freq')
+                status=data.get("status", "unknown"),
+                timestamp=data.get("timestamp", datetime.now(UTC)),
+                active_tasks=data.get("active", 0),
+                processed_tasks=data.get("processed", 0),
+                sw_ident=data.get("sw_ident"),
+                sw_ver=data.get("sw_ver"),
+                sw_sys=data.get("sw_sys"),
+                loadavg=data.get("loadavg"),
+                freq=data.get("freq"),
             )
             worker_list.append(worker_info)
 
         return worker_list
-
 
     @router.get("/workers/{hostname}", response_model=WorkerInfo)
     async def get_worker(hostname: str):
@@ -69,17 +67,16 @@ def create_router(app_state) -> APIRouter:
         data = workers_data[hostname]
         return WorkerInfo(
             hostname=hostname,
-            status=data.get('status', 'unknown'),
-            timestamp=data.get('timestamp', datetime.now(UTC)),
-            active_tasks=data.get('active', 0),
-            processed_tasks=data.get('processed', 0),
-            sw_ident=data.get('sw_ident'),
-            sw_ver=data.get('sw_ver'),
-            sw_sys=data.get('sw_sys'),
-            loadavg=data.get('loadavg'),
-            freq=data.get('freq')
+            status=data.get("status", "unknown"),
+            timestamp=data.get("timestamp", datetime.now(UTC)),
+            active_tasks=data.get("active", 0),
+            processed_tasks=data.get("processed", 0),
+            sw_ident=data.get("sw_ident"),
+            sw_ver=data.get("sw_ver"),
+            sw_sys=data.get("sw_sys"),
+            loadavg=data.get("loadavg"),
+            freq=data.get("freq"),
         )
-
 
     @router.get("/workers/events/recent")
     def get_recent_worker_events(limit: int = 50, session: Session = Depends(get_db)):

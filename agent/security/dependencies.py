@@ -19,6 +19,7 @@ from services.auth_service import AuthService
 @dataclass
 class AuthDependencies:
     """Container for lazily-evaluated dependency callables."""
+
     require_user: callable
     optional_user: callable
 
@@ -57,7 +58,11 @@ def get_auth_dependency(app_state, *, require: bool):
         if not app_state.auth_dependencies:
             raise HTTPException(status_code=500, detail="Authentication not initialized")
 
-        handler = app_state.auth_dependencies.require_user if require else app_state.auth_dependencies.optional_user
+        handler = (
+            app_state.auth_dependencies.require_user
+            if require
+            else app_state.auth_dependencies.optional_user
+        )
         return await handler(request)  # type: ignore[func-returns-value]
 
     return dependency

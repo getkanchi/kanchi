@@ -11,6 +11,7 @@ from utils.payload_sanitizer import sanitize_payload
 
 class TaskEvent(BaseModel):
     """Represents a Celery task event"""
+
     task_id: str
     task_name: str
     event_type: str
@@ -31,13 +32,13 @@ class TaskEvent(BaseModel):
     runtime: float | None = None
     exception: str | None = None
     traceback: str | None = None
-    retry_of: Optional['TaskEvent'] = None
-    retried_by: list['TaskEvent'] = Field(default_factory=list)
+    retry_of: Optional["TaskEvent"] = None
+    retried_by: list["TaskEvent"] = Field(default_factory=list)
     is_retry: bool = False
     has_retries: bool = False
     retry_count: int = 0
-    rerun_of: Optional['TaskEvent'] = None
-    rerun_by: list['TaskEvent'] = Field(default_factory=list)
+    rerun_of: Optional["TaskEvent"] = None
+    rerun_by: list["TaskEvent"] = Field(default_factory=list)
     is_rerun: bool = False
     has_reruns: bool = False
     rerun_count: int = 0
@@ -51,37 +52,35 @@ class TaskEvent(BaseModel):
     submitted_rerun_kind: str | None = None
 
     model_config = {
-        'from_attributes': True,
-        'json_encoders': {
-            datetime: lambda v: v.isoformat() if v else None
-        }
+        "from_attributes": True,
+        "json_encoders": {datetime: lambda v: v.isoformat() if v else None},
     }
 
     @classmethod
-    def from_celery_event(cls, event: dict, task_name: str | None = None) -> 'TaskEvent':
+    def from_celery_event(cls, event: dict, task_name: str | None = None) -> "TaskEvent":
         return cls(
-            task_id=event.get('uuid', ''),
-            task_name=task_name or event.get('name', 'unknown'),
-            event_type=event.get('type', 'unknown'),
+            task_id=event.get("uuid", ""),
+            task_name=task_name or event.get("name", "unknown"),
+            event_type=event.get("type", "unknown"),
             timestamp=datetime.now(UTC),
-            args=event.get('args'),
-            kwargs=event.get('kwargs'),
-            retries=event.get('retries', 0),
-            eta=event.get('eta'),
-            expires=event.get('expires'),
-            hostname=event.get('hostname'),
-            queue=event.get('queue'),
-            exchange=event.get('exchange') or '',
-            routing_key=event.get('routing_key') or 'default',
-            root_id=event.get('root_id', event.get('uuid', '')),
-            parent_id=event.get('parent_id'),
-            result=event.get('result'),
-            runtime=event.get('runtime'),
-            exception=event.get('exception'),
-            traceback=event.get('traceback'),
+            args=event.get("args"),
+            kwargs=event.get("kwargs"),
+            retries=event.get("retries", 0),
+            eta=event.get("eta"),
+            expires=event.get("expires"),
+            hostname=event.get("hostname"),
+            queue=event.get("queue"),
+            exchange=event.get("exchange") or "",
+            routing_key=event.get("routing_key") or "default",
+            root_id=event.get("root_id", event.get("uuid", "")),
+            parent_id=event.get("parent_id"),
+            result=event.get("result"),
+            runtime=event.get("runtime"),
+            exception=event.get("exception"),
+            traceback=event.get("traceback"),
         )
 
-    @field_validator('args', mode='before')
+    @field_validator("args", mode="before")
     @classmethod
     def validate_args(cls, v):
         if v is None:
@@ -98,7 +97,7 @@ class TaskEvent(BaseModel):
             return [] if sanitized is None else [sanitized]
         if isinstance(v, str):
             try:
-                if not v or v == '()':
+                if not v or v == "()":
                     parsed = []
                 else:
                     try:
@@ -116,7 +115,7 @@ class TaskEvent(BaseModel):
         sanitized, _ = sanitize_payload(v)
         return sanitized if isinstance(sanitized, list) else []
 
-    @field_validator('kwargs', mode='before')
+    @field_validator("kwargs", mode="before")
     @classmethod
     def validate_kwargs(cls, v):
         if v is None:
@@ -126,23 +125,21 @@ class TaskEvent(BaseModel):
             return sanitized if isinstance(sanitized, dict) else {}
         if isinstance(v, str):
             try:
-                if not v or v == '{}':
+                if not v or v == "{}":
                     parsed = {}
                 else:
                     try:
                         parsed = json.loads(v)
                     except (json.JSONDecodeError, ValueError):
                         parsed = ast.literal_eval(v)
-                sanitized, _ = sanitize_payload(
-                    parsed if isinstance(parsed, dict) else {}
-                )
+                sanitized, _ = sanitize_payload(parsed if isinstance(parsed, dict) else {})
                 return sanitized if isinstance(sanitized, dict) else {}
             except (TypeError, ValueError, SyntaxError):
                 return {}
         sanitized, _ = sanitize_payload(v)
         return sanitized if isinstance(sanitized, dict) else {}
 
-    @field_validator('timestamp', 'orphaned_at', 'resolved_at', mode='before')
+    @field_validator("timestamp", "orphaned_at", "resolved_at", mode="before")
     @classmethod
     def validate_datetime(cls, v):
         if v is None:
@@ -151,7 +148,7 @@ class TaskEvent(BaseModel):
             return v if v.tzinfo else v.replace(tzinfo=UTC)
         return v
 
-    @field_validator('result', mode='before')
+    @field_validator("result", mode="before")
     @classmethod
     def sanitize_result(cls, v):
         sanitized, _ = sanitize_payload(v)
@@ -163,6 +160,7 @@ TaskEvent.model_rebuild()
 
 class StepDefinition(BaseModel):
     """Single step definition for task progress."""
+
     key: str
     label: str
     description: str | None = None
@@ -172,21 +170,19 @@ class StepDefinition(BaseModel):
 
 class TaskStepsEvent(BaseModel):
     """Progress steps definition event."""
+
     task_id: str
     task_name: str
     steps: list[StepDefinition]
     timestamp: datetime
     event_type: Literal["kanchi-task-steps"] = "kanchi-task-steps"
 
-    model_config = {
-        'json_encoders': {
-            datetime: lambda v: v.isoformat() if v else None
-        }
-    }
+    model_config = {"json_encoders": {datetime: lambda v: v.isoformat() if v else None}}
 
 
 class TaskProgressEvent(BaseModel):
     """Task progress update event."""
+
     task_id: str
     task_name: str
     progress: float
@@ -196,16 +192,12 @@ class TaskProgressEvent(BaseModel):
     meta: dict[str, Any] | None = None
     event_type: Literal["kanchi-task-progress"] = "kanchi-task-progress"
 
-    model_config = {
-        'json_encoders': {
-            datetime: lambda v: v.isoformat() if v else None
-        }
-    }
+    model_config = {"json_encoders": {datetime: lambda v: v.isoformat() if v else None}}
 
     @classmethod
-    def from_celery_event(cls, event: dict) -> 'TaskProgressEvent':
-        sanitized_meta, _ = sanitize_payload(event.get('meta'))
-        ts_value = event.get('timestamp')
+    def from_celery_event(cls, event: dict) -> "TaskProgressEvent":
+        sanitized_meta, _ = sanitize_payload(event.get("meta"))
+        ts_value = event.get("timestamp")
         if isinstance(ts_value, (int, float)):
             ts = datetime.fromtimestamp(ts_value, tz=UTC)
         elif isinstance(ts_value, str):
@@ -218,18 +210,19 @@ class TaskProgressEvent(BaseModel):
         else:
             ts = datetime.now(UTC)
         return cls(
-            task_id=event.get('task_id', ''),
-            task_name=event.get('task_name', ''),
-            progress=float(event.get('progress', 0)),
+            task_id=event.get("task_id", ""),
+            task_name=event.get("task_name", ""),
+            progress=float(event.get("progress", 0)),
             timestamp=ts,
-            step_key=event.get('step_key'),
-            message=event.get('message'),
+            step_key=event.get("step_key"),
+            message=event.get("message"),
             meta=sanitized_meta if isinstance(sanitized_meta, dict) else None,
         )
 
 
 class TaskProgressSnapshot(BaseModel):
     """Aggregate view of progress and steps for a task."""
+
     task_id: str
     latest: TaskProgressEvent | None = None
     steps: list[StepDefinition] = Field(default_factory=list)
@@ -408,10 +401,8 @@ class TaskActionItem(BaseModel):
     updated_at: datetime
 
     model_config = {
-        'from_attributes': True,
-        'json_encoders': {
-            datetime: lambda v: v.isoformat() if v else None
-        }
+        "from_attributes": True,
+        "json_encoders": {datetime: lambda v: v.isoformat() if v else None},
     }
 
 
@@ -438,10 +429,8 @@ class TaskActionSummary(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
     model_config = {
-        'from_attributes': True,
-        'json_encoders': {
-            datetime: lambda v: v.isoformat() if v else None
-        }
+        "from_attributes": True,
+        "json_encoders": {datetime: lambda v: v.isoformat() if v else None},
     }
 
 
@@ -467,6 +456,7 @@ class TaskActionWebSocketEvent(TaskActionDetail):
 
 class WorkerInfo(BaseModel):
     """Worker information model"""
+
     hostname: str
     status: str
     timestamp: datetime
@@ -481,12 +471,15 @@ class WorkerInfo(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class WorkerEvent(BaseModel):
     """Worker event model"""
+
     hostname: str
     event_type: str
     timestamp: datetime
@@ -502,31 +495,36 @@ class WorkerEvent(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
     @classmethod
-    def from_celery_event(cls, event: dict) -> 'WorkerEvent':
+    def from_celery_event(cls, event: dict) -> "WorkerEvent":
         """Create WorkerEvent from Celery worker event"""
-        event_type = event.get('type', 'unknown')
+        event_type = event.get("type", "unknown")
 
         return cls(
-            hostname=event.get('hostname', 'unknown'),
+            hostname=event.get("hostname", "unknown"),
             event_type=event_type,
-            timestamp=datetime.fromtimestamp(event.get('timestamp', datetime.now(UTC).timestamp()), tz=UTC),
-            active=event.get('active'),
-            processed=event.get('processed'),
-            pool=event.get('pool'),
-            loadavg=event.get('loadavg'),
-            freq=event.get('freq'),
-            sw_ident=event.get('sw_ident'),
-            sw_ver=event.get('sw_ver'),
-            sw_sys=event.get('sw_sys')
+            timestamp=datetime.fromtimestamp(
+                event.get("timestamp", datetime.now(UTC).timestamp()), tz=UTC
+            ),
+            active=event.get("active"),
+            processed=event.get("processed"),
+            pool=event.get("pool"),
+            loadavg=event.get("loadavg"),
+            freq=event.get("freq"),
+            sw_ident=event.get("sw_ident"),
+            sw_ver=event.get("sw_ver"),
+            sw_sys=event.get("sw_sys"),
         )
 
 
 class ConnectionInfo(BaseModel):
     """WebSocket connection info"""
+
     status: str
     timestamp: datetime
     message: str
@@ -535,6 +533,7 @@ class ConnectionInfo(BaseModel):
 
 class SubscriptionResponse(BaseModel):
     """WebSocket subscription response"""
+
     status: str
     filters: dict
     timestamp: datetime
@@ -542,6 +541,7 @@ class SubscriptionResponse(BaseModel):
 
 class LogEntry(BaseModel):
     """Log entry from frontend"""
+
     level: str
     message: str
     timestamp: datetime | None = None
@@ -550,6 +550,7 @@ class LogEntry(BaseModel):
 
 class TaskRegistryResponse(BaseModel):
     """Task registry API response model"""
+
     id: str
     name: str
     human_readable_name: str | None = None
@@ -563,12 +564,15 @@ class TaskRegistryResponse(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class TaskRegistryUpdate(BaseModel):
     """Task registry update request model"""
+
     human_readable_name: str | None = None
     description: str | None = None
     tags: list[str] | None = None
@@ -576,6 +580,7 @@ class TaskRegistryUpdate(BaseModel):
 
 class TaskRegistryStats(BaseModel):
     """Statistics for a specific task"""
+
     task_name: str
     total_executions: int = 0
     succeeded: int = 0
@@ -587,12 +592,17 @@ class TaskRegistryStats(BaseModel):
 
     class Config:
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v and v.tzinfo is None else (v.isoformat() if v else None)
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat()
+                if v and v.tzinfo is None
+                else (v.isoformat() if v else None)
+            )
         }
 
 
 class TaskDailyStatsResponse(BaseModel):
     """Daily statistics response model"""
+
     task_name: str
     date: date
     total_executions: int = 0
@@ -614,13 +624,18 @@ class TaskDailyStatsResponse(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v and v.tzinfo is None else (v.isoformat() if v else None),
-            date: lambda v: v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat()
+                if v and v.tzinfo is None
+                else (v.isoformat() if v else None)
+            ),
+            date: lambda v: v.isoformat(),
         }
 
 
 class EnvironmentResponse(BaseModel):
     """Environment API response model"""
+
     id: str
     name: str
     description: str | None = None
@@ -634,12 +649,15 @@ class EnvironmentResponse(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class EnvironmentCreate(BaseModel):
     """Environment creation request model"""
+
     name: str
     description: str | None = None
     queue_patterns: list[str] = Field(default_factory=list)
@@ -649,6 +667,7 @@ class EnvironmentCreate(BaseModel):
 
 class EnvironmentUpdate(BaseModel):
     """Environment update request model"""
+
     name: str | None = None
     description: str | None = None
     queue_patterns: list[str] | None = None
@@ -658,6 +677,7 @@ class EnvironmentUpdate(BaseModel):
 
 class UserSessionResponse(BaseModel):
     """User session API response model"""
+
     session_id: str
     active_environment_id: str | None = None
     preferences: dict[str, Any] = Field(default_factory=dict)
@@ -667,12 +687,15 @@ class UserSessionResponse(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class UserSessionCreate(BaseModel):
     """User session creation request model"""
+
     session_id: str
     active_environment_id: str | None = None
     preferences: dict[str, Any] = Field(default_factory=dict)
@@ -680,12 +703,14 @@ class UserSessionCreate(BaseModel):
 
 class UserSessionUpdate(BaseModel):
     """User session update request model"""
+
     active_environment_id: str | None = None
     preferences: dict[str, Any] | None = None
 
 
 class AppSetting(BaseModel):
     """Database-backed application setting."""
+
     key: str
     value: Any
     value_type: Literal["string", "number", "boolean", "json"] = "string"
@@ -698,12 +723,15 @@ class AppSetting(BaseModel):
     class Config:
         from_attributes = True
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class AppSettingUpdate(BaseModel):
     """Create/update payload for an application setting."""
+
     value: Any
     value_type: Literal["string", "number", "boolean", "json"] | None = None
     label: str | None = None
@@ -713,11 +741,13 @@ class AppSettingUpdate(BaseModel):
 
 class TaskIssueConfig(BaseModel):
     """Configuration for the task issue summary section."""
+
     lookback_hours: int = Field(default=24, ge=1, le=168)
 
 
 class DataRetentionConfig(BaseModel):
     """Retention policy for stored operational data."""
+
     task_successful_days: int = Field(default=14, ge=1, le=3650)
     task_unsuccessful_days: int = Field(default=30, ge=1, le=3650)
     worker_events_days: int = Field(default=30, ge=1, le=3650)
@@ -728,6 +758,7 @@ class DataRetentionConfig(BaseModel):
 
 class RetentionScheduleConfig(BaseModel):
     """Automatic retention cleanup schedule."""
+
     enabled: bool = False
     preset: Literal["hourly", "daily", "weekly", "monthly"] = "daily"
     hour: int = Field(default=3, ge=0, le=23)
@@ -739,6 +770,7 @@ class RetentionScheduleConfig(BaseModel):
 
 class RetentionCleanupResult(BaseModel):
     """Result for a single retention target cleanup."""
+
     key: str
     label: str
     retention_days: int = Field(ge=1)
@@ -747,6 +779,7 @@ class RetentionCleanupResult(BaseModel):
 
 class RetentionCleanupResponse(BaseModel):
     """Summary of a retention cleanup run."""
+
     dry_run: bool = False
     total_deleted: int = Field(ge=0)
     policy: DataRetentionConfig
@@ -755,6 +788,7 @@ class RetentionCleanupResponse(BaseModel):
 
 class RetentionLastRun(BaseModel):
     """Last automatic retention cleanup run status."""
+
     status: Literal["never", "success", "error", "running"] = "never"
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -766,6 +800,7 @@ class RetentionLastRun(BaseModel):
 
 class AppConfigSnapshot(BaseModel):
     """Grouped configuration snapshot returned to clients."""
+
     task_issue_summary: TaskIssueConfig
     data_retention: DataRetentionConfig
     retention_schedule: RetentionScheduleConfig = Field(default_factory=RetentionScheduleConfig)
@@ -774,6 +809,7 @@ class AppConfigSnapshot(BaseModel):
 
 class UserInfo(BaseModel):
     """Authenticated user information returned to clients."""
+
     id: str
     email: str
     provider: str
@@ -783,9 +819,10 @@ class UserInfo(BaseModel):
 
 class AuthTokens(BaseModel):
     """Token bundle returned after login/refresh."""
+
     access_token: str
     refresh_token: str
-    token_type: Literal['bearer'] = 'bearer'
+    token_type: Literal["bearer"] = "bearer"
     expires_in: int
     refresh_expires_in: int
     session_id: str
@@ -793,6 +830,7 @@ class AuthTokens(BaseModel):
 
 class AuthConfigResponse(BaseModel):
     """Backend authentication configuration."""
+
     auth_enabled: bool
     basic_enabled: bool
     oauth_providers: list[str] = Field(default_factory=list)
@@ -801,6 +839,7 @@ class AuthConfigResponse(BaseModel):
 
 class LoginResponse(BaseModel):
     """Login response payload."""
+
     user: UserInfo
     tokens: AuthTokens
     provider: str
@@ -808,6 +847,7 @@ class LoginResponse(BaseModel):
 
 class BasicLoginRequest(BaseModel):
     """Basic authentication request payload."""
+
     username: str
     password: str
     session_id: str | None = None
@@ -815,16 +855,19 @@ class BasicLoginRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     """Refresh token request payload."""
+
     refresh_token: str
 
 
 class LogoutRequest(BaseModel):
     """Logout request payload."""
+
     session_id: str | None = None
 
 
 class TimelineBucket(BaseModel):
     """Single time bucket in timeline"""
+
     timestamp: datetime
     total_executions: int = 0
     succeeded: int = 0
@@ -833,12 +876,15 @@ class TimelineBucket(BaseModel):
 
     class Config:
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class TaskTimelineResponse(BaseModel):
     """Timeline response showing execution frequency over time"""
+
     task_name: str
     start_time: datetime
     end_time: datetime
@@ -847,35 +893,42 @@ class TaskTimelineResponse(BaseModel):
 
     class Config:
         json_encoders = {
-            datetime: lambda v: v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            datetime: lambda v: (
+                v.replace(tzinfo=UTC).isoformat() if v.tzinfo is None else v.isoformat()
+            )
         }
 
 
 class PingMessage(BaseModel):
     """WebSocket ping message"""
+
     type: Literal["ping"] = "ping"
 
 
 class PongResponse(BaseModel):
     """WebSocket pong response"""
+
     type: Literal["pong"] = "pong"
     timestamp: datetime
 
 
 class SubscribeMessage(BaseModel):
     """WebSocket subscribe message"""
+
     type: Literal["subscribe"] = "subscribe"
     filters: dict[str, list[str]] | None = Field(default_factory=dict)
 
 
 class SetModeMessage(BaseModel):
     """WebSocket set mode message"""
+
     type: Literal["set_mode"] = "set_mode"
     mode: Literal["live", "static"]
 
 
 class ModeChangedResponse(BaseModel):
     """WebSocket mode changed response"""
+
     type: Literal["mode_changed"] = "mode_changed"
     mode: Literal["live", "static"]
     timestamp: datetime
@@ -884,12 +937,14 @@ class ModeChangedResponse(BaseModel):
 
 class GetStoredMessage(BaseModel):
     """WebSocket get stored events message"""
+
     type: Literal["get_stored"] = "get_stored"
     limit: int | None = None
 
 
 class StoredEventsResponse(BaseModel):
     """WebSocket stored events response"""
+
     type: Literal["stored_events_sent"] = "stored_events_sent"
     count: int
     timestamp: datetime
@@ -897,6 +952,7 @@ class StoredEventsResponse(BaseModel):
 
 class ConditionOperator(str, Enum):
     """Supported condition operators."""
+
     EQUALS = "equals"
     NOT_EQUALS = "not_equals"
     IN = "in"
@@ -913,12 +969,14 @@ class ConditionOperator(str, Enum):
 
 class TriggerConfig(BaseModel):
     """Base trigger configuration."""
+
     type: str
     config: dict[str, Any] = Field(default_factory=dict)
 
 
 class Condition(BaseModel):
     """Single condition for workflow filtering."""
+
     field: str
     operator: ConditionOperator
     value: Any
@@ -926,21 +984,25 @@ class Condition(BaseModel):
 
 class ConditionGroup(BaseModel):
     """Group of conditions with AND/OR logic."""
+
     operator: Literal["AND", "OR"] = "AND"
     conditions: list[Condition] = Field(default_factory=list)
 
 
 class CircuitBreakerConfig(BaseModel):
     """Configuration for workflow-level circuit breaking."""
+
     enabled: bool = True
-    max_executions: int = Field(default=1, ge=1, description="Number of executions allowed per window")
+    max_executions: int = Field(
+        default=1, ge=1, description="Number of executions allowed per window"
+    )
     window_seconds: int = Field(default=300, ge=1, description="Sliding window size in seconds")
     context_field: str | None = Field(
         default=None,
-        description="Event context field used to group executions (e.g., root_id, task_id)"
+        description="Event context field used to group executions (e.g., root_id, task_id)",
     )
 
-    @field_validator('context_field')
+    @field_validator("context_field")
     @classmethod
     def validate_context_field(cls, v):
         if v is None:
@@ -953,6 +1015,7 @@ class CircuitBreakerConfig(BaseModel):
 
 class CircuitBreakerState(BaseModel):
     """Result of circuit breaker check."""
+
     is_open: bool
     reason: str | None = None
     key: str | None = None
@@ -961,6 +1024,7 @@ class CircuitBreakerState(BaseModel):
 
 class ActionConfig(BaseModel):
     """Configuration for a single action."""
+
     type: str
     config_id: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
@@ -969,6 +1033,7 @@ class ActionConfig(BaseModel):
 
 class ActionResult(BaseModel):
     """Result of action execution."""
+
     action_type: str
     status: Literal["success", "failed", "skipped"]
     result: dict[str, Any] | None = None
@@ -978,6 +1043,7 @@ class ActionResult(BaseModel):
 
 class WorkflowDefinition(BaseModel):
     """Complete workflow definition."""
+
     id: str | None = None
     name: str
     description: str | None = None
@@ -1007,6 +1073,7 @@ class WorkflowDefinition(BaseModel):
 
 class WorkflowCreateRequest(BaseModel):
     """Request model for creating a workflow."""
+
     name: str
     description: str | None = None
     enabled: bool = True
@@ -1021,6 +1088,7 @@ class WorkflowCreateRequest(BaseModel):
 
 class WorkflowUpdateRequest(BaseModel):
     """Request model for updating a workflow."""
+
     name: str | None = None
     description: str | None = None
     enabled: bool | None = None
@@ -1035,6 +1103,7 @@ class WorkflowUpdateRequest(BaseModel):
 
 class WorkflowExecutionRecord(BaseModel):
     """Execution history record."""
+
     id: int
     workflow_id: str
     triggered_at: datetime
@@ -1056,6 +1125,7 @@ class WorkflowExecutionRecord(BaseModel):
 
 class ActionConfigDefinition(BaseModel):
     """Reusable action configuration."""
+
     id: str | None = None
     name: str
     description: str | None = None
@@ -1073,6 +1143,7 @@ class ActionConfigDefinition(BaseModel):
 
 class ActionConfigCreateRequest(BaseModel):
     """Request model for creating action config."""
+
     name: str
     description: str | None = None
     action_type: str
@@ -1081,6 +1152,7 @@ class ActionConfigCreateRequest(BaseModel):
 
 class ActionConfigUpdateRequest(BaseModel):
     """Request model for updating action config."""
+
     name: str | None = None
     description: str | None = None
     config: dict[str, Any] | None = None

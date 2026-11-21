@@ -53,7 +53,9 @@ def create_router(app_state) -> APIRouter:
         config = get_config()
         if not deps:
             if config.auth_enabled:
-                raise HTTPException(status_code=500, detail="Authentication dependencies not initialized")
+                raise HTTPException(
+                    status_code=500, detail="Authentication dependencies not initialized"
+                )
             raise HTTPException(status_code=404, detail="Authentication disabled")
         return await deps.require_user(request)  # type: ignore[func-returns-value]
 
@@ -119,7 +121,9 @@ def create_router(app_state) -> APIRouter:
         auth_service: AuthService = Depends(require_auth_service),
         current_user: AuthenticatedUser | None = Depends(optional_authenticated_user),
     ):
-        session_id = payload.session_id or (current_user.session_id if isinstance(current_user, AuthenticatedUser) else None)
+        session_id = payload.session_id or (
+            current_user.session_id if isinstance(current_user, AuthenticatedUser) else None
+        )
         if not session_id:
             raise HTTPException(status_code=400, detail="Session ID required to logout")
 
@@ -361,7 +365,9 @@ def _resolve_redirect_target(redirect_to: str | None, config: Config, request: R
     return redirect_to
 
 
-def _resolve_post_message_origins(config: Config, redirect_target: str | None, request: Request) -> list[str]:
+def _resolve_post_message_origins(
+    config: Config, redirect_target: str | None, request: Request
+) -> list[str]:
     """Build a deterministic list of origins we allow for postMessage targets."""
     origins: set[str] = set()
 

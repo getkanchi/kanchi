@@ -54,9 +54,7 @@ async def post_json(app, path: str, payload: dict):
 
     start = next(message for message in messages if message["type"] == "http.response.start")
     response_body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
     )
     return start["status"], json.loads(response_body.decode("utf-8"))
 

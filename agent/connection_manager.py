@@ -31,8 +31,7 @@ class ConnectionManager:
             try:
                 try:
                     message_type, data = await asyncio.wait_for(
-                        self.message_queue.get(),
-                        timeout=0.1
+                        self.message_queue.get(), timeout=0.1
                     )
 
                     if message_type == "task":
@@ -95,9 +94,7 @@ class ConnectionManager:
     def _queue_event(self, event_type: str, event):
         if self.active_connections and self._loop and self.message_queue:
             try:
-                self._loop.call_soon_threadsafe(
-                    self.message_queue.put_nowait, (event_type, event)
-                )
+                self._loop.call_soon_threadsafe(self.message_queue.put_nowait, (event_type, event))
             except Exception as e:
                 logger.error(f"Error queuing {event_type} event: {e}", exc_info=True)
 

@@ -7,7 +7,6 @@ from tests.base import DatabaseTestCase
 
 
 class TestGetUnretriedOrphanedTasks(DatabaseTestCase):
-
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
@@ -35,12 +34,14 @@ class TestGetUnretriedOrphanedTasks(DatabaseTestCase):
     def test_excludes_task_with_retry_chain(self):
         """Orphaned task that has been retried (non-empty retry_chain) is excluded."""
         self._orphaned("task-retried")
-        self.session.add(RetryRelationshipDB(
-            task_id="task-retried",
-            original_id="task-retried",
-            retry_chain=["task-new-1"],
-            total_retries=1,
-        ))
+        self.session.add(
+            RetryRelationshipDB(
+                task_id="task-retried",
+                original_id="task-retried",
+                retry_chain=["task-new-1"],
+                total_retries=1,
+            )
+        )
         self.session.commit()
 
         result = self.service.get_unretried_orphaned_tasks()
@@ -67,12 +68,14 @@ class TestGetUnretriedOrphanedTasks(DatabaseTestCase):
 
         # Should be excluded: has retry chain
         self._orphaned("task-retried", offset_seconds=1)
-        self.session.add(RetryRelationshipDB(
-            task_id="task-retried",
-            original_id="task-retried",
-            retry_chain=["task-new"],
-            total_retries=1,
-        ))
+        self.session.add(
+            RetryRelationshipDB(
+                task_id="task-retried",
+                original_id="task-retried",
+                retry_chain=["task-new"],
+                total_retries=1,
+            )
+        )
 
         # Should be excluded: has final-state event
         self._orphaned("task-done", offset_seconds=2)

@@ -24,11 +24,7 @@ class TestAppConfigService(DatabaseTestCase):
         self.service.ensure_defaults()
 
     def test_ensure_defaults_persists_task_issue_setting(self):
-        setting = (
-            self.session.query(AppSettingDB)
-            .filter_by(key=TASK_ISSUE_LOOKBACK_KEY)
-            .first()
-        )
+        setting = self.session.query(AppSettingDB).filter_by(key=TASK_ISSUE_LOOKBACK_KEY).first()
         self.assertIsNotNone(setting)
         self.assertEqual(setting.value, 24)
         self.assertEqual(setting.category, "task_issue_summary")
@@ -111,9 +107,7 @@ class TestAppConfigService(DatabaseTestCase):
 
     def test_automatic_retention_cleanup_defaults_to_disabled_for_new_users(self):
         setting = (
-            self.session.query(AppSettingDB)
-            .filter_by(key=RETENTION_SCHEDULE_ENABLED_KEY)
-            .first()
+            self.session.query(AppSettingDB).filter_by(key=RETENTION_SCHEDULE_ENABLED_KEY).first()
         )
         self.assertIsNotNone(setting)
         self.assertIs(setting.value, False)
@@ -137,6 +131,7 @@ class TestAppConfigService(DatabaseTestCase):
         last_run = self.service.get_retention_last_run()
         self.assertEqual(last_run.status, "success")
         self.assertEqual(last_run.total_deleted, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

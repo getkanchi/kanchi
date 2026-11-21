@@ -81,12 +81,14 @@ class DatabaseSeeder:
             "send_notification_email": (
                 [f"user{random.randint(100, 999)}@example.com"],
                 {
-                    "subject": random.choice([
-                        "Your order has been shipped",
-                        "Password reset request",
-                        "Welcome to our service",
-                        "Invoice #INV-{random.randint(1000, 9999)}",
-                    ]),
+                    "subject": random.choice(
+                        [
+                            "Your order has been shipped",
+                            "Password reset request",
+                            "Welcome to our service",
+                            "Invoice #INV-{random.randint(1000, 9999)}",
+                        ]
+                    ),
                     "template": random.choice(["welcome", "invoice", "shipping", "reset_password"]),
                 },
             ),
@@ -110,7 +112,9 @@ class DatabaseSeeder:
                 {
                     "payment_id": f"pay_{random.randint(10000, 99999)}",
                     "refund_amount": round(random.uniform(5.0, 200.0), 2),
-                    "reason": random.choice(["customer_request", "duplicate_charge", "product_defect"]),
+                    "reason": random.choice(
+                        ["customer_request", "duplicate_charge", "product_defect"]
+                    ),
                 },
             ),
             "export_analytics_report": (
@@ -147,11 +151,13 @@ class DatabaseSeeder:
             "send_sms_notification": (
                 [f"+1555{random.randint(1000000, 9999999)}"],
                 {
-                    "message": random.choice([
-                        "Your delivery is on its way",
-                        "Verification code: 123456",
-                        "Order confirmed",
-                    ]),
+                    "message": random.choice(
+                        [
+                            "Your delivery is on its way",
+                            "Verification code: 123456",
+                            "Order confirmed",
+                        ]
+                    ),
                     "provider": "twilio",
                 },
             ),
@@ -490,7 +496,11 @@ class DatabaseSeeder:
                 "conditions": {
                     "operator": "AND",
                     "conditions": [
-                        {"field": "task_name", "operator": "equals", "value": "export_analytics_report"},
+                        {
+                            "field": "task_name",
+                            "operator": "equals",
+                            "value": "export_analytics_report",
+                        },
                         {"field": "retries", "operator": "lt", "value": 3},
                     ],
                 },
@@ -583,26 +593,25 @@ class DatabaseSeeder:
 
                 # Determine outcome (90% success, 5% fail, 3% orphan, 2% retry)
                 outcome = random.choices(
-                    ['success', 'failed', 'orphan', 'retry'],
-                    weights=[90, 5, 3, 2]
+                    ["success", "failed", "orphan", "retry"], weights=[90, 5, 3, 2]
                 )[0]
 
-                if outcome == 'success':
-                    events.extend(self._create_successful_task(
-                        task_id, task_name, worker, queue, event_time
-                    ))
-                elif outcome == 'failed':
-                    events.extend(self._create_failed_task(
-                        task_id, task_name, worker, queue, event_time
-                    ))
-                elif outcome == 'orphan':
-                    events.extend(self._create_orphaned_task(
-                        task_id, task_name, worker, queue, event_time
-                    ))
+                if outcome == "success":
+                    events.extend(
+                        self._create_successful_task(task_id, task_name, worker, queue, event_time)
+                    )
+                elif outcome == "failed":
+                    events.extend(
+                        self._create_failed_task(task_id, task_name, worker, queue, event_time)
+                    )
+                elif outcome == "orphan":
+                    events.extend(
+                        self._create_orphaned_task(task_id, task_name, worker, queue, event_time)
+                    )
                 else:  # retry
-                    events.extend(self._create_retried_task(
-                        task_id, task_name, worker, queue, event_time
-                    ))
+                    events.extend(
+                        self._create_retried_task(task_id, task_name, worker, queue, event_time)
+                    )
 
         # Bulk insert events
         with self.db_manager.get_session() as session:
@@ -996,7 +1005,7 @@ def main():
     args = parser.parse_args()
 
     # Get database URL
-    database_url = args.database_url or os.getenv('DATABASE_URL', 'sqlite:///kanchi.db')
+    database_url = args.database_url or os.getenv("DATABASE_URL", "sqlite:///kanchi.db")
 
     print(f"📦 Using database: {database_url}")
 

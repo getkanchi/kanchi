@@ -23,6 +23,7 @@ class AuthError(Exception):
 @dataclass
 class AnonymousUser:
     """Represents an unauthenticated requester."""
+
     id: str | None = None
     email: str | None = None
     provider: str | None = None
@@ -36,6 +37,7 @@ class AnonymousUser:
 @dataclass
 class AuthenticatedUser:
     """Minimal authenticated user context."""
+
     id: str
     email: str
     provider: str
@@ -51,6 +53,7 @@ class AuthenticatedUser:
 @dataclass
 class OAuthProviderConfig:
     """Configuration for an OAuth provider."""
+
     name: str
     authorize_url: str
     token_url: str
@@ -205,7 +208,9 @@ class AuthManager:
         return resolved
 
     # Token helpers
-    def create_access_token(self, user_id: str, session_id: str, scopes: tuple[str, ...] = ()) -> tuple[str, datetime]:
+    def create_access_token(
+        self, user_id: str, session_id: str, scopes: tuple[str, ...] = ()
+    ) -> tuple[str, datetime]:
         return self.token_manager.create_token(
             token_type="access",
             user_id=user_id,

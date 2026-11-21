@@ -27,6 +27,7 @@ def _b64_decode(data: str) -> bytes:
 @dataclass
 class TokenPayload:
     """Decoded token payload."""
+
     token_type: str
     user_id: str
     session_id: str
@@ -51,7 +52,9 @@ class TokenManager:
     def _encode(self, header: dict[str, Any], payload: dict[str, Any]) -> str:
         header_json = json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")
         payload_json = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-        signing_input = b".".join([_b64_encode(header_json).encode("ascii"), _b64_encode(payload_json).encode("ascii")])
+        signing_input = b".".join(
+            [_b64_encode(header_json).encode("ascii"), _b64_encode(payload_json).encode("ascii")]
+        )
         signature = self._sign(signing_input)
         return f"{signing_input.decode('ascii')}.{signature}"
 

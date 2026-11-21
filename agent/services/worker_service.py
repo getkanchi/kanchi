@@ -33,15 +33,15 @@ class WorkerService:
             Exception: If database operation fails
         """
         try:
-            status = WORKER_STATUS_MAP.get(worker_event.event_type, 'unknown')
+            status = WORKER_STATUS_MAP.get(worker_event.event_type, "unknown")
 
             worker_event_db = WorkerEventDB(
                 hostname=worker_event.hostname,
                 event_type=worker_event.event_type,
                 timestamp=worker_event.timestamp,
                 status=status,
-                active_tasks=getattr(worker_event, 'active', None),
-                processed=getattr(worker_event, 'processed', None)
+                active_tasks=getattr(worker_event, "active", None),
+                processed=getattr(worker_event, "processed", None),
             )
 
             self.session.add(worker_event_db)

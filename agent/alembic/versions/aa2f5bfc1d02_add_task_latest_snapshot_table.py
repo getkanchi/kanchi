@@ -4,6 +4,7 @@ Revision ID: aa2f5bfc1d02
 Revises: 1c2f3e4d5a67
 Create Date: 2025-02-06 00:00:00.000000
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa

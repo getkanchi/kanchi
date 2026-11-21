@@ -75,9 +75,7 @@ class TaskService:
             task_event.args = args
             task_event.kwargs = kwargs
 
-            task_event_db = self._create_task_event_db(
-                task_event, routing_key, queue, args, kwargs
-            )
+            task_event_db = self._create_task_event_db(task_event, routing_key, queue, args, kwargs)
 
             self.session.add(task_event_db)
             self.session.flush()  # Ensure task_event_db.id is available for snapshot upsert
@@ -141,7 +139,7 @@ class TaskService:
         filter_state: str | None = None,
         filter_worker: str | None = None,
         filter_task: str | None = None,
-        filter_queue: str | None = None
+        filter_queue: str | None = None,
     ) -> dict[str, Any]:
         """
         Get recent task events with filtering and pagination.
@@ -166,15 +164,33 @@ class TaskService:
         """
         if aggregate:
             events, total_events = self._get_aggregated_events(
-                limit, page, sort_by, sort_order,
-                filters, start_time, end_time,
-                filter_state, filter_worker, filter_task, filter_queue, search
+                limit,
+                page,
+                sort_by,
+                sort_order,
+                filters,
+                start_time,
+                end_time,
+                filter_state,
+                filter_worker,
+                filter_task,
+                filter_queue,
+                search,
             )
         else:
             events, total_events = self._get_all_events(
-                limit, page, sort_by, sort_order,
-                filters, start_time, end_time,
-                filter_state, filter_worker, filter_task, filter_queue, search
+                limit,
+                page,
+                sort_by,
+                sort_order,
+                filters,
+                start_time,
+                end_time,
+                filter_state,
+                filter_worker,
+                filter_task,
+                filter_queue,
+                search,
             )
 
         total_pages = (total_events + limit - 1) // limit if limit > 0 else 1
@@ -187,8 +203,8 @@ class TaskService:
                 "total": total_events,
                 "total_pages": total_pages,
                 "has_next": page < total_pages - 1,
-                "has_prev": page > 0
-            }
+                "has_prev": page > 0,
+            },
         }
 
     def get_active_tasks(self) -> list[TaskEvent]:
@@ -199,8 +215,7 @@ class TaskService:
             List of tasks with latest event being started/received/sent
         """
         latest_events_query = self.session.query(
-            TaskEventDB.task_id,
-            func.max(TaskEventDB.timestamp).label('max_timestamp')
+            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
         )
 
         env_filtered_query = self.session.query(TaskEventDB.task_id)
@@ -218,8 +233,8 @@ class TaskService:
                 latest_events,
                 and_(
                     TaskEventDB.task_id == latest_events.c.task_id,
-                    TaskEventDB.timestamp == latest_events.c.max_timestamp
-                )
+                    TaskEventDB.timestamp == latest_events.c.max_timestamp,
+                ),
             )
             .filter(TaskEventDB.event_type.in_([et.value for et in ACTIVE_EVENT_TYPES]))
             .all()
@@ -235,30 +250,30 @@ class TaskService:
     def get_unretried_orphaned_tasks(self) -> list[TaskEvent]:
         """Get orphaned tasks that have not been retried and have no final-state event."""
         FINAL_STATES = {
-            'task-succeeded', 'task-failed', 'task-revoked',
-            'task-rejected', 'task-retried',
+            "task-succeeded",
+            "task-failed",
+            "task-revoked",
+            "task-rejected",
+            "task-retried",
         }
 
         # Latest orphaned event per task (same subquery as before, now in service)
-        latest_orphaned_sq = (
-            self.session.query(
-                TaskEventDB.task_id,
-                func.max(TaskEventDB.timestamp).label('max_timestamp'),
-            )
-            .filter(TaskEventDB.is_orphan == True)
-        )
+        latest_orphaned_sq = self.session.query(
+            TaskEventDB.task_id,
+            func.max(TaskEventDB.timestamp).label("max_timestamp"),
+        ).filter(TaskEventDB.is_orphan == True)
 
         if self.active_env:
             env_conditions = []
             if self.active_env.queue_patterns:
                 queue_conditions = [
-                    TaskEventDB.queue.like(p.replace('*', '%').replace('?', '_'))
+                    TaskEventDB.queue.like(p.replace("*", "%").replace("?", "_"))
                     for p in self.active_env.queue_patterns
                 ]
                 env_conditions.append(or_(*queue_conditions))
             if self.active_env.worker_patterns:
                 worker_conditions = [
-                    TaskEventDB.hostname.like(p.replace('*', '%').replace('?', '_'))
+                    TaskEventDB.hostname.like(p.replace("*", "%").replace("?", "_"))
                     for p in self.active_env.worker_patterns
                 ]
                 env_conditions.append(or_(*worker_conditions))
@@ -311,16 +326,14 @@ class TaskService:
         }
 
         return [
-            event for event in orphaned_events
+            event
+            for event in orphaned_events
             if not (retry_map.get(event.task_id) and retry_map[event.task_id].retry_chain)
             and event.task_id not in tasks_with_final_state
         ]
 
     def get_recent_failed_tasks(
-        self,
-        hours: int = 24,
-        limit: int = 50,
-        exclude_retried: bool = True
+        self, hours: int = 24, limit: int = 50, exclude_retried: bool = True
     ) -> list[TaskEvent]:
         """
         Get failed tasks in the last ``hours`` where the latest event is a failure.
@@ -335,13 +348,9 @@ class TaskService:
         """
         since = datetime.now(UTC) - timedelta(hours=hours)
 
-        latest_subquery = (
-            self.session.query(
-                TaskEventDB.task_id,
-                func.max(TaskEventDB.timestamp).label('max_timestamp')
-            )
-            .filter(TaskEventDB.timestamp >= since)
-        )
+        latest_subquery = self.session.query(
+            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
+        ).filter(TaskEventDB.timestamp >= since)
 
         env_filtered_query = self.session.query(TaskEventDB.task_id)
         env_filtered_query = EnvironmentFilter.apply(env_filtered_query, self.active_env)
@@ -358,12 +367,12 @@ class TaskService:
                 latest_subquery,
                 and_(
                     TaskEventDB.task_id == latest_subquery.c.task_id,
-                    TaskEventDB.timestamp == latest_subquery.c.max_timestamp
-                )
+                    TaskEventDB.timestamp == latest_subquery.c.max_timestamp,
+                ),
             )
             .filter(
                 TaskEventDB.event_type == EventType.TASK_FAILED.value,
-                TaskEventDB.timestamp >= since
+                TaskEventDB.timestamp >= since,
             )
         )
 
@@ -371,7 +380,7 @@ class TaskService:
             rerun_original_ids = select(TaskRerunRelationshipDB.original_task_id)
             query = query.filter(
                 or_(TaskEventDB.has_retries.is_(False), TaskEventDB.has_retries.is_(None)),
-                TaskEventDB.task_id.not_in(rerun_original_ids)
+                TaskEventDB.task_id.not_in(rerun_original_ids),
             )
 
         query = query.order_by(TaskEventDB.timestamp.desc())
@@ -389,10 +398,7 @@ class TaskService:
         return events
 
     def create_retry_relationship(
-        self,
-        original_task_id: str,
-        new_task_id: str,
-        retried_by: str = "system"
+        self, original_task_id: str, new_task_id: str, retried_by: str = "system"
     ):
         """
         Create a retry relationship between tasks.
@@ -407,17 +413,12 @@ class TaskService:
         """
         try:
             new_retry_rel = RetryRelationshipDB(
-                task_id=new_task_id,
-                original_id=original_task_id,
-                retry_chain=[],
-                total_retries=0
+                task_id=new_task_id, original_id=original_task_id, retry_chain=[], total_retries=0
             )
             self.session.add(new_retry_rel)
 
             parent_rel = (
-                self.session.query(RetryRelationshipDB)
-                .filter_by(task_id=original_task_id)
-                .first()
+                self.session.query(RetryRelationshipDB).filter_by(task_id=original_task_id).first()
             )
 
             if parent_rel:
@@ -431,14 +432,12 @@ class TaskService:
                     task_id=original_task_id,
                     original_id=original_task_id,
                     retry_chain=[new_task_id],
-                    total_retries=1
+                    total_retries=1,
                 )
                 self.session.add(parent_rel)
 
             original_events = (
-                self.session.query(TaskEventDB)
-                .filter_by(task_id=original_task_id)
-                .all()
+                self.session.query(TaskEventDB).filter_by(task_id=original_task_id).all()
             )
 
             for event in original_events:
@@ -468,11 +467,7 @@ class TaskService:
             Exception: If database operation fails
         """
         try:
-            new_events = (
-                self.session.query(TaskEventDB)
-                .filter_by(task_id=new_task_id)
-                .all()
-            )
+            new_events = self.session.query(TaskEventDB).filter_by(task_id=new_task_id).all()
 
             for event in new_events:
                 event.retry_of = original_task_id
@@ -496,29 +491,29 @@ class TaskService:
         event_stats = (
             self.session.query(
                 TaskEventDB.event_type,
-                func.count(TaskEventDB.id).label('total_events'),
-                func.count(func.distinct(TaskEventDB.task_id)).label('unique_tasks')
+                func.count(TaskEventDB.id).label("total_events"),
+                func.count(func.distinct(TaskEventDB.task_id)).label("unique_tasks"),
             )
             .group_by(TaskEventDB.event_type)
             .all()
         )
 
         recent_activity = (
-            self.session.query(func.count(TaskEventDB.id).label('last_hour_events'))
-            .filter(TaskEventDB.timestamp >= func.datetime('now', '-1 hour'))
+            self.session.query(func.count(TaskEventDB.id).label("last_hour_events"))
+            .filter(TaskEventDB.timestamp >= func.datetime("now", "-1 hour"))
             .scalar()
         )
 
         return {
-            'event_distribution': [
+            "event_distribution": [
                 {
-                    'event_type': stat.event_type,
-                    'total_events': stat.total_events,
-                    'unique_tasks': stat.unique_tasks
+                    "event_type": stat.event_type,
+                    "total_events": stat.total_events,
+                    "unique_tasks": stat.unique_tasks,
                 }
                 for stat in event_stats
             ],
-            'recent_activity': recent_activity or 0
+            "recent_activity": recent_activity or 0,
         }
 
     def _inherit_queue_info(self, task_event: TaskEvent) -> tuple[str, str]:
@@ -539,8 +534,8 @@ class TaskService:
         routing_key = task_event.routing_key
         queue = task_event.queue
 
-        routing_key_missing = not routing_key or routing_key == 'default'
-        queue_missing = not queue or queue == 'default'
+        routing_key_missing = not routing_key or routing_key == "default"
+        queue_missing = not queue or queue == "default"
 
         if not routing_key_missing and not queue_missing:
             return routing_key, queue
@@ -551,10 +546,7 @@ class TaskService:
             .filter(
                 or_(
                     TaskEventDB.queue.isnot(None),
-                    and_(
-                        TaskEventDB.routing_key.isnot(None),
-                        TaskEventDB.routing_key != 'default'
-                    )
+                    and_(TaskEventDB.routing_key.isnot(None), TaskEventDB.routing_key != "default"),
                 )
             )
             .order_by(TaskEventDB.timestamp.desc(), TaskEventDB.id.desc())
@@ -593,16 +585,14 @@ class TaskService:
         if not truncated_segments:
             return
 
-        details = "; ".join(
-            f"{field} @ {', '.join(paths)}" for field, paths in truncated_segments
-        )
+        details = "; ".join(f"{field} @ {', '.join(paths)}" for field, paths in truncated_segments)
         logger.warning(
             "Celery truncated payload data for task %s (%s). %s. "
             "Increase celery.amqp args/kwargs repr limits or serialize large structures "
             "before enqueuing if you need full visibility.",
             task_event.task_id,
             task_event.task_name,
-            details
+            details,
         )
 
     def _parse_task_arguments(self, task_event: TaskEvent) -> tuple[Any, Any]:
@@ -622,9 +612,7 @@ class TaskService:
         kwargs_empty = self._kwargs_are_empty(kwargs)
 
         if args_empty or kwargs_empty:
-            existing_args, existing_kwargs = self._find_prior_argument_values(
-                task_event.task_id
-            )
+            existing_args, existing_kwargs = self._find_prior_argument_values(task_event.task_id)
 
             if args_empty and existing_args is not None:
                 args = existing_args
@@ -719,12 +707,7 @@ class TaskService:
         return args, kwargs
 
     def _create_task_event_db(
-        self,
-        task_event: TaskEvent,
-        routing_key: str,
-        queue: str,
-        args: Any,
-        kwargs: Any
+        self, task_event: TaskEvent, routing_key: str, queue: str, args: Any, kwargs: Any
     ) -> TaskEventDB:
         """
         Create a TaskEventDB model from a TaskEvent.
@@ -759,7 +742,9 @@ class TaskService:
             result=(
                 task_event.result
                 if isinstance(task_event.result, (list, dict))
-                else str(task_event.result) if task_event.result else None
+                else str(task_event.result)
+                if task_event.result
+                else None
             ),
             runtime=task_event.runtime,
             exception=task_event.exception,
@@ -767,11 +752,12 @@ class TaskService:
             retry_of=task_event.retry_of.task_id if task_event.retry_of else None,
             retried_by=(
                 json.dumps([t.task_id for t in task_event.retried_by])
-                if task_event.retried_by else None
+                if task_event.retried_by
+                else None
             ),
             is_retry=task_event.is_retry,
             has_retries=task_event.has_retries,
-            retry_count=task_event.retry_count
+            retry_count=task_event.retry_count,
         )
 
     def _upsert_task_latest(self, event_db: TaskEventDB):
@@ -819,14 +805,12 @@ class TaskService:
                 .one_or_none()
             )
             if existing_latest:
-                if (
-                    self._args_are_empty(data["args"])
-                    and not self._args_are_empty(existing_latest.args)
+                if self._args_are_empty(data["args"]) and not self._args_are_empty(
+                    existing_latest.args
                 ):
                     data["args"] = existing_latest.args
-                if (
-                    self._kwargs_are_empty(data["kwargs"])
-                    and not self._kwargs_are_empty(existing_latest.kwargs)
+                if self._kwargs_are_empty(data["kwargs"]) and not self._kwargs_are_empty(
+                    existing_latest.kwargs
                 ):
                     data["kwargs"] = existing_latest.kwargs
 
@@ -838,10 +822,10 @@ class TaskService:
                 index_elements=[TaskLatestDB.task_id],
                 set_=data,
                 where=(
-                    (stmt.excluded.timestamp > TaskLatestDB.timestamp) |
-                    (
-                        (stmt.excluded.timestamp == TaskLatestDB.timestamp) &
-                        (stmt.excluded.event_id > TaskLatestDB.event_id)
+                    (stmt.excluded.timestamp > TaskLatestDB.timestamp)
+                    | (
+                        (stmt.excluded.timestamp == TaskLatestDB.timestamp)
+                        & (stmt.excluded.event_id > TaskLatestDB.event_id)
                     )
                 ),
             )
@@ -850,17 +834,14 @@ class TaskService:
 
         if dialect == "mysql":
             stmt = mysql_insert(TaskLatestDB).values(**data)
-            is_newer_event = (
-                (stmt.inserted.timestamp > TaskLatestDB.timestamp) |
-                (
-                    (stmt.inserted.timestamp == TaskLatestDB.timestamp) &
-                    (stmt.inserted.event_id > TaskLatestDB.event_id)
-                )
+            is_newer_event = (stmt.inserted.timestamp > TaskLatestDB.timestamp) | (
+                (stmt.inserted.timestamp == TaskLatestDB.timestamp)
+                & (stmt.inserted.event_id > TaskLatestDB.event_id)
             )
             update_values = {
                 field: case(
                     (is_newer_event, getattr(stmt.inserted, field)),
-                    else_=getattr(TaskLatestDB, field)
+                    else_=getattr(TaskLatestDB, field),
                 )
                 for field in data.keys()
             }
@@ -874,10 +855,10 @@ class TaskService:
                 index_elements=[TaskLatestDB.task_id],
                 set_=data,
                 where=(
-                    (stmt.excluded.timestamp > TaskLatestDB.timestamp) |
-                    (
-                        (stmt.excluded.timestamp == TaskLatestDB.timestamp) &
-                        (stmt.excluded.event_id > TaskLatestDB.event_id)
+                    (stmt.excluded.timestamp > TaskLatestDB.timestamp)
+                    | (
+                        (stmt.excluded.timestamp == TaskLatestDB.timestamp)
+                        & (stmt.excluded.event_id > TaskLatestDB.event_id)
                     )
                 ),
             )
@@ -898,13 +879,10 @@ class TaskService:
         event_ts = _ensure_utc(event_db.timestamp)
         existing_ts = _ensure_utc(existing.timestamp)
 
-        if (
-            event_ts > existing_ts or
-            (
-                event_ts == existing_ts and
-                event_db.id is not None and
-                (existing.event_id is None or event_db.id > existing.event_id)
-            )
+        if event_ts > existing_ts or (
+            event_ts == existing_ts
+            and event_db.id is not None
+            and (existing.event_id is None or event_db.id > existing.event_id)
         ):
             for field, value in data.items():
                 setattr(existing, field, value)
@@ -970,9 +948,7 @@ class TaskService:
         Keep resolution fields in the task_latest snapshot in sync.
         """
         latest = (
-            self.session.query(TaskLatestDB)
-            .filter(TaskLatestDB.task_id == task_id)
-            .one_or_none()
+            self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id == task_id).one_or_none()
         )
         if not latest:
             return
@@ -1014,7 +990,7 @@ class TaskService:
             result=event_db.result,
             runtime=event_db.runtime,
             exception=event_db.exception,
-            traceback=event_db.traceback
+            traceback=event_db.traceback,
         )
 
         task_event.is_orphan = event_db.is_orphan or False
@@ -1130,9 +1106,7 @@ class TaskService:
             .all()
         )
         submitted_by_rerun_id = {
-            item.rerun_task_id: item
-            for item in submitted_items
-            if item.rerun_task_id
+            item.rerun_task_id: item for item in submitted_items if item.rerun_task_id
         }
 
         for event in events:
@@ -1173,8 +1147,7 @@ class TaskService:
         """
         latest_events_subquery = (
             self.session.query(
-                TaskEventDB.task_id,
-                func.max(TaskEventDB.timestamp).label('max_timestamp')
+                TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
             )
             .filter(TaskEventDB.task_id.in_(task_ids))
             .group_by(TaskEventDB.task_id)
@@ -1187,8 +1160,8 @@ class TaskService:
                 latest_events_subquery,
                 and_(
                     TaskEventDB.task_id == latest_events_subquery.c.task_id,
-                    TaskEventDB.timestamp == latest_events_subquery.c.max_timestamp
-                )
+                    TaskEventDB.timestamp == latest_events_subquery.c.max_timestamp,
+                ),
             )
             .all()
         )
@@ -1230,7 +1203,7 @@ class TaskService:
         self,
         event: TaskEvent,
         retry_rel: RetryRelationshipDB,
-        related_tasks_map: dict[str, TaskEvent]
+        related_tasks_map: dict[str, TaskEvent],
     ):
         """
         Populate retry information for an event.
@@ -1316,7 +1289,7 @@ class TaskService:
         filter_worker: str | None,
         filter_task: str | None,
         filter_queue: str | None,
-        search: str | None
+        search: str | None,
     ) -> tuple[list[TaskEvent], int]:
         """
         Get all task events (non-aggregated) with filtering and pagination.
@@ -1330,8 +1303,15 @@ class TaskService:
         query = self.session.query(TaskEventDB)
         query = EnvironmentFilter.apply(query, self.active_env)
         query = self._apply_all_filters(
-            query, filters, start_time, end_time,
-            filter_state, filter_worker, filter_task, filter_queue, search
+            query,
+            filters,
+            start_time,
+            end_time,
+            filter_state,
+            filter_worker,
+            filter_task,
+            filter_queue,
+            search,
         )
         total_events = query.with_entities(func.count(TaskEventDB.id)).scalar()
 
@@ -1359,7 +1339,7 @@ class TaskService:
         filter_worker: str | None,
         filter_task: str | None,
         filter_queue: str | None,
-        search: str | None
+        search: str | None,
     ) -> tuple[list[TaskEvent], int]:
         """
         Get aggregated task events (latest per task) with filtering and pagination.
@@ -1371,8 +1351,18 @@ class TaskService:
             Tuple of (events list, total count)
         """
         return self._get_aggregated_events_from_latest(
-            limit, page, sort_by, sort_order, filters, start_time, end_time,
-            filter_state, filter_worker, filter_task, filter_queue, search
+            limit,
+            page,
+            sort_by,
+            sort_order,
+            filters,
+            start_time,
+            end_time,
+            filter_state,
+            filter_worker,
+            filter_task,
+            filter_queue,
+            search,
         )
 
     def _get_aggregated_events_from_latest(
@@ -1388,7 +1378,7 @@ class TaskService:
         filter_worker: str | None,
         filter_task: str | None,
         filter_queue: str | None,
-        search: str | None
+        search: str | None,
     ) -> tuple[list[TaskEvent], int]:
         """
         Fetch aggregated events from the task_latest snapshot table.
@@ -1396,9 +1386,16 @@ class TaskService:
         query = self.session.query(TaskLatestDB)
         query = EnvironmentFilter.apply(query, self.active_env, model=TaskLatestDB)
         query = self._apply_all_filters(
-            query, filters, start_time, end_time,
-            filter_state, filter_worker, filter_task, filter_queue, search,
-            model=TaskLatestDB
+            query,
+            filters,
+            start_time,
+            end_time,
+            filter_state,
+            filter_worker,
+            filter_task,
+            filter_queue,
+            search,
+            model=TaskLatestDB,
         )
         total_events = query.with_entities(func.count(TaskLatestDB.task_id)).scalar()
 
@@ -1412,7 +1409,6 @@ class TaskService:
         self._attach_resolution_info(events)
         return events, total_events
 
-
     def _apply_all_filters(
         self,
         query,
@@ -1424,21 +1420,31 @@ class TaskService:
         filter_task: str | None,
         filter_queue: str | None,
         search: str | None,
-        model=TaskEventDB
+        model=TaskEventDB,
     ):
         """Apply all filters to a query."""
         query = self._apply_time_filters(query, start_time, end_time, model=model)
         query = self._apply_content_filters(
-            query, filters, filter_state, filter_worker, filter_task, filter_queue, search, model=model
+            query,
+            filters,
+            filter_state,
+            filter_worker,
+            filter_task,
+            filter_queue,
+            search,
+            model=model,
         )
         return query
 
-    def _apply_time_filters(self, query, start_time: str | None, end_time: str | None, model=TaskEventDB):
+    def _apply_time_filters(
+        self, query, start_time: str | None, end_time: str | None, model=TaskEventDB
+    ):
         """Apply time range filters to a query."""
         timestamp_column = model.timestamp
         if start_time:
             try:
                 from dateutil import parser
+
                 start_dt = parser.isoparse(start_time)
                 query = query.filter(timestamp_column >= start_dt)
             except (ValueError, ImportError) as e:
@@ -1447,6 +1453,7 @@ class TaskService:
         if end_time:
             try:
                 from dateutil import parser
+
                 end_dt = parser.isoparse(end_time)
                 query = query.filter(timestamp_column <= end_dt)
             except (ValueError, ImportError) as e:
@@ -1463,7 +1470,7 @@ class TaskService:
         filter_task: str | None,
         filter_queue: str | None,
         search: str | None,
-        model=TaskEventDB
+        model=TaskEventDB,
     ):
         """Apply content filters (state, worker, task, queue, search) to a query."""
         parsed_filters = parse_filter_string(filters) if filters else []
@@ -1472,22 +1479,16 @@ class TaskService:
             query = self._apply_single_filter(query, filter_obj, model=model)
 
         if filter_state:
-            query = self._apply_state_filter(query, 'is', [filter_state], model=model)
+            query = self._apply_state_filter(query, "is", [filter_state], model=model)
 
         if filter_worker:
-            query = GenericFilter.apply(
-                query, model.hostname, 'contains', [filter_worker]
-            )
+            query = GenericFilter.apply(query, model.hostname, "contains", [filter_worker])
 
         if filter_task:
-            query = GenericFilter.apply(
-                query, model.task_name, 'contains', [filter_task]
-            )
+            query = GenericFilter.apply(query, model.task_name, "contains", [filter_task])
 
         if filter_queue:
-            query = GenericFilter.apply(
-                query, model.routing_key, 'contains', [filter_queue]
-            )
+            query = GenericFilter.apply(query, model.routing_key, "contains", [filter_queue])
 
         if search:
             search_pattern = f"%{search}%"
@@ -1498,7 +1499,7 @@ class TaskService:
                     model.hostname.ilike(search_pattern),
                     model.event_type.ilike(search_pattern),
                     func.cast(model.args, String).ilike(search_pattern),
-                    func.cast(model.kwargs, String).ilike(search_pattern)
+                    func.cast(model.kwargs, String).ilike(search_pattern),
                 )
             )
 
@@ -1506,25 +1507,26 @@ class TaskService:
 
     def _apply_single_filter(self, query, filter_obj: dict[str, Any], model=TaskEventDB):
         """Apply a single parsed filter to the query."""
-        field = filter_obj['field']
-        operator = filter_obj['operator']
-        values = filter_obj['values']
+        field = filter_obj["field"]
+        operator = filter_obj["operator"]
+        values = filter_obj["values"]
 
-        if field == 'state':
+        if field == "state":
             return self._apply_state_filter(query, operator, values, model=model)
-        elif field == 'worker':
+        elif field == "worker":
             return GenericFilter.apply(query, model.hostname, operator, values)
-        elif field == 'task':
+        elif field == "task":
             return GenericFilter.apply(query, model.task_name, operator, values)
-        elif field == 'queue':
+        elif field == "queue":
             return GenericFilter.apply(query, model.routing_key, operator, values)
-        elif field == 'id':
+        elif field == "id":
             return GenericFilter.apply(query, model.task_id, operator, values)
 
         return query
 
     def _apply_state_filter(self, query, operator: str, values: list[str], model=TaskEventDB):
         """Apply state filter with operator support."""
+
         def state_to_event_type(state: str) -> str | None:
             try:
                 task_state = TaskState(state.upper())
@@ -1533,9 +1535,7 @@ class TaskService:
             except (ValueError, KeyError):
                 return None
 
-        return GenericFilter.apply(
-            query, model.event_type, operator, values, state_to_event_type
-        )
+        return GenericFilter.apply(query, model.event_type, operator, values, state_to_event_type)
 
     def _apply_sorting(self, query, sort_by: str | None, sort_order: str, model=TaskEventDB):
         """Apply sorting to a query."""
@@ -1549,11 +1549,11 @@ class TaskService:
                 return query
 
         timestamp_column = model.timestamp
-        id_column = getattr(model, 'id', None)
+        id_column = getattr(model, "id", None)
         if id_column is not None:
             query = query.order_by(desc(timestamp_column), desc(id_column))
         else:
-            task_id_column = getattr(model, 'task_id', None)
+            task_id_column = getattr(model, "task_id", None)
             if task_id_column is not None:
                 query = query.order_by(desc(timestamp_column), desc(task_id_column))
             else:

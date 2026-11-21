@@ -15,17 +15,17 @@ from .task_service import TaskService
 from .worker_service import WorkerService
 
 __all__ = [
-    'TaskService',
-    'WorkerService',
-    'OrphanDetectionService',
-    'TaskRegistryService',
-    'DailyStatsService',
-    'ProgressService',
-    'EnvironmentService',
-    'SessionService',
-    'AuthService',
-    'AppConfigService',
-    'RetentionService',
-    'RetentionSchedulerService',
-    'TaskActionService'
+    "TaskService",
+    "WorkerService",
+    "OrphanDetectionService",
+    "TaskRegistryService",
+    "DailyStatsService",
+    "ProgressService",
+    "EnvironmentService",
+    "SessionService",
+    "AuthService",
+    "AppConfigService",
+    "RetentionService",
+    "RetentionSchedulerService",
+    "TaskActionService",
 ]

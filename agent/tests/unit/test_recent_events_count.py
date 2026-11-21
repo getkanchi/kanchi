@@ -7,7 +7,6 @@ from tests.base import DatabaseTestCase
 
 
 class TestRecentEventsCount(DatabaseTestCase):
-
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
@@ -43,9 +42,7 @@ class TestRecentEventsCount(DatabaseTestCase):
         for i in range(2):
             self._add_latest(f"task-fail-{i}", event_type="task-failed", offset_seconds=10 + i)
 
-        result = self.service.get_recent_events(
-            limit=100, page=0, filter_state="SUCCESS"
-        )
+        result = self.service.get_recent_events(limit=100, page=0, filter_state="SUCCESS")
 
         self.assertEqual(result["pagination"]["total"], 3)
 

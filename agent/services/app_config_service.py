@@ -351,7 +351,9 @@ class AppConfigService:
             raise
 
     def get_task_issue_lookback_hours(self) -> int:
-        value = self.get_setting_value(TASK_ISSUE_LOOKBACK_KEY, DEFAULT_SETTING_DEFINITIONS[TASK_ISSUE_LOOKBACK_KEY]["default"])
+        value = self.get_setting_value(
+            TASK_ISSUE_LOOKBACK_KEY, DEFAULT_SETTING_DEFINITIONS[TASK_ISSUE_LOOKBACK_KEY]["default"]
+        )
         try:
             normalized, _ = self._normalize_number(value)
             numeric_value = int(normalized)
@@ -382,12 +384,22 @@ class AppConfigService:
         """Return normalized data retention configuration."""
         self.ensure_defaults()
         policy = DataRetentionConfig(
-            task_successful_days=self._get_bounded_number_setting(RETENTION_TASK_SUCCESSFUL_DAYS_KEY),
-            task_unsuccessful_days=self._get_bounded_number_setting(RETENTION_TASK_UNSUCCESSFUL_DAYS_KEY),
+            task_successful_days=self._get_bounded_number_setting(
+                RETENTION_TASK_SUCCESSFUL_DAYS_KEY
+            ),
+            task_unsuccessful_days=self._get_bounded_number_setting(
+                RETENTION_TASK_UNSUCCESSFUL_DAYS_KEY
+            ),
             worker_events_days=self._get_bounded_number_setting(RETENTION_WORKER_EVENTS_DAYS_KEY),
-            workflow_executions_days=self._get_bounded_number_setting(RETENTION_WORKFLOW_EXECUTIONS_DAYS_KEY),
-            task_daily_stats_days=self._get_bounded_number_setting(RETENTION_TASK_DAILY_STATS_DAYS_KEY),
-            inactive_sessions_days=self._get_bounded_number_setting(RETENTION_INACTIVE_SESSIONS_DAYS_KEY),
+            workflow_executions_days=self._get_bounded_number_setting(
+                RETENTION_WORKFLOW_EXECUTIONS_DAYS_KEY
+            ),
+            task_daily_stats_days=self._get_bounded_number_setting(
+                RETENTION_TASK_DAILY_STATS_DAYS_KEY
+            ),
+            inactive_sessions_days=self._get_bounded_number_setting(
+                RETENTION_INACTIVE_SESSIONS_DAYS_KEY
+            ),
         )
         logger.info(
             "Data retention policy loaded: task_successful_days=%s "

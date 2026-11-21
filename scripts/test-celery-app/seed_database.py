@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Add agent directory to path
-agent_path = Path(__file__).parent.parent.parent / 'agent'
+agent_path = Path(__file__).parent.parent.parent / "agent"
 sys.path.insert(0, str(agent_path))
 
 from sqlalchemy import func
@@ -33,7 +33,7 @@ class DatabaseSeeder:
         # Default to kanchi.db in agent directory (relative to script location)
         if database_url is None:
             script_dir = Path(__file__).parent.parent.parent  # Go up to project root
-            db_path = script_dir / 'agent' / 'kanchi.db'
+            db_path = script_dir / "agent" / "kanchi.db"
             database_url = f"sqlite:///{db_path.absolute()}"
 
         self.db_manager = DatabaseManager(database_url)
@@ -357,8 +357,12 @@ class DatabaseSeeder:
                         avg_runtime=pattern["avg_runtime"],
                         min_runtime=pattern["avg_runtime"] * 0.5,
                         max_runtime=pattern["avg_runtime"] * 2.0,
-                        first_execution=datetime.combine(stat_date, datetime.min.time()).replace(tzinfo=UTC),
-                        last_execution=datetime.combine(stat_date, datetime.max.time()).replace(tzinfo=UTC),
+                        first_execution=datetime.combine(stat_date, datetime.min.time()).replace(
+                            tzinfo=UTC
+                        ),
+                        last_execution=datetime.combine(stat_date, datetime.max.time()).replace(
+                            tzinfo=UTC
+                        ),
                         created_at=datetime.now(UTC),
                         updated_at=datetime.now(UTC),
                     )
@@ -368,7 +372,9 @@ class DatabaseSeeder:
 
         print(f"✅ Created daily stats for {len(task_names)} tasks over {days_back} days")
 
-    def run(self, clear: bool = False, num_tasks: int = 10, hours_back: int = 24, days_back: int = 30):
+    def run(
+        self, clear: bool = False, num_tasks: int = 10, hours_back: int = 24, days_back: int = 30
+    ):
         """Run the full seeding process."""
         print("\n🌱 Starting database seeding...")
         print(f"   Tasks: {num_tasks}")
@@ -397,17 +403,14 @@ def main():
     parser.add_argument("--tasks", type=int, default=10, help="Number of tasks to create")
     parser.add_argument("--hours", type=int, default=24, help="Hours of event history")
     parser.add_argument("--days", type=int, default=30, help="Days of daily stats")
-    parser.add_argument("--db", type=str, default=None, help="Database URL (default: agent/kanchi.db)")
+    parser.add_argument(
+        "--db", type=str, default=None, help="Database URL (default: agent/kanchi.db)"
+    )
 
     args = parser.parse_args()
 
     seeder = DatabaseSeeder(args.db)
-    seeder.run(
-        clear=args.clear,
-        num_tasks=args.tasks,
-        hours_back=args.hours,
-        days_back=args.days
-    )
+    seeder.run(clear=args.clear, num_tasks=args.tasks, hours_back=args.hours, days_back=args.days)
 
 
 if __name__ == "__main__":

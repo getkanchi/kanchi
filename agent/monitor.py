@@ -14,8 +14,8 @@ from models import TaskEvent, TaskProgressEvent, TaskStepsEvent, WorkerEvent
 
 logger = logging.getLogger(__name__)
 
-_RECONNECT_BASE_DELAY = 1    # seconds
-_RECONNECT_MAX_DELAY  = 60   # seconds
+_RECONNECT_BASE_DELAY = 1  # seconds
+_RECONNECT_MAX_DELAY = 60  # seconds
 _RECONNECT_MULTIPLIER = 2
 
 
@@ -76,7 +76,6 @@ class CeleryEventMonitor:
             task_name = event.get("name", "unknown")
             task_id = event.get("uuid", "")
             event_type = event.get("type", "")
-
 
             if self.state and task_id:
                 task = self.state.tasks.get(task_id)

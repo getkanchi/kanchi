@@ -13,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 
 class DailyStatsService:
-
     def __init__(self, session: Session):
         self.session = session
 
@@ -21,10 +20,11 @@ class DailyStatsService:
         event_date = task_event.timestamp.date()
         task_name = task_event.task_name
 
-        stats = self.session.query(TaskDailyStatsDB).filter(
-            TaskDailyStatsDB.task_name == task_name,
-            TaskDailyStatsDB.date == event_date
-        ).first()
+        stats = (
+            self.session.query(TaskDailyStatsDB)
+            .filter(TaskDailyStatsDB.task_name == task_name, TaskDailyStatsDB.date == event_date)
+            .first()
+        )
 
         if not stats:
             stats = TaskDailyStatsDB(
@@ -38,26 +38,26 @@ class DailyStatsService:
                 revoked=0,
                 orphaned=0,
                 first_execution=task_event.timestamp,
-                last_execution=task_event.timestamp
+                last_execution=task_event.timestamp,
             )
             self.session.add(stats)
 
         event_type = task_event.event_type
 
-        if event_type == 'task-received':
+        if event_type == "task-received":
             stats.total_executions += 1
             stats.pending += 1
-        elif event_type == 'task-succeeded':
+        elif event_type == "task-succeeded":
             stats.succeeded += 1
             if stats.pending > 0:
                 stats.pending -= 1
-        elif event_type == 'task-failed':
+        elif event_type == "task-failed":
             stats.failed += 1
             if stats.pending > 0:
                 stats.pending -= 1
-        elif event_type == 'task-retried':
+        elif event_type == "task-retried":
             stats.retried += 1
-        elif event_type == 'task-revoked':
+        elif event_type == "task-revoked":
             stats.revoked += 1
             if stats.pending > 0:
                 stats.pending -= 1
@@ -125,7 +125,7 @@ class DailyStatsService:
         task_name: str,
         start_date: date | None = None,
         end_date: date | None = None,
-        limit: int = 30
+        limit: int = 30,
     ) -> list[TaskDailyStatsResponse]:
         """
         Get daily statistics for a task within a date range.
@@ -136,9 +136,7 @@ class DailyStatsService:
             end_date: Optional end date (inclusive)
             limit: Maximum number of days to return (default: 30)
         """
-        query = self.session.query(TaskDailyStatsDB).filter(
-            TaskDailyStatsDB.task_name == task_name
-        )
+        query = self.session.query(TaskDailyStatsDB).filter(TaskDailyStatsDB.task_name == task_name)
 
         if start_date:
             query = query.filter(TaskDailyStatsDB.date >= start_date)
@@ -149,36 +147,31 @@ class DailyStatsService:
         return [TaskDailyStatsResponse.model_validate(s) for s in stats]
 
     def get_stats_for_date(
-        self,
-        task_name: str,
-        target_date: date
+        self, task_name: str, target_date: date
     ) -> TaskDailyStatsResponse | None:
         """Get statistics for a specific task on a specific date."""
-        stats = self.session.query(TaskDailyStatsDB).filter(
-            TaskDailyStatsDB.task_name == task_name,
-            TaskDailyStatsDB.date == target_date
-        ).first()
+        stats = (
+            self.session.query(TaskDailyStatsDB)
+            .filter(TaskDailyStatsDB.task_name == task_name, TaskDailyStatsDB.date == target_date)
+            .first()
+        )
 
         if stats:
             return TaskDailyStatsResponse.model_validate(stats)
         return None
 
-    def get_all_tasks_stats_for_date(
-        self,
-        target_date: date
-    ) -> list[TaskDailyStatsResponse]:
+    def get_all_tasks_stats_for_date(self, target_date: date) -> list[TaskDailyStatsResponse]:
         """Get statistics for all tasks on a specific date."""
-        stats = self.session.query(TaskDailyStatsDB).filter(
-            TaskDailyStatsDB.date == target_date
-        ).order_by(TaskDailyStatsDB.total_executions.desc()).all()
+        stats = (
+            self.session.query(TaskDailyStatsDB)
+            .filter(TaskDailyStatsDB.date == target_date)
+            .order_by(TaskDailyStatsDB.total_executions.desc())
+            .all()
+        )
 
         return [TaskDailyStatsResponse.model_validate(s) for s in stats]
 
-    def get_task_trend_summary(
-        self,
-        task_name: str,
-        days: int = 7
-    ) -> dict:
+    def get_task_trend_summary(self, task_name: str, days: int = 7) -> dict:
         """
         Get a summary of trends for a task over the last N days.
 
@@ -189,6 +182,7 @@ class DailyStatsService:
         - Average runtime trend
         """
         from datetime import timedelta
+
         end_date = datetime.now(UTC).date()
         start_date = end_date - timedelta(days=days - 1)
 
@@ -196,12 +190,12 @@ class DailyStatsService:
 
         if not stats:
             return {
-                'task_name': task_name,
-                'days': days,
-                'total_executions': 0,
-                'avg_success_rate': 0,
-                'avg_failure_rate': 0,
-                'avg_runtime': None
+                "task_name": task_name,
+                "days": days,
+                "total_executions": 0,
+                "avg_success_rate": 0,
+                "avg_failure_rate": 0,
+                "avg_runtime": None,
             }
 
         total_executions = sum(s.total_executions for s in stats)
@@ -215,14 +209,14 @@ class DailyStatsService:
         failure_rate = (total_failed / total_executions * 100) if total_executions > 0 else 0
 
         return {
-            'task_name': task_name,
-            'days': days,
-            'start_date': start_date.isoformat(),
-            'end_date': end_date.isoformat(),
-            'total_executions': total_executions,
-            'total_succeeded': total_succeeded,
-            'total_failed': total_failed,
-            'avg_success_rate': round(success_rate, 2),
-            'avg_failure_rate': round(failure_rate, 2),
-            'avg_runtime': avg_runtime
+            "task_name": task_name,
+            "days": days,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "total_executions": total_executions,
+            "total_succeeded": total_succeeded,
+            "total_failed": total_failed,
+            "avg_success_rate": round(success_rate, 2),
+            "avg_failure_rate": round(failure_rate, 2),
+            "avg_runtime": avg_runtime,
         }
