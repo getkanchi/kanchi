@@ -171,9 +171,11 @@ class Config:
         self.frontend_url_prefix = _normalize_path_prefix(self.frontend_url_prefix)
         self.asgi_root_path = _normalize_path_prefix(self.asgi_root_path)
 
-        if self.session_secret_key == "change-me":
+        # Unset, empty (docker-compose passes "" for an unset variable) or the old sample
+        # value: use a random secret, so tokens are never signed with a guessable key.
+        if not self.session_secret_key or self.session_secret_key == "change-me":
             self.session_secret_key = secrets.token_urlsafe(32)
 
-        if self.token_secret_key == "change-me":
+        if not self.token_secret_key or self.token_secret_key == "change-me":
             # Default to the session secret to preserve existing behaviour.
             self.token_secret_key = self.session_secret_key

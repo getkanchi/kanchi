@@ -66,6 +66,7 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
      kanchi:
        image: getkanchi/kanchi:latest
        container_name: kanchi
+       # Reachable from other machines too; see "Authentication" before running it on a network.
        ports:
          - "8765:8765"
          - "3000:8765"
@@ -219,7 +220,18 @@ Kanchi rejects pickle-serialized messages by default for safety. If your Celery 
 
 ### Authentication
 
-Authentication is opt-in. When `AUTH_ENABLED=false` (the default) anyone who can reach the backend may read metrics and connect over WebSockets. Enable authentication to require access tokens for all API routes and WebSocket connections.
+Authentication is off by default. **Without it, anyone who can reach Kanchi's port has full
+control of it.** They can read every stored task's arguments, keyword arguments, results and
+tracebacks (which often contain secrets), rerun any task your workers have registered with
+arguments of their choosing, create workflows and Slack actions, and change or purge settings
+and data. Kanchi logs a warning at start-up when authentication is off and it listens on an
+address other than loopback.
+
+Run without authentication only on a trusted machine with the port published on `127.0.0.1`
+(write the `ports` entries in `docker-compose.yaml` as `127.0.0.1:8765:8765`; as shipped they
+publish on every interface), or behind a proxy that authenticates every request.
+Otherwise set `AUTH_ENABLED=true` and configure basic authentication or OAuth below; every API
+route and the WebSocket then require a valid access token.
 
 #### Basic HTTP authentication
 
