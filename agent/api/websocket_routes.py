@@ -94,7 +94,10 @@ def create_router(app_state) -> APIRouter:
                 await websocket.close(code=4401, reason="Unauthorized")
                 return
 
-        await app_state.connection_manager.connect(websocket)
+        auth_user = websocket.scope.get("auth_user")
+        await app_state.connection_manager.connect(
+            websocket, session_id=getattr(auth_user, "session_id", None)
+        )
 
         welcome = ConnectionInfo(
             status="connected",

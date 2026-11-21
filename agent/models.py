@@ -414,7 +414,11 @@ class TaskActionSummary(BaseModel):
     status: TaskActionStatus
     initiated_by_user_id: str | None = None
     initiated_by: str | None = None
-    initiated_session_id: str | None = None
+    # The initiator's session ID is a credential-like value (it names an auth session), so it
+    # is kept for server-side use and never serialised to clients.
+    initiated_session_id: str | None = Field(default=None, exclude=True)
+    # Set per WebSocket client: true on the client whose session started the action.
+    initiated_by_current_session: bool = False
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None

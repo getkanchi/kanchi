@@ -13,6 +13,8 @@ class ConnectionManager:
         self.active_connections: list[WebSocket] = []
         self.client_filters: dict[WebSocket, dict] = {}
         self.client_modes: dict[WebSocket, str] = {}
+        # The auth session behind each connection, when authentication is on.
+        self.client_sessions: dict[WebSocket, str | None] = {}
         self.message_queue: asyncio.Queue | None = None
         self._broadcast_task = None
         self._running = False
@@ -60,11 +62,16 @@ class ConnectionManager:
                 pass
             self._broadcast_task = None
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket, session_id: str | None = None):
         await websocket.accept()
+        self.register(websocket, session_id)
+
+    def register(self, websocket: WebSocket, session_id: str | None = None):
+        """Start broadcasting to an accepted WebSocket."""
         self.active_connections.append(websocket)
         self.client_filters[websocket] = {}
         self.client_modes[websocket] = "live"
+        self.client_sessions[websocket] = session_id
         logger.info(f"Client connected. Total connections: {len(self.active_connections)}")
 
         if len(self.active_connections) == 1:
@@ -77,6 +84,7 @@ class ConnectionManager:
             del self.client_filters[websocket]
         if websocket in self.client_modes:
             del self.client_modes[websocket]
+        self.client_sessions.pop(websocket, None)
         logger.info(f"Client disconnected. Total connections: {len(self.active_connections)}")
 
     def queue_broadcast(self, task_event: TaskEvent):
@@ -108,9 +116,22 @@ class ConnectionManager:
         await self._broadcast_event(progress_event, check_filters=True)
 
     async def _broadcast_task_action_event(self, action_event):
-        await self._broadcast_event(action_event, check_filters=False)
+        # Each client learns whether the action is its own, never whose session started it.
+        initiator = getattr(action_event, "initiated_session_id", None)
+        own_message = None
+        if initiator:
+            own_message = action_event.model_copy(
+                update={"initiated_by_current_session": True}
+            ).model_dump_json()
 
-    async def _broadcast_event(self, event, check_filters: bool):
+        def message_for(connection):
+            if own_message and self.client_sessions.get(connection) == initiator:
+                return own_message
+            return None
+
+        await self._broadcast_event(action_event, check_filters=False, message_for=message_for)
+
+    async def _broadcast_event(self, event, check_filters: bool, message_for=None):
         if not self.active_connections:
             return
 
@@ -127,7 +148,8 @@ class ConnectionManager:
                     if not self._should_send_to_client(event, filters):
                         continue
 
-                await connection.send_text(message)
+                personal = message_for(connection) if message_for else None
+                await connection.send_text(personal or message)
             except Exception as e:
                 logger.error(f"Error broadcasting to client: {e}")
                 disconnected.append(connection)

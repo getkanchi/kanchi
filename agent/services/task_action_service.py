@@ -1092,7 +1092,9 @@ class TaskActionService:
     def _broadcast(self, detail: TaskActionDetail) -> None:
         if not self.connection_manager:
             return
-        event = TaskActionWebSocketEvent(**detail.model_dump())
+        event = TaskActionWebSocketEvent(
+            **detail.model_dump(), initiated_session_id=detail.initiated_session_id
+        )
         queue_method = getattr(self.connection_manager, "queue_task_action_broadcast", None)
         if queue_method:
             queue_method(event)
