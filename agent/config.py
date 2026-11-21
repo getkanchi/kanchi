@@ -146,6 +146,10 @@ class Config:
     )
     access_token_lifetime_minutes: int = int(os.getenv("ACCESS_TOKEN_LIFETIME_MINUTES", 30))
     refresh_token_lifetime_hours: int = int(os.getenv("REFRESH_TOKEN_LIFETIME_HOURS", 24))
+    # Absolute limit from sign-in; refreshing cannot extend a session past it.
+    session_max_lifetime_hours: int = field(
+        default_factory=lambda: int(os.getenv("SESSION_MAX_LIFETIME_HOURS", 168))
+    )
 
     # OAuth settings
     oauth_redirect_base_url: str | None = os.getenv("OAUTH_REDIRECT_BASE_URL")

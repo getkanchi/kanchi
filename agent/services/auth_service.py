@@ -230,6 +230,11 @@ class AuthService:
     # Token lifecycle
     def refresh_tokens(self, refresh_token: str) -> LoginResult:
         session_db = self.authenticate_refresh_token(refresh_token)
+        signed_in_at = self.auth_manager.signed_in_at(
+            self.auth_manager.decode_refresh_token(refresh_token)
+        )
+        if self.auth_manager.session_deadline(signed_in_at) <= datetime.now(UTC):
+            raise AuthError("Session reached its maximum lifetime; sign in again")
         user = self.session.query(UserDB).filter(UserDB.id == session_db.user_id).first()
         if not user:
             raise AuthError("User not found for session")
@@ -238,10 +243,12 @@ class AuthService:
             user_id=user.id,
             session_id=session_db.session_id,
             scopes=tuple(session_db.token_scopes or ()),
+            signed_in_at=signed_in_at,
         )
         new_refresh_token, refresh_exp = self.auth_manager.create_refresh_token(
             user_id=user.id,
             session_id=session_db.session_id,
+            signed_in_at=signed_in_at,
         )
 
         session_db.access_token_hash = self.auth_manager.token_manager.hash_token(access_token)

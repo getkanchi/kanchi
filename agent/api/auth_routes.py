@@ -30,6 +30,7 @@ from security.auth import (
     AuthError,
 )
 from security.rate_limit import LoginRateLimiter
+from security.tokens import TokenError
 from services import AuthService
 
 logger = logging.getLogger(__name__)
@@ -130,7 +131,7 @@ def create_router(app_state) -> APIRouter:
     ):
         try:
             result = auth_service.refresh_tokens(payload.refresh_token)
-        except AuthError as exc:
+        except (AuthError, TokenError) as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
         return _login_result_to_response(result)

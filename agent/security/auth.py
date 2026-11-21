@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 
@@ -231,24 +231,56 @@ class AuthManager:
         return resolved
 
     # Token helpers
+    # Session lifetime
+    def session_deadline(self, signed_in_at: datetime) -> datetime:
+        """The moment a session signed in at `signed_in_at` ends, however often it refreshes."""
+        return signed_in_at + timedelta(hours=self.config.session_max_lifetime_hours or 168)
+
+    @staticmethod
+    def signed_in_at(payload: TokenPayload) -> datetime:
+        """Sign-in time carried by a refresh token (`ath`); its issue time for older tokens."""
+        value = payload.raw.get("ath")
+        try:
+            return datetime.fromtimestamp(int(value), tz=UTC) if value else payload.issued_at
+        except (TypeError, ValueError):
+            return payload.issued_at
+
+    def _lifetime(self, lifetime: timedelta, signed_in_at: datetime | None) -> timedelta:
+        if signed_in_at is None:
+            return lifetime
+        remaining = self.session_deadline(signed_in_at) - datetime.now(UTC)
+        return max(timedelta(seconds=1), min(lifetime, remaining))
+
     def create_access_token(
-        self, user_id: str, session_id: str, scopes: tuple[str, ...] = ()
+        self,
+        user_id: str,
+        session_id: str,
+        scopes: tuple[str, ...] = (),
+        signed_in_at: datetime | None = None,
     ) -> tuple[str, datetime]:
         return self.token_manager.create_token(
             token_type="access",
             user_id=user_id,
             session_id=session_id,
-            expires_in=timedelta(minutes=self.config.access_token_lifetime_minutes or 30),
+            expires_in=self._lifetime(
+                timedelta(minutes=self.config.access_token_lifetime_minutes or 30), signed_in_at
+            ),
             scopes=scopes,
         )
 
-    def create_refresh_token(self, user_id: str, session_id: str) -> tuple[str, datetime]:
+    def create_refresh_token(
+        self, user_id: str, session_id: str, signed_in_at: datetime | None = None
+    ) -> tuple[str, datetime]:
+        signed_in_at = signed_in_at or datetime.now(UTC)
         return self.token_manager.create_token(
             token_type="refresh",
             user_id=user_id,
             session_id=session_id,
-            expires_in=timedelta(hours=self.config.refresh_token_lifetime_hours or 24),
+            expires_in=self._lifetime(
+                timedelta(hours=self.config.refresh_token_lifetime_hours or 24), signed_in_at
+            ),
             scopes=(),
+            extra={"ath": int(signed_in_at.timestamp())},
         )
 
     def decode_access_token(self, token: str) -> TokenPayload:
