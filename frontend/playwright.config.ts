@@ -1,3 +1,7 @@
+// Full-stack browser tests (tests/e2e): starts the local sandbox through
+// scripts/local.py (Redis in Docker, Celery worker, FastAPI, Nuxt, OAuth fixture).
+// Run with: npm run test:e2e (or make test-e2e). Specs that mock the API live in
+// tests/e2e-mocked and run with playwright.mocked.config.ts.
 import { defineConfig, devices } from '@playwright/test'
 
 const baseURL = process.env.KANCHI_E2E_BASE_URL || 'http://127.0.0.1:13010'

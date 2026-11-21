@@ -1,13 +1,10 @@
-// Requires a frontend server at TEST_BASE_URL (default: http://127.0.0.1:3000).
 import { test, expect } from '@playwright/test'
-
-const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000'
 
 for (const action of [
   { type: 'task.retry', params: { delay_seconds: 10 }, continue_on_failure: true },
   { type: 'slack.notify', params: { config_id: 'slack', channel: '#original', template: 'Task failed' }, continue_on_failure: true },
 ]) {
-  test(`Cancel discards ${action.type} parameters; Save keeps them`, async ({ page }) => {
+  test(`Cancel discards ${action.type} parameters; Save keeps them`, async ({ page, baseURL }) => {
     const workflow = {
       id: 'test', name: 'Cancel regression', enabled: true, priority: 100, cooldown_seconds: 0,
       trigger: { type: 'task.failed' }, actions: [action],
