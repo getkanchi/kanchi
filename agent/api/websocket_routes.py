@@ -1,11 +1,13 @@
 """WebSocket routes and related endpoints."""
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
 
 from config import Config
 from models import (
@@ -20,7 +22,7 @@ from models import (
     SubscriptionResponse,
     TaskEvent,
 )
-from security.auth import AuthError
+from security.auth import AuthenticatedUser, AuthError
 from security.tokens import TokenError
 from services.auth_service import AuthService
 
@@ -57,6 +59,42 @@ def _matches_filters(event_data: Any, filters: dict[str, Any]) -> bool:
     return True
 
 
+WS_AUTH_TIMEOUT_SECONDS = 5.0
+MAX_STORED_EVENTS = 1000
+
+
+def stored_events_limit(value: Any) -> int:
+    """The client-supplied get_stored limit, between 1 and MAX_STORED_EVENTS."""
+    try:
+        limit = int(value) if value is not None else MAX_STORED_EVENTS
+    except (TypeError, ValueError):
+        limit = MAX_STORED_EVENTS
+    return max(1, min(limit, MAX_STORED_EVENTS))
+
+
+def _bearer(websocket: WebSocket) -> str | None:
+    auth_header = websocket.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        return auth_header[len("Bearer ") :].strip() or None
+    return None
+
+
+async def _receive_auth_token(websocket: WebSocket) -> str | None:
+    """Wait for {"type": "auth", "token": ...} as the first message; None if it is not."""
+    try:
+        data = await asyncio.wait_for(websocket.receive_text(), timeout=WS_AUTH_TIMEOUT_SECONDS)
+    except (TimeoutError, WebSocketDisconnect, RuntimeError, KeyError):
+        return None
+    try:
+        message = json.loads(data)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(message, dict) or message.get("type") != "auth":
+        return None
+    token = message.get("token")
+    return token if isinstance(token, str) and token else None
+
+
 def create_router(app_state) -> APIRouter:
     """Create websocket router with dependency injection."""
     router = APIRouter(tags=["websocket"])
@@ -70,34 +108,39 @@ def create_router(app_state) -> APIRouter:
             await websocket.close(code=1011, reason="Server not initialized")
             return
 
-        if config.auth_enabled:
-            token = websocket.query_params.get("token")
-            if not token:
-                auth_header = websocket.headers.get("Authorization")
-                if auth_header and auth_header.startswith("Bearer "):
-                    token = auth_header[len("Bearer ") :].strip()
-            if not token:
-                await websocket.close(code=4401, reason="Authentication required")
-                return
+        manager = app_state.connection_manager
+        if len(manager.active_connections) >= max(1, config.max_clients):
+            await websocket.accept()
+            logger.warning("WebSocket refused: MAX_WS_CLIENTS (%d) reached", config.max_clients)
+            await websocket.close(code=1013, reason="Too many connections")
+            return
 
+        if config.auth_enabled:
             if not app_state.auth_manager or not app_state.db_manager:
                 await websocket.close(code=1011, reason="Authentication not initialized")
                 return
 
-            try:
-                with app_state.db_manager.get_session() as session:
-                    auth_service = AuthService(session, app_state.auth_manager)
-                    auth_context = auth_service.authenticate_access_token(token)
-                    websocket.scope["auth_user"] = auth_context  # type: ignore[assignment]
-            except (AuthError, TokenError) as exc:
-                logger.warning("WebSocket authentication failed: %s", exc)
-                await websocket.close(code=4401, reason="Unauthorized")
+            await websocket.accept()
+            # Old clients put the token in the URL (which servers and proxies log); new ones
+            # send {"type": "auth", "token": ...} as their first message.
+            token = websocket.query_params.get("token") or _bearer(websocket)
+            expects_auth_message = not token
+            if expects_auth_message:
+                token = await _receive_auth_token(websocket)
+            auth_user = await authenticate(token) if token else None
+            if auth_user is None:
+                logger.warning("WebSocket authentication failed")
+                try:
+                    await websocket.close(code=4401, reason="Unauthorized")
+                except RuntimeError:
+                    pass  # the client already went away
                 return
-
-        auth_user = websocket.scope.get("auth_user")
-        await app_state.connection_manager.connect(
-            websocket, session_id=getattr(auth_user, "session_id", None)
-        )
+            websocket.scope["auth_user"] = auth_user  # type: ignore[assignment]
+            if expects_auth_message:
+                await websocket.send_text(json.dumps({"type": "auth_ok"}))
+            manager.register(websocket, session_id=auth_user.session_id)
+        else:
+            await manager.connect(websocket)
 
         welcome = ConnectionInfo(
             status="connected",
@@ -139,11 +182,23 @@ def create_router(app_state) -> APIRouter:
                     elif message.get("type") == "get_stored":
                         await handle_get_stored(websocket, message)
 
+                    # Any other type, including a late or unneeded "auth", is ignored.
+
                 except json.JSONDecodeError:
                     logger.error(f"Invalid JSON received: {data}")
 
         except WebSocketDisconnect:
             app_state.connection_manager.disconnect(websocket)
+
+    async def authenticate(token: str) -> AuthenticatedUser | None:
+        def check() -> AuthenticatedUser:
+            with app_state.db_manager.get_session() as session:
+                return AuthService(session, app_state.auth_manager).authenticate_access_token(token)
+
+        try:
+            return await run_in_threadpool(check)
+        except (AuthError, TokenError):
+            return None
 
     async def handle_set_mode(websocket: WebSocket, message: dict[str, Any]):
         """Handle set_mode WebSocket message."""
@@ -180,7 +235,7 @@ def create_router(app_state) -> APIRouter:
 
     async def handle_get_stored(websocket: WebSocket, message: dict[str, Any]):
         """Handle get_stored WebSocket message."""
-        limit = message.get("limit", 1000)
+        limit = stored_events_limit(message.get("limit"))
         events_sent = 0
 
         if app_state.db_manager:
