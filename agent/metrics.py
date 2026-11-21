@@ -90,9 +90,15 @@ class MetricsCollector:
         if task_event.event_type in COMPLETED_EVENT_TYPES or (
             task_event.event_type == EventType.TASK_RETRIED.value
         ):
+            with self._lock:
+                # task-started already moved a started task from prefetched to active.
+                was_prefetched = task_event.task_id in self._received_at
+                was_started = task_event.task_id in self._started_at
             self._record_execution_duration(task_event, task_name, worker, ts)
-            self._update_active(worker, delta=-1)
-            self._update_prefetch(task_name, worker, delta=-1)
+            if was_started:
+                self._update_active(worker, delta=-1)
+            if was_prefetched:
+                self._update_prefetch(task_name, worker, delta=-1)
             self._clear_tracking(task_event.task_id)
 
     def record_worker_event(self, worker_event: WorkerEvent):
