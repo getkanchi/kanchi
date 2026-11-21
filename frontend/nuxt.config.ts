@@ -21,9 +21,16 @@ export default defineNuxtConfig({
     },
   },
   modules: [
+    '@nuxt/eslint',
     '@nuxtjs/tailwindcss',
     '@pinia/nuxt',
   ],
+  eslint: {
+    config: {
+      // Matches the existing code: single quotes, no semicolons.
+      stylistic: { quotes: 'single', semi: false, braceStyle: '1tbs', arrowParens: false, commaDangle: 'always-multiline' },
+    },
+  },
   // The local sandbox keeps UI, API and OAuth callbacks on one origin.
   // Its WebSocket connects directly to FastAPI because Nitro devProxy handles HTTP.
   nitro: {
