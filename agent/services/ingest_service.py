@@ -206,12 +206,46 @@ class IngestService:
         self.tasks._bulk_enrich_with_retry_info(events)
         rows = self._inherit_and_build_rows(events, stored)
 
-        self.session.add_all(rows)
-        self.session.flush()  # Assigns the event ids task_latest refers to.
+        self._insert_events(rows)
 
         self._write_latest(events, rows, stored, renamed)
         DailyStatsService(self.session).apply_events(events)
         result.task_envelopes = fresh
+
+    def _insert_events(self, rows: list[dict[str, Any]]) -> None:
+        """Insert the events in arrival order and put each one's id into its row.
+
+        PostgreSQL: one INSERT ... RETURNING per chunk, ids in parameter order.
+        SQLite and MySQL: one multi-row INSERT per chunk, then the chunk's ids read
+        back (SQLAlchemy would insert row by row to get ordered ids there). Only the
+        ingest writer inserts events, so the last ids are this chunk's; that is checked
+        against the rows, and a mismatch fails the batch, which is then written one
+        event at a time, where the driver reports each id.
+        """
+        table = TaskEventDB.__table__
+        dialect = self.session.get_bind().dialect
+        for chunk in _chunks(rows):
+            if len(chunk) == 1:
+                result = self.session.execute(table.insert(), chunk[0])
+                chunk[0]["id"] = result.inserted_primary_key[0]
+            elif dialect.name == "postgresql":
+                statement = table.insert().returning(table.c.id, sort_by_parameter_order=True)
+                ids = self.session.execute(statement, chunk).scalars().all()
+                for row, event_id in zip(chunk, ids, strict=True):
+                    row["id"] = event_id
+            else:
+                self.session.execute(table.insert(), chunk)
+                inserted = self.session.execute(
+                    select(table.c.id, table.c.task_id, table.c.event_type)
+                    .order_by(table.c.id.desc())
+                    .limit(len(chunk))
+                ).all()[::-1]
+                if [(r.task_id, r.event_type) for r in inserted] != [
+                    (row["task_id"], row["event_type"]) for row in chunk
+                ]:
+                    raise RuntimeError("Inserted events and their ids do not line up")
+                for row, stored in zip(chunk, inserted, strict=True):
+                    row["id"] = stored.id
 
     def _load_latest(self, task_ids: set[str]) -> dict[str, _Stored]:
         table = TaskLatestDB.__table__
@@ -310,7 +344,7 @@ class IngestService:
 
     def _inherit_and_build_rows(
         self, events: list[TaskEvent], stored: dict[str, _Stored]
-    ) -> list[TaskEventDB]:
+    ) -> list[dict[str, Any]]:
         """Fill routing and arguments from the task's earlier events; build the rows.
 
         Earlier events are those of the batch that came before, then the stored latest
@@ -358,7 +392,7 @@ class IngestService:
             event.queue = queue
             event.args = args
             event.kwargs = kwargs
-            rows.append(self.tasks._create_task_event_db(event, routing_key, queue, args, kwargs))
+            rows.append(self.tasks._task_event_row(event, routing_key, queue, args, kwargs))
         return rows
 
     @staticmethod
@@ -374,12 +408,12 @@ class IngestService:
     def _write_latest(
         self,
         events: list[TaskEvent],
-        rows: list[TaskEventDB],
+        rows: list[dict[str, Any]],
         stored: dict[str, _Stored],
         renamed: set[str],
     ) -> None:
         """Advance task_latest once per task, by Celery's state precedence."""
-        per_task: dict[str, list[tuple[TaskEvent, TaskEventDB]]] = {}
+        per_task: dict[str, list[tuple[TaskEvent, dict[str, Any]]]] = {}
         for event, row in zip(events, rows, strict=True):
             per_task.setdefault(event.task_id, []).append((event, row))
 
@@ -390,7 +424,7 @@ class IngestService:
             latest = stored.get(task_id)
             current_type = latest.event_type if latest else None
             current_time = as_utc(latest.timestamp) if latest else None
-            winner: TaskEventDB | None = None
+            winner: dict[str, Any] | None = None
             for event, row in entries:
                 if supersedes(
                     event.event_type, as_utc(event.timestamp), current_type, current_time
@@ -452,14 +486,14 @@ class IngestService:
                 .values(task_name=name)
             )
 
-    def _fill(self, data: dict[str, Any], donors: list[TaskEventDB]) -> list[str]:
+    def _fill(self, data: dict[str, Any], donors: list[dict[str, Any]]) -> list[str]:
         """Fill missing fields of ``data`` from ``donors``; return the names filled."""
         changed = []
         for name in _FILLABLE:
             if not self._missing(name, data.get(name)):
                 continue
             for donor in donors:
-                value = getattr(donor, name)
+                value = donor[name]
                 if not self._missing(name, value):
                     data[name] = value
                     changed.append(name)
@@ -478,9 +512,9 @@ class IngestService:
         return value is None
 
     @staticmethod
-    def _latest_data(row: TaskEventDB) -> dict[str, Any]:
-        data = {name: getattr(row, name) for name in _LATEST_FROM_EVENT if name != "event_id"}
-        data["event_id"] = row.id
-        data["timestamp"] = as_utc(row.timestamp)
-        data["orphaned_at"] = as_utc(row.orphaned_at)
+    def _latest_data(row: dict[str, Any]) -> dict[str, Any]:
+        data = {name: row[name] for name in _LATEST_FROM_EVENT if name != "event_id"}
+        data["event_id"] = row["id"]
+        data["timestamp"] = as_utc(row["timestamp"])
+        data["orphaned_at"] = as_utc(row["orphaned_at"])
         return data

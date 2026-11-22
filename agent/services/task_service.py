@@ -435,59 +435,52 @@ class TaskService:
             return len(value) == 0
         return False
 
-    def _create_task_event_db(
+    def _task_event_row(
         self, task_event: TaskEvent, routing_key: str, queue: str, args: Any, kwargs: Any
-    ) -> TaskEventDB:
-        """
-        Create a TaskEventDB model from a TaskEvent.
+    ) -> dict[str, Any]:
+        """The task_events row for ``task_event``, with routing and arguments resolved.
 
-        Args:
-            task_event: Source task event
-            routing_key: Resolved routing key
-            queue: Resolved queue
-            args: Parsed args
-            kwargs: Parsed kwargs
-
-        Returns:
-            TaskEventDB instance ready for insertion
+        Every column but ``id`` is present, so rows can go into one multi-row insert.
         """
-        return TaskEventDB(
-            task_id=task_event.task_id,
-            task_name=task_event.task_name,
-            event_type=task_event.event_type,
-            timestamp=task_event.timestamp,
-            hostname=task_event.hostname,
-            worker_name=task_event.worker_name,
-            queue=queue,
-            exchange=task_event.exchange,
-            routing_key=routing_key,
-            root_id=task_event.root_id,
-            parent_id=task_event.parent_id,
-            args=args,
-            kwargs=kwargs,
-            retries=task_event.retries,
-            eta=task_event.eta,
-            expires=task_event.expires,
-            result=(
+        return {
+            "task_id": task_event.task_id,
+            "task_name": task_event.task_name,
+            "event_type": task_event.event_type,
+            "timestamp": task_event.timestamp,
+            "hostname": task_event.hostname,
+            "worker_name": task_event.worker_name,
+            "queue": queue,
+            "exchange": task_event.exchange,
+            "routing_key": routing_key,
+            "root_id": task_event.root_id,
+            "parent_id": task_event.parent_id,
+            "args": args,
+            "kwargs": kwargs,
+            "retries": task_event.retries,
+            "eta": task_event.eta,
+            "expires": task_event.expires,
+            "result": (
                 task_event.result
                 if isinstance(task_event.result, (list, dict))
                 else str(task_event.result)
                 if task_event.result
                 else None
             ),
-            runtime=task_event.runtime,
-            exception=task_event.exception,
-            traceback=task_event.traceback,
-            retry_of=task_event.retry_of.task_id if task_event.retry_of else None,
-            retried_by=(
+            "runtime": task_event.runtime,
+            "exception": task_event.exception,
+            "traceback": task_event.traceback,
+            "retry_of": task_event.retry_of.task_id if task_event.retry_of else None,
+            "retried_by": (
                 json.dumps([t.task_id for t in task_event.retried_by])
                 if task_event.retried_by
                 else None
             ),
-            is_retry=task_event.is_retry,
-            has_retries=task_event.has_retries,
-            retry_count=task_event.retry_count,
-        )
+            "is_retry": task_event.is_retry,
+            "has_retries": task_event.has_retries,
+            "retry_count": task_event.retry_count,
+            "is_orphan": False,
+            "orphaned_at": None,
+        }
 
     def set_task_resolution(self, task_id: str, resolved_by: str | None = None) -> TaskResolutionDB:
         """
