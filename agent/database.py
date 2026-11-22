@@ -1,5 +1,6 @@
 """Database models and session management for Kanchi."""
 
+import datetime as dt
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,7 +10,6 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
-    Column,
     Date,
     DateTime,
     Float,
@@ -23,14 +23,22 @@ from sqlalchemy import (
     create_engine,
     event,
 )
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Session, relationship, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
 from sqlalchemy.pool import NullPool
 
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    """Declarative base of every Kanchi model."""
 
 
-def utc_now():
+def utc_now() -> datetime:
     """Return current UTC time with timezone info."""
     return datetime.now(UTC)
 
@@ -73,7 +81,7 @@ def as_utc(dt: datetime | None) -> datetime | None:
     return dt.astimezone(UTC)
 
 
-def ensure_utc_isoformat(dt: datetime) -> str:
+def ensure_utc_isoformat(dt: datetime | None) -> str | None:
     """
     Convert datetime to ISO format string with UTC timezone.
     If datetime is naive, assume it's UTC and add timezone info.
@@ -86,44 +94,53 @@ def ensure_utc_isoformat(dt: datetime) -> str:
     return dt.isoformat()
 
 
-class TaskEventDB(Base):
+class TaskEventColumns:
+    """The event columns that ``task_events`` and its per-task snapshot ``task_latest`` share.
+
+    Declarative places a class's own columns before the ones it inherits, so each table keeps
+    its column order: its keys first, then these.
+    """
+
+    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    event_type: Mapped[str] = mapped_column(String(50), index=True)
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    hostname: Mapped[str | None] = mapped_column(String(255))
+    worker_name: Mapped[str | None] = mapped_column(String(255))
+    queue: Mapped[str | None] = mapped_column(String(255))
+    exchange: Mapped[str | None] = mapped_column(String(255))
+    routing_key: Mapped[str | None] = mapped_column(String(255))
+
+    root_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(255), index=True)
+
+    args: Mapped[Any | None] = mapped_column(JSON)
+    kwargs: Mapped[Any | None] = mapped_column(JSON)
+    retries: Mapped[int | None] = mapped_column(Integer, default=0)
+    eta: Mapped[str | None] = mapped_column(String(50))
+    expires: Mapped[str | None] = mapped_column(String(50))
+
+    result: Mapped[Any | None] = mapped_column(JSON)
+    runtime: Mapped[float | None] = mapped_column(Float)
+    exception: Mapped[str | None] = mapped_column(Text)
+    traceback: Mapped[str | None] = mapped_column(Text)
+
+    retry_of: Mapped[str | None] = mapped_column(String(255), index=True)
+    retried_by: Mapped[str | None] = mapped_column(Text)  # JSON-serialised list of task IDs
+    is_retry: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    has_retries: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    retry_count: Mapped[int | None] = mapped_column(Integer, default=0)
+
+    is_orphan: Mapped[bool | None] = mapped_column(Boolean, default=False, index=True)
+    orphaned_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class TaskEventDB(TaskEventColumns, Base):
     """SQLAlchemy model for task events."""
 
     __tablename__ = "task_events"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    task_id = Column(String(255), nullable=False, index=True)
-    task_name = Column(String(255), index=True)
-    event_type = Column(String(50), nullable=False, index=True)
-    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
-    hostname = Column(String(255))
-    worker_name = Column(String(255))
-    queue = Column(String(255))
-    exchange = Column(String(255))
-    routing_key = Column(String(255))
-
-    root_id = Column(String(255), index=True)
-    parent_id = Column(String(255), index=True)
-
-    args = Column(JSON)
-    kwargs = Column(JSON)
-    retries = Column(Integer, default=0)
-    eta = Column(String(50))
-    expires = Column(String(50))
-
-    result = Column(JSON)
-    runtime = Column(Float)
-    exception = Column(Text)
-    traceback = Column(Text)
-
-    retry_of = Column(String(255), index=True)
-    retried_by = Column(Text)  # JSON serialized list
-    is_retry = Column(Boolean, default=False)
-    has_retries = Column(Boolean, default=False)
-    retry_count = Column(Integer, default=0)
-
-    is_orphan = Column(Boolean, default=False, index=True)
-    orphaned_at = Column(type_=UTCDateTime())
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(255), index=True)
 
     __table_args__ = (
         Index("idx_task_timestamp", "task_id", "timestamp"),
@@ -176,14 +193,14 @@ class TaskProgressDB(Base):
 
     __tablename__ = "task_progress_events"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    task_id = Column(String(255), nullable=False, index=True)
-    task_name = Column(String(255), index=True)
-    progress = Column(Float, nullable=False)
-    step_key = Column(String(255))
-    message = Column(Text)
-    meta = Column(JSON)
-    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True, default=utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(255), index=True)
+    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    progress: Mapped[float] = mapped_column(Float)
+    step_key: Mapped[str | None] = mapped_column(String(255))
+    message: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[Any | None] = mapped_column(JSON)
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True, default=utc_now)
 
     __table_args__ = (Index("idx_progress_task_ts", "task_id", "timestamp"),)
 
@@ -204,13 +221,13 @@ class TaskProgressLatestDB(Base):
 
     __tablename__ = "task_progress_latest"
 
-    task_id = Column(String(255), primary_key=True)
-    task_name = Column(String(255), index=True)
-    progress = Column(Float, nullable=False)
-    step_key = Column(String(255))
-    message = Column(Text)
-    meta = Column(JSON)
-    updated_at = Column(type_=UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    progress: Mapped[float] = mapped_column(Float)
+    step_key: Mapped[str | None] = mapped_column(String(255))
+    message: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[Any | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (Index("idx_progress_latest_updated", "updated_at"),)
 
@@ -231,10 +248,10 @@ class TaskStepsDB(Base):
 
     __tablename__ = "task_steps"
 
-    task_id = Column(String(255), primary_key=True)
-    task_name = Column(String(255), index=True)
-    steps = Column(JSON, nullable=False)
-    defined_at = Column(type_=UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    steps: Mapped[Any] = mapped_column(JSON, nullable=False)
+    defined_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (Index("idx_task_steps_defined", "defined_at"),)
 
@@ -247,7 +264,7 @@ class TaskStepsDB(Base):
         }
 
 
-class TaskLatestDB(Base):
+class TaskLatestDB(TaskEventColumns, Base):
     """
     Snapshot of the latest event per task for high-performance aggregated queries.
 
@@ -258,43 +275,12 @@ class TaskLatestDB(Base):
 
     __tablename__ = "task_latest"
 
-    task_id = Column(String(255), primary_key=True)
-    event_id = Column(Integer, nullable=False)
-
-    task_name = Column(String(255), index=True)
-    event_type = Column(String(50), nullable=False, index=True)
-    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
-    hostname = Column(String(255))
-    worker_name = Column(String(255))
-    queue = Column(String(255))
-    exchange = Column(String(255))
-    routing_key = Column(String(255))
-
-    root_id = Column(String(255), index=True)
-    parent_id = Column(String(255), index=True)
-
-    args = Column(JSON)
-    kwargs = Column(JSON)
-    retries = Column(Integer, default=0)
-    eta = Column(String(50))
-    expires = Column(String(50))
-
-    result = Column(JSON)
-    runtime = Column(Float)
-    exception = Column(Text)
-    traceback = Column(Text)
-
-    retry_of = Column(String(255), index=True)
-    retried_by = Column(Text)  # JSON serialized list of task IDs
-    is_retry = Column(Boolean, default=False)
-    has_retries = Column(Boolean, default=False)
-    retry_count = Column(Integer, default=0)
-
-    is_orphan = Column(Boolean, default=False, index=True)
-    orphaned_at = Column(type_=UTCDateTime())
-    resolved = Column(Boolean, default=False, nullable=False)
-    resolved_at = Column(type_=UTCDateTime())
-    resolved_by = Column(String(255))
+    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer)
+    # sort_order places these after the shared columns, where the table has them.
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False, sort_order=1)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), sort_order=1)
+    resolved_by: Mapped[str | None] = mapped_column(String(255), sort_order=1)
 
     __table_args__ = (
         Index("idx_task_latest_timestamp", "timestamp", "task_id"),
@@ -309,10 +295,10 @@ class TaskResolutionDB(Base):
 
     __tablename__ = "task_resolutions"
 
-    task_id = Column(String(255), primary_key=True)
-    resolved = Column(Boolean, default=True, nullable=False)
-    resolved_at = Column(type_=UTCDateTime())
-    resolved_by = Column(String(255))
+    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    resolved: Mapped[bool] = mapped_column(Boolean, default=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    resolved_by: Mapped[str | None] = mapped_column(String(255))
 
     __table_args__ = (Index("idx_task_resolved_flag", "resolved"),)
 
@@ -322,26 +308,28 @@ class TaskActionDB(Base):
 
     __tablename__ = "task_actions"
 
-    id = Column(String(36), primary_key=True)
-    action_type = Column(String(50), nullable=False, index=True)
-    status = Column(String(50), nullable=False, index=True)
-    initiated_by_user_id = Column(String(36), index=True)
-    initiated_by = Column(String(255))
-    initiated_session_id = Column(String(36), index=True)
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
-    started_at = Column(type_=UTCDateTime())
-    completed_at = Column(type_=UTCDateTime(), index=True)
-    original_task_ids = Column(JSON, nullable=False)
-    selection_size = Column(Integer, default=0, nullable=False)
-    item_total = Column(Integer, default=0, nullable=False)
-    item_changed = Column(Integer, default=0, nullable=False)
-    item_noop = Column(Integer, default=0, nullable=False)
-    item_created = Column(Integer, default=0, nullable=False)
-    item_skipped = Column(Integer, default=0, nullable=False)
-    item_failed = Column(Integer, default=0, nullable=False)
-    summary = Column(JSON)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    action_type: Mapped[str] = mapped_column(String(50), index=True)
+    status: Mapped[str] = mapped_column(String(50), index=True)
+    initiated_by_user_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    initiated_by: Mapped[str | None] = mapped_column(String(255))
+    initiated_session_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
+    original_task_ids: Mapped[Any] = mapped_column(JSON, nullable=False)
+    selection_size: Mapped[int] = mapped_column(Integer, default=0)
+    item_total: Mapped[int] = mapped_column(Integer, default=0)
+    item_changed: Mapped[int] = mapped_column(Integer, default=0)
+    item_noop: Mapped[int] = mapped_column(Integer, default=0)
+    item_created: Mapped[int] = mapped_column(Integer, default=0)
+    item_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    item_failed: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[Any | None] = mapped_column(JSON)
 
-    items = relationship("TaskActionItemDB", back_populates="action", cascade="all, delete-orphan")
+    items: Mapped[list["TaskActionItemDB"]] = relationship(
+        back_populates="action", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("idx_task_actions_type_created", "action_type", "created_at"),
@@ -355,28 +343,28 @@ class TaskActionItemDB(Base):
 
     __tablename__ = "task_action_items"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    action_id = Column(
-        String(36), ForeignKey("task_actions.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    action_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("task_actions.id", ondelete="CASCADE"), index=True
     )
-    original_task_id = Column(String(255), nullable=False, index=True)
-    original_task_name = Column(String(255))
-    outcome = Column(String(50), nullable=False, index=True)
-    reason_code = Column(String(100))
-    reason = Column(Text)
-    rerun_task_id = Column(String(255), index=True)
-    rerun_task_name = Column(String(255))
-    attempted_task_id = Column(String(255), index=True)
-    submitted_args = Column(JSON)
-    submitted_kwargs = Column(JSON)
-    rerun_kind = Column(String(50), index=True)
-    skip_category = Column(String(50), index=True)
-    review_fingerprint = Column(String(128))
-    target_queue = Column(String(255))
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    original_task_id: Mapped[str] = mapped_column(String(255), index=True)
+    original_task_name: Mapped[str | None] = mapped_column(String(255))
+    outcome: Mapped[str] = mapped_column(String(50), index=True)
+    reason_code: Mapped[str | None] = mapped_column(String(100))
+    reason: Mapped[str | None] = mapped_column(Text)
+    rerun_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    rerun_task_name: Mapped[str | None] = mapped_column(String(255))
+    attempted_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    submitted_args: Mapped[Any | None] = mapped_column(JSON)
+    submitted_kwargs: Mapped[Any | None] = mapped_column(JSON)
+    rerun_kind: Mapped[str | None] = mapped_column(String(50), index=True)
+    skip_category: Mapped[str | None] = mapped_column(String(50), index=True)
+    review_fingerprint: Mapped[str | None] = mapped_column(String(128))
+    target_queue: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
-    action = relationship("TaskActionDB", back_populates="items")
+    action: Mapped["TaskActionDB"] = relationship(back_populates="items")
 
     __table_args__ = (Index("idx_task_action_items_action_outcome", "action_id", "outcome"),)
 
@@ -386,12 +374,14 @@ class TaskRerunRelationshipDB(Base):
 
     __tablename__ = "task_rerun_relationships"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    original_task_id = Column(String(255), nullable=False, index=True)
-    rerun_task_id = Column(String(255), nullable=False, unique=True, index=True)
-    action_id = Column(String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True)
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
-    created_by = Column(String(255))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    original_task_id: Mapped[str] = mapped_column(String(255), index=True)
+    rerun_task_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    action_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
+    created_by: Mapped[str | None] = mapped_column(String(255))
 
     __table_args__ = (Index("idx_task_rerun_original_created", "original_task_id", "created_at"),)
 
@@ -401,13 +391,13 @@ class WorkerEventDB(Base):
 
     __tablename__ = "worker_events"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    hostname = Column(String(255), nullable=False, index=True)
-    event_type = Column(String(50), nullable=False)
-    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
-    status = Column(String(50))
-    active_tasks = Column(JSON)
-    processed = Column(Integer, default=0)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    hostname: Mapped[str] = mapped_column(String(255), index=True)
+    event_type: Mapped[str] = mapped_column(String(50))
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    status: Mapped[str | None] = mapped_column(String(50))
+    active_tasks: Mapped[Any | None] = mapped_column(JSON)
+    processed: Mapped[int | None] = mapped_column(Integer, default=0)
 
     __table_args__ = (
         Index("idx_worker_status", "hostname", "event_type", "timestamp"),
@@ -431,13 +421,15 @@ class RetryRelationshipDB(Base):
 
     __tablename__ = "retry_relationships"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    task_id = Column(String(255), nullable=False, unique=True, index=True)
-    original_id = Column(String(255), nullable=False, index=True)
-    retry_chain = Column(JSON)  # List of task IDs in retry chain
-    total_retries = Column(Integer, default=0)
-    created_at = Column(type_=UTCDateTime(), default=utc_now)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    original_id: Mapped[str] = mapped_column(String(255), index=True)
+    retry_chain: Mapped[Any | None] = mapped_column(JSON)  # List of task IDs in retry chain
+    total_retries: Mapped[int | None] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now
+    )
 
     __table_args__ = (Index("idx_retry_bulk_lookup", "task_id", "original_id"),)
 
@@ -447,15 +439,15 @@ class TaskRegistryDB(Base):
 
     __tablename__ = "task_registry"
 
-    id = Column(String(36), primary_key=True)  # UUID
-    name = Column(String(255), unique=True, nullable=False, index=True)
-    human_readable_name = Column(String(255))
-    description = Column(Text)
-    tags = Column(JSON)  # Array of strings
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    first_seen = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    last_seen = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    human_readable_name: Mapped[str | None] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    tags: Mapped[Any | None] = mapped_column(JSON)  # Array of strings
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
     __table_args__ = (
         Index("idx_task_name_lookup", "name"),
@@ -482,35 +474,35 @@ class TaskDailyStatsDB(Base):
 
     __tablename__ = "task_daily_stats"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    task_name = Column(String(255), nullable=False, index=True)
-    date = Column(Date, nullable=False, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_name: Mapped[str] = mapped_column(String(255), index=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
 
     # Execution counts
-    total_executions = Column(Integer, default=0)
-    succeeded = Column(Integer, default=0)
-    failed = Column(Integer, default=0)
-    pending = Column(Integer, default=0)
-    retried = Column(Integer, default=0)
-    revoked = Column(Integer, default=0)
-    orphaned = Column(Integer, default=0)
+    total_executions: Mapped[int | None] = mapped_column(Integer, default=0)
+    succeeded: Mapped[int | None] = mapped_column(Integer, default=0)
+    failed: Mapped[int | None] = mapped_column(Integer, default=0)
+    pending: Mapped[int | None] = mapped_column(Integer, default=0)
+    retried: Mapped[int | None] = mapped_column(Integer, default=0)
+    revoked: Mapped[int | None] = mapped_column(Integer, default=0)
+    orphaned: Mapped[int | None] = mapped_column(Integer, default=0)
 
     # Performance metrics
-    avg_runtime = Column(Float)
-    min_runtime = Column(Float)
-    max_runtime = Column(Float)
+    avg_runtime: Mapped[float | None] = mapped_column(Float)
+    min_runtime: Mapped[float | None] = mapped_column(Float)
+    max_runtime: Mapped[float | None] = mapped_column(Float)
     # Never written (percentiles need every runtime of the day); not returned by the API.
-    p50_runtime = Column(Float)
-    p95_runtime = Column(Float)
-    p99_runtime = Column(Float)
+    p50_runtime: Mapped[float | None] = mapped_column(Float)
+    p95_runtime: Mapped[float | None] = mapped_column(Float)
+    p99_runtime: Mapped[float | None] = mapped_column(Float)
 
     # Timestamps
-    first_execution = Column(type_=UTCDateTime())
-    last_execution = Column(type_=UTCDateTime())
+    first_execution: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    last_execution: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     # Metadata
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (
         Index("idx_unique_task_date", "task_name", "date", unique=True),
@@ -543,21 +535,23 @@ class EnvironmentDB(Base):
 
     __tablename__ = "environments"
 
-    id = Column(String(36), primary_key=True)  # UUID
-    name = Column(String(255), unique=True, nullable=False, index=True)
-    description = Column(Text)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
 
     # Filter patterns (JSON arrays of wildcard patterns)
-    queue_patterns = Column(JSON)  # e.g., ["prod-*", "staging-queue-?"]
-    worker_patterns = Column(JSON)  # e.g., ["worker-*.prod.com", "celery@prod-*"]
+    queue_patterns: Mapped[Any | None] = mapped_column(JSON)  # e.g., ["prod-*", "staging-queue-?"]
+    worker_patterns: Mapped[Any | None] = mapped_column(
+        JSON
+    )  # e.g., ["worker-*.prod.com", "celery@prod-*"]
 
     # State
-    is_active = Column(Boolean, default=False, index=True)
-    is_default = Column(Boolean, default=False)
+    is_active: Mapped[bool | None] = mapped_column(Boolean, default=False, index=True)
+    is_default: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
     # Metadata
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (
         Index("idx_env_active", "is_active"),
@@ -584,18 +578,20 @@ class UserDB(Base):
 
     __tablename__ = "users"
 
-    id = Column(String(36), primary_key=True)
-    email = Column(String(255), unique=True, nullable=False, index=True)
-    name = Column(String(255))
-    provider = Column(String(50), nullable=False, index=True)
-    provider_account_id = Column(String(255), index=True)
-    avatar_url = Column(String(512))
-    is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    last_login_at = Column(type_=UTCDateTime())
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(255))
+    provider: Mapped[str] = mapped_column(String(50), index=True)
+    provider_account_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(512))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
-    sessions = relationship("UserSessionDB", back_populates="user", cascade="all, delete-orphan")
+    sessions: Mapped[list["UserSessionDB"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("idx_users_provider_email", "provider", "email"),
@@ -623,30 +619,34 @@ class UserSessionDB(Base):
 
     __tablename__ = "user_sessions"
 
-    session_id = Column(String(36), primary_key=True)  # UUID
+    session_id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
 
-    user_id = Column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
-    auth_provider = Column(String(50), index=True)
+    auth_provider: Mapped[str | None] = mapped_column(String(50), index=True)
 
-    access_token_hash = Column(String(128), index=True, nullable=True)
-    refresh_token_hash = Column(String(128), index=True, nullable=True)
-    access_token_expires_at = Column(type_=UTCDateTime())
-    refresh_token_expires_at = Column(type_=UTCDateTime())
-    token_scopes = Column(JSON, default=list)
+    access_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
+    refresh_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
+    access_token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    refresh_token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    token_scopes: Mapped[Any | None] = mapped_column(JSON, default=list)
 
     # User preferences
-    active_environment_id = Column(String(36), index=True)  # FK to environments.id (nullable)
-    preferences = Column(JSON, default=dict)  # Flexible JSON for various settings
+    active_environment_id: Mapped[str | None] = mapped_column(
+        String(36), index=True
+    )  # FK to environments.id (nullable)
+    preferences: Mapped[Any | None] = mapped_column(
+        JSON, default=dict
+    )  # Flexible JSON for various settings
 
     # Timestamps
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    last_active = Column(
-        type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False, index=True
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    last_active: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, index=True
     )
 
-    user = relationship("UserDB", back_populates="sessions")
+    user: Mapped["UserDB | None"] = relationship(back_populates="sessions")
 
     __table_args__ = (
         Index("idx_session_last_active", "last_active"),
@@ -674,37 +674,37 @@ class WorkflowDB(Base):
 
     __tablename__ = "workflows"
 
-    id = Column(String(36), primary_key=True)  # UUID
-    name = Column(String(255), nullable=False)
-    description = Column(Text)
-    enabled = Column(Boolean, default=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    enabled: Mapped[bool | None] = mapped_column(Boolean, default=True)
 
     # Trigger configuration
-    trigger_type = Column(String(50), nullable=False, index=True)
-    trigger_config = Column(JSON)
+    trigger_type: Mapped[str] = mapped_column(String(50), index=True)
+    trigger_config: Mapped[Any | None] = mapped_column(JSON)
 
     # Condition filters (JSON)
-    conditions = Column(JSON)
+    conditions: Mapped[Any | None] = mapped_column(JSON)
 
     # Actions to execute (JSON array)
-    actions = Column(JSON, nullable=False)
-    circuit_breaker_config = Column(JSON)
+    actions: Mapped[Any] = mapped_column(JSON, nullable=False)
+    circuit_breaker_config: Mapped[Any | None] = mapped_column(JSON)
 
     # Execution settings
-    priority = Column(Integer, default=100, index=True)
-    max_executions_per_hour = Column(Integer)
-    cooldown_seconds = Column(Integer, default=0)
+    priority: Mapped[int | None] = mapped_column(Integer, default=100, index=True)
+    max_executions_per_hour: Mapped[int | None] = mapped_column(Integer)
+    cooldown_seconds: Mapped[int | None] = mapped_column(Integer, default=0)
 
     # Metadata
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    created_by = Column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    created_by: Mapped[str | None] = mapped_column(String(255))
 
     # Statistics (denormalized for performance)
-    execution_count = Column(Integer, default=0)
-    last_executed_at = Column(type_=UTCDateTime())
-    success_count = Column(Integer, default=0)
-    failure_count = Column(Integer, default=0)
+    execution_count: Mapped[int | None] = mapped_column(Integer, default=0)
+    last_executed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    success_count: Mapped[int | None] = mapped_column(Integer, default=0)
+    failure_count: Mapped[int | None] = mapped_column(Integer, default=0)
 
     __table_args__ = (
         Index("idx_workflows_enabled", "enabled"),
@@ -742,32 +742,32 @@ class WorkflowExecutionDB(Base):
 
     __tablename__ = "workflow_executions"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    workflow_id = Column(String(36), nullable=False, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workflow_id: Mapped[str] = mapped_column(String(36), index=True)
 
     # Trigger context
-    triggered_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
-    trigger_type = Column(String(50), nullable=False, index=True)
-    trigger_event = Column(JSON, nullable=False)
+    triggered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
+    trigger_type: Mapped[str] = mapped_column(String(50), index=True)
+    trigger_event: Mapped[Any] = mapped_column(JSON, nullable=False)
 
     # Execution status
-    status = Column(
-        String(20), nullable=False, index=True
+    status: Mapped[str] = mapped_column(
+        String(20), index=True
     )  # "pending", "running", "completed", "failed", "rate_limited"
 
     # Results
-    actions_executed = Column(JSON)
-    error_message = Column(Text)
-    stack_trace = Column(Text)
+    actions_executed: Mapped[Any | None] = mapped_column(JSON)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    stack_trace: Mapped[str | None] = mapped_column(Text)
 
     # Performance
-    started_at = Column(type_=UTCDateTime())
-    completed_at = Column(type_=UTCDateTime())
-    duration_ms = Column(Integer)
-    circuit_breaker_key = Column(String(255), index=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    circuit_breaker_key: Mapped[str | None] = mapped_column(String(255), index=True)
 
     # Context for debugging
-    workflow_snapshot = Column(JSON)
+    workflow_snapshot: Mapped[Any | None] = mapped_column(JSON)
 
     __table_args__ = (
         Index("idx_workflow_exec_workflow_id", "workflow_id"),
@@ -803,24 +803,24 @@ class ActionConfigDB(Base):
 
     __tablename__ = "action_configs"
 
-    id = Column(String(36), primary_key=True)  # UUID
-    name = Column(String(255), unique=True, nullable=False, index=True)
-    description = Column(Text)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
 
     # Action type
-    action_type = Column(String(50), nullable=False, index=True)
+    action_type: Mapped[str] = mapped_column(String(50), index=True)
 
     # Configuration (encrypted sensitive fields)
-    config = Column(JSON, nullable=False)
+    config: Mapped[Any] = mapped_column(JSON, nullable=False)
 
     # Metadata
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    created_by = Column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    created_by: Mapped[str | None] = mapped_column(String(255))
 
     # Usage tracking
-    usage_count = Column(Integer, default=0)
-    last_used_at = Column(type_=UTCDateTime())
+    usage_count: Mapped[int | None] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     __table_args__ = (
         Index("idx_action_configs_action_type", "action_type"),
@@ -848,14 +848,14 @@ class AppSettingDB(Base):
 
     __tablename__ = "app_settings"
 
-    key = Column(String(255), primary_key=True)
-    value = Column(JSON, nullable=False)
-    value_type = Column(String(50), nullable=False, default="string")
-    label = Column(String(255))
-    description = Column(Text)
-    category = Column(String(100))
-    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON, nullable=False)
+    value_type: Mapped[str] = mapped_column(String(50), default="string")
+    label: Mapped[str | None] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (
         Index("idx_app_settings_category", "category"),
