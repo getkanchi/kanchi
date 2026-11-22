@@ -20,18 +20,36 @@
         />
         <div class="flex items-center gap-2 text-left">
           <span class="font-medium text-sm text-text-primary truncate">{{ title }}</span>
-          <div class="flex items-center gap-2 text-xs text-text-secondary">
-            <span class="flex items-center gap-1">
-              <span class="font-mono">{{ unresolvedCount }}{{ countIsLowerBound ? '+' : '' }}</span>
-              <span>{{ primaryLabel }}</span>
-            </span>
+          <div
+            class="flex items-center gap-2 text-xs text-text-secondary"
+            data-testid="issue-summary-counts"
+            :data-state="dataState"
+          >
             <span
-              v-if="recentCount > 0 && secondaryLabel"
-              class="flex items-center gap-1"
-            >
-              <span class="font-mono">{{ recentCount }}</span>
-              <span>{{ secondaryLabel }}</span>
-            </span>
+              v-if="dataState === 'loading'"
+              class="text-text-muted"
+            >Loading…</span>
+            <span
+              v-else-if="dataState === 'error'"
+              class="text-status-warning"
+            >Unavailable: {{ fetchError?.summary }}</span>
+            <template v-else>
+              <span class="flex items-center gap-1">
+                <span class="font-mono">{{ unresolvedCount }}{{ countIsLowerBound ? '+' : '' }}</span>
+                <span>{{ primaryLabel }}</span>
+              </span>
+              <span
+                v-if="recentCount > 0 && secondaryLabel"
+                class="flex items-center gap-1"
+              >
+                <span class="font-mono">{{ recentCount }}</span>
+                <span>{{ secondaryLabel }}</span>
+              </span>
+              <span
+                v-if="dataState === 'stale'"
+                class="text-status-warning"
+              >not refreshed since {{ loadedAt?.toLocaleTimeString() }}</span>
+            </template>
           </div>
         </div>
       </div>
@@ -316,10 +334,16 @@
                     />
                   </svg>
                   <p class="text-sm font-medium text-text-secondary">
-                    {{ emptyStateTitle }}
+                    {{ dataState === 'loading' ? 'Loading…' : dataState === 'error' ? 'Could not load this list' : emptyStateTitle }}
                   </p>
                   <p
-                    v-if="emptyStateDescription"
+                    v-if="dataState === 'error'"
+                    class="max-w-md text-xs text-status-warning"
+                  >
+                    {{ fetchError?.summary }}
+                  </p>
+                  <p
+                    v-else-if="emptyStateDescription && dataState !== 'loading'"
                     class="max-w-md text-xs text-text-muted"
                   >
                     {{ emptyStateDescription }}
@@ -441,6 +465,7 @@ import { IconButton, Select } from '~/components/common'
 import TaskDetailsSection from '~/components/common/TaskDetailsSection.vue'
 import { ChevronDown, ChevronRight, Loader2, ChevronsLeft, ChevronLeft, ChevronsRight, CheckCircle2 } from 'lucide-vue-next'
 import type { TaskEventResponse, RerunPreflightResponseDTO } from '~/services/apiClient'
+import type { RequestErrorInfo } from '~/utils/requestError'
 import { useTaskStatus } from '~/composables/useTaskStatus'
 import type { ParsedFilter } from '~/composables/useFilterParser'
 import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vue'
@@ -471,6 +496,10 @@ const props = withDefaults(defineProps<{
   ignoreResolved?: boolean
   /** The list holds only the newest failures, so counts are "at least". */
   countIsLowerBound?: boolean
+  /** When the list last loaded; null until the first success. Leave undefined if the caller does not track it. */
+  loadedAt?: Date | null
+  /** Why the last fetch failed. */
+  fetchError?: RequestErrorInfo | null
 }>(), {
   status: 'info',
   isLoading: false,
@@ -488,6 +517,8 @@ const props = withDefaults(defineProps<{
   hideWhenEmpty: false,
   ignoreResolved: false,
   countIsLowerBound: false,
+  loadedAt: undefined,
+  fetchError: null,
   showLookbackSelector: false,
   lookbackHours: null,
 })
@@ -521,7 +552,9 @@ const visibleTasks = computed(() => {
 
 const unresolvedCount = computed(() => visibleTasks.value.filter(task => !resolutionState(task).resolved).length)
 const totalCount = computed(() => visibleTasks.value.length)
-const shouldHideCard = computed(() => props.hideWhenEmpty && totalCount.value === 0)
+// A panel that hides when empty stays hidden while loading, but shows a failed load.
+const shouldHideCard = computed(() => props.hideWhenEmpty && totalCount.value === 0
+  && (dataState.value === 'ready' || dataState.value === 'loading'))
 
 type ResolvableTask = TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
 const resolutionState = (task: TaskEventResponse) => {
@@ -665,7 +698,19 @@ const recentCount = computed(() => {
   }).length
 })
 
+/**
+ * loading: nothing loaded yet; error: the fetch failed and nothing is loaded;
+ * stale: showing older data because the last refresh failed; ready: current.
+ * Zero is only shown (and only green) once the list has really loaded.
+ */
+const dataState = computed<'loading' | 'error' | 'stale' | 'ready'>(() => {
+  const loaded = props.loadedAt !== null
+  if (!loaded) return props.fetchError ? 'error' : 'loading'
+  return props.fetchError ? 'stale' : 'ready'
+})
+
 const statusDotPulse = computed(() => {
+  if (dataState.value === 'loading' || dataState.value === 'error') return false
   if (props.pulse !== null) {
     return props.pulse
   }
@@ -673,6 +718,9 @@ const statusDotPulse = computed(() => {
 })
 
 const effectiveStatus = computed(() => {
+  if (dataState.value === 'loading' || dataState.value === 'error') {
+    return 'muted'
+  }
   if (totalCount.value === 0) {
     return 'success'
   }

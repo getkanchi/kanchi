@@ -7,10 +7,18 @@
       @rerun-task="handleRerunTask"
     />
 
+    <DataFreshnessBanner
+      :errors="[tasksStore.listError, failedTasksStore.fetchError, workersStore.fetchError]"
+      :loaded-at="tasksStore.loadedAt"
+      @retry="refreshAll"
+    />
+
     <!-- Workers Overview -->
     <div class="mb-6 workers-section">
       <WorkerStatusSummary
         :workers="workersStore.workers"
+        :loaded-at="workersStore.loadedAt"
+        :fetch-error="workersStore.fetchError"
       />
     </div>
 
@@ -19,6 +27,8 @@
       <TaskIssueSummary
         :tasks="failedTasksStore.failedTasks"
         :count-is-lower-bound="failedTasksStore.isTruncated"
+        :loaded-at="failedTasksStore.lastFetchedAt"
+        :fetch-error="failedTasksStore.fetchError"
         :is-loading="failedTasksStore.isLoading"
         :status="failedCardStatus"
         :summary-variant="failedSummaryVariant"
@@ -95,6 +105,8 @@
 
       <TaskIssueSummary
         :tasks="uniqueOrphanedTasks"
+        :loaded-at="orphanTasksStore.loadedAt"
+        :fetch-error="orphanTasksStore.fetchError"
         :is-loading="orphanTasksStore.isLoading"
         :status="orphanCardStatus"
         :summary-variant="orphanSummaryVariant"
@@ -219,6 +231,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { getTaskColumns } from '~/config/tableColumns'
 import DataTable from '~/components/data-table.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
+import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import CommandPalette from '~/components/CommandPalette.vue'
 import TaskIssueSummary from '~/components/TaskIssueSummary.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'

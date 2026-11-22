@@ -78,6 +78,15 @@ onUnmounted(() => {
 const tasksStore = useTasksStore()
 const wsStore = useWebSocketStore()
 
+/** loading: nothing loaded yet; error: the first load failed; ready: data (possibly stale) is shown. */
+const tableState = computed<'loading' | 'error' | 'ready'>(() => {
+  if (tasksStore.loadedAt) return 'ready'
+  return tasksStore.listError ? 'error' : 'loading'
+})
+const hasNarrowingFilters = computed(() =>
+  Boolean(props.searchQuery) || (props.filters?.length ?? 0) > 0
+  || Boolean(props.timeRange?.start) || Boolean(props.timeRange?.end))
+
 /** live: following events; interrupted: wants to follow but the socket is down; off: paused by the user. */
 const liveState = computed(() => {
   if (!props.isLiveMode) return 'off'
@@ -595,13 +604,64 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
             </TableRow>
           </template>
         </template>
+        <template v-else-if="tableState === 'loading'">
+          <TableRow
+            v-for="n in 3"
+            :key="`loading-${n}`"
+            class="border-border-subtle"
+            :aria-hidden="n > 1 ? 'true' : undefined"
+          >
+            <TableCell
+              :colspan="columns.length + 2"
+              class="h-12"
+            >
+              <span
+                v-if="n === 1"
+                role="status"
+                class="text-sm text-text-muted"
+              >Loading tasks…</span>
+              <div
+                v-else
+                class="h-3 w-2/3 rounded bg-background-hover-subtle animate-pulse"
+              />
+            </TableCell>
+          </TableRow>
+        </template>
+        <template v-else-if="tableState === 'error'">
+          <TableRow class="border-border-subtle">
+            <TableCell
+              :colspan="columns.length + 2"
+              class="h-24 text-center"
+            >
+              <div
+                role="alert"
+                class="flex flex-col items-center gap-2"
+              >
+                <p class="text-sm font-medium text-text-primary">
+                  Could not load tasks
+                </p>
+                <p class="text-xs text-status-warning">
+                  {{ tasksStore.listError?.summary }}
+                </p>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  @click="tasksStore.fetchRecentEvents()"
+                >
+                  <RefreshCw class="h-3.5 w-3.5" />
+                  Try again
+                </Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </template>
         <template v-else>
           <TableRow class="border-border-subtle">
             <TableCell
               :colspan="columns.length + 2"
               class="h-24 text-center"
             >
-              No results.
+              {{ hasNarrowingFilters ? 'No tasks match these filters.' : 'No task events recorded yet.' }}
             </TableCell>
           </TableRow>
         </template>
@@ -617,12 +677,25 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
           Loading...
         </span>
         <span
-          v-else
+          v-else-if="(pagination?.total || 0) > 0"
           class="text-sm text-gray-500"
         >
           Showing {{ pageIndex * pageSize + 1 }} to
           {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }}
           of {{ pagination?.total || 0 }} entries
+        </span>
+        <span
+          v-if="tasksStore.loadedAt"
+          class="text-xs"
+          :class="tasksStore.listError ? 'text-status-warning' : 'text-text-muted'"
+          data-testid="table-freshness"
+        >
+          <template v-if="tasksStore.listError">
+            Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ tasksStore.loadedAt.toLocaleTimeString() }}.
+          </template>
+          <template v-else>
+            Updated {{ tasksStore.loadedAt.toLocaleTimeString() }}
+          </template>
         </span>
       </div>
 

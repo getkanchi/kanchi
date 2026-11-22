@@ -21,12 +21,19 @@
               :pulse="overallStatus === 'online'"
               class="scale-125"
             />
-            <span class="font-medium text-sm">{{ statusText }}</span>
+            <span
+              class="font-medium text-sm"
+              data-testid="workers-status"
+              :data-state="dataState"
+            >{{ statusText }}</span>
           </div>
         </div>
 
         <!-- Quick Stats -->
-        <div class="flex flex-1 items-center gap-2 text-xs text-text-secondary min-w-0">
+        <div
+          v-if="dataState === 'ready' || dataState === 'stale'"
+          class="flex flex-1 items-center gap-2 text-xs text-text-secondary min-w-0"
+        >
           <span class="flex items-center gap-1">
             <span class="font-mono">{{ activeWorkersCount }}</span>
             <span>online</span>
@@ -40,7 +47,7 @@
 
       <!-- Mobile Quick Stats (when collapsed) -->
       <div
-        v-if="!isExpanded"
+        v-if="!isExpanded && (dataState === 'ready' || dataState === 'stale')"
         class="sm:hidden flex items-center gap-4 text-xs text-text-secondary mt-2 pt-2 border-t border-border/50"
       >
         <span class="flex items-center gap-1">
@@ -174,10 +181,22 @@ import StatusDot from '~/components/StatusDot.vue'
 import WorkerCard from '~/components/WorkerCard.vue'
 import Alert from '~/components/alert/Alert.vue'
 import type { WorkerInfo } from '~/services/apiClient'
+import type { RequestErrorInfo } from '~/utils/requestError'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   workers: WorkerInfo[]
-}>()
+  /** When the list last loaded; null until the first success. */
+  loadedAt?: Date | null
+  fetchError?: RequestErrorInfo | null
+}>(), {
+  loadedAt: undefined,
+  fetchError: null,
+})
+
+const dataState = computed<'loading' | 'error' | 'stale' | 'ready'>(() => {
+  if (props.loadedAt === null) return props.fetchError ? 'error' : 'loading'
+  return props.fetchError ? 'stale' : 'ready'
+})
 
 const isExpanded = ref(false)
 const isOfflineExpanded = ref(false)
@@ -212,6 +231,7 @@ const totalActiveTasks = computed(() => {
 })
 
 const overallStatus = computed((): 'online' | 'warning' | 'error' | 'muted' => {
+  if (dataState.value === 'loading' || dataState.value === 'error') return 'muted'
   if (props.workers.length === 0) return 'muted'
 
   // Critical: ALL workers offline (system down)
@@ -224,6 +244,8 @@ const overallStatus = computed((): 'online' | 'warning' | 'error' | 'muted' => {
 })
 
 const statusText = computed(() => {
+  if (dataState.value === 'loading') return 'Checking workers…'
+  if (dataState.value === 'error') return `Workers unavailable: ${props.fetchError?.summary ?? ''}`
   const total = props.workers.length
 
   if (total === 0) {
