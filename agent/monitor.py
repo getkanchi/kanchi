@@ -304,6 +304,18 @@ class CeleryEventMonitor:
         if receiver is not None:
             receiver.should_stop = True
 
+    def rearm(self) -> None:
+        """Allow start_monitoring to run again after stop()."""
+        self._stop = False
+
+    def stable_queue_name(self) -> str | None:
+        """The event queue's stable name when the broker is RabbitMQ, else None."""
+        scheme = (self.broker_url or "").split("://", 1)[0].split("+", 1)[0].lower()
+        if scheme in ("amqp", "amqps", "pyamqp") and self.settings.event_queue_expires_seconds > 0:
+            name = self.queue_name()
+            return f"celeryev.{name}" if name else None
+        return None
+
     def is_receiving(self) -> bool:
         """True while events are read from the broker as they arrive.
 

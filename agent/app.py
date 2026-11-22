@@ -1,5 +1,6 @@
 """Main FastAPI application for Celery Event Monitor."""
 
+import asyncio
 import json
 import logging
 import platform
@@ -21,6 +22,8 @@ from config import Config, mask_sensitive_url, removed_settings_in_use
 from connection_manager import ConnectionManager
 from database import DatabaseManager
 from event_handler import EventHandler
+from ingest_pipeline import IngestPipeline, IngestSettings
+from ingest_supervisor import IngestLeadership, IngestSupervisor
 from monitor import CeleryEventMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
@@ -55,6 +58,8 @@ class ApplicationState:
         self.event_handler: EventHandler | None = None
         self.monitor_instance: CeleryEventMonitor | None = None
         self.monitor_thread: threading.Thread | None = None
+        # Receiver thread, writer and leader lock; None until started.
+        self.ingest: IngestSupervisor | None = None
         self.health_monitor: WorkerHealthMonitor | None = None
         self.workflow_engine = None
         self.config: Config | None = None
@@ -73,17 +78,20 @@ async def lifespan(app: FastAPI):
     # Startup
     await initialize_application()
     yield
-    # Shutdown
+    # Shutdown: stop judging workers, stop receiving, write what is queued, then stop
+    # broadcasting (the last batch's broadcasts are queued before the broadcaster ends).
+    started = time.monotonic()
     if app_state.health_monitor:
         app_state.health_monitor.stop()
     if app_state.retention_scheduler:
         app_state.retention_scheduler.stop()
+    if app_state.ingest:
+        await asyncio.to_thread(app_state.ingest.stop)
+    elif app_state.monitor_instance:
+        app_state.monitor_instance.stop()
     if app_state.connection_manager:
         await app_state.connection_manager.stop_background_broadcaster()
-    if app_state.monitor_instance:
-        app_state.monitor_instance.stop()
-    if app_state.monitor_thread and app_state.monitor_thread.is_alive():
-        logger.info("Monitor thread signalled to stop (daemon; exits with process)")
+    logger.info("Shutdown finished in %.1fs", time.monotonic() - started)
 
 
 def create_app() -> FastAPI:
@@ -219,14 +227,19 @@ def create_app() -> FastAPI:
     def monitor_status() -> dict[str, Any]:
         """What the event consumer is doing now; cheap, no database access."""
         monitor = app_state.monitor_instance
-        thread_alive = bool(app_state.monitor_thread and app_state.monitor_thread.is_alive())
+        ingest = app_state.ingest
+        thread = ingest.monitor_thread if ingest else app_state.monitor_thread
+        thread_alive = bool(thread and thread.is_alive())
         consuming = bool(monitor and thread_alive and monitor.is_consuming())
+        falling_behind = ingest.pipeline.falling_behind() if ingest else None
         workers = monitor.get_workers_info() if monitor else {}
         last_event_at = monitor.last_event_at if monitor else None
         return {
-            # "degraded" while no events can arrive: the consumer thread is not running
-            # or is not attached to the broker (connecting, reconnecting, broker down).
-            "status": "healthy" if consuming else "degraded",
+            # "degraded" while no events can arrive (the consumer thread is not running,
+            # or is not attached to the broker: connecting, reconnecting, broker down,
+            # or another process holds the ingest lock) and while events wait too long
+            # to be written (see ingest.falling_behind in /api/health/details).
+            "status": "healthy" if consuming and not falling_behind else "degraded",
             "monitor_running": consuming,
             "broker_connected": consuming,
             "last_event_at": (
@@ -313,6 +326,8 @@ def create_app() -> FastAPI:
         if app_state.db_manager:
             details["database_url"] = mask_sensitive_url(app_state.db_manager.database_url)
             details.update(task_statistics())
+        if app_state.ingest:
+            details["ingest"] = app_state.ingest.status()
         return details
 
     @app.get("/", include_in_schema=False)
@@ -420,22 +435,38 @@ async def initialize_application():
 
 
 def start_monitor(config: Config):
-    """Start the Celery event monitor."""
-    if app_state.monitor_thread and app_state.monitor_thread.is_alive():
+    """Start ingest: the event receiver, the batched writer and the leader lock."""
+    if app_state.ingest is not None:
         logger.warning("Monitor already running")
         return
 
     logger.info(f"Starting Celery monitor with broker: {mask_sensitive_url(config.broker_url)}")
-    app_state.monitor_instance = CeleryEventMonitor(broker_url=config.broker_url)
+    settings = IngestSettings.from_env()
+    monitor = CeleryEventMonitor(
+        broker_url=config.broker_url,
+        settings=settings,
+        queue_identity=mask_sensitive_url(config.database_url),
+    )
+    app_state.monitor_instance = monitor
 
-    app_state.monitor_instance.set_task_callback(app_state.event_handler.handle_task_event)
-    app_state.monitor_instance.set_worker_callback(app_state.event_handler.handle_worker_event)
-    app_state.monitor_instance.set_progress_callback(app_state.event_handler.handle_progress_event)
-    app_state.monitor_instance.set_steps_callback(app_state.event_handler.handle_steps_event)
+    handler = app_state.event_handler
+    pipeline = IngestPipeline(handler.process_batch, settings)
+    handler.pipeline = pipeline
+    monitor.set_pipeline(pipeline)
 
-    app_state.monitor_thread = threading.Thread(target=app_state.monitor_instance.start_monitoring)
-    app_state.monitor_thread.daemon = True
-    app_state.monitor_thread.start()
+    app_state.ingest = IngestSupervisor(
+        monitor, pipeline, IngestLeadership(app_state.db_manager.engine)
+    )
+    app_state.ingest.start()
+    app_state.monitor_thread = app_state.ingest.monitor_thread
+    logger.info(
+        "Ingest: queue %d events, batches of %d or %d ms, when full: %s; event queue %s",
+        settings.queue_size,
+        settings.batch_size,
+        int(settings.batch_wait_seconds * 1000),
+        settings.when_full,
+        monitor.stable_queue_name() or "auto-delete per connection",
+    )
 
 
 def start_health_monitor():

@@ -98,3 +98,54 @@ def test_details_mask_every_failover_password(client, monkeypatch):
     assert "secret" not in str(body)
     assert body["total_tasks_processed"] == 0
     assert body["first_task_at"] is None
+
+
+def attach_ingest(monkeypatch, *, falling_behind=None):
+    from ingest_pipeline import IngestPipeline, IngestSettings
+    from ingest_supervisor import IngestLeadership, IngestSupervisor
+
+    monitor = app_module.app_state.monitor_instance
+    monitor.stable_queue_name.return_value = None
+    monitor.reconnects = 2
+    pipeline = IngestPipeline(lambda batch: len(batch), IngestSettings(queue_size=50))
+    pipeline.falling_behind = lambda: falling_behind
+    leadership = IngestLeadership(Mock(dialect=Mock(name="sqlite")))
+    leadership.dialect = "sqlite"
+    supervisor = IngestSupervisor(monitor, pipeline, leadership)
+    supervisor.role = IngestSupervisor.ROLE_LEADER
+    supervisor.monitor_thread = app_module.app_state.monitor_thread
+    monkeypatch.setattr(app_module.app_state, "ingest", supervisor)
+    return supervisor
+
+
+def test_health_is_degraded_while_ingest_falls_behind(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    attach_ingest(monkeypatch, falling_behind="queue_full")
+
+    body = client.get("/api/health").json()
+
+    assert body["status"] == "degraded"
+    # The consumer itself is attached: these keep their meaning.
+    assert body["monitor_running"] is True
+    assert body["broker_connected"] is True
+
+
+def test_health_is_healthy_while_ingest_keeps_up(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    attach_ingest(monkeypatch)
+    assert client.get("/api/health").json()["status"] == "healthy"
+
+
+def test_health_details_report_the_pipeline(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    attach_ingest(monkeypatch)
+
+    ingest = client.get("/api/health/details").json()["ingest"]
+
+    assert ingest["role"] == "leader"
+    assert ingest["queue_depth"] == 0
+    assert ingest["queue_capacity"] == 50
+    assert ingest["receiver_reconnects"] == 2
+    assert ingest["events_dropped"] == {}
+    assert ingest["event_queue"] is None
+    assert {"lag_seconds", "oldest_wait_seconds", "last_commit_at", "falling_behind"} <= set(ingest)
