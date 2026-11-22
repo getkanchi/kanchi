@@ -5,6 +5,7 @@ import logging
 import platform
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -211,96 +212,103 @@ def create_app() -> FastAPI:
     require_user_dep = get_auth_dependency(app_state, require=True)
 
     def mask_broker_url(broker_url_full: str | None) -> str | None:
-        if not broker_url_full:
-            return None
-        if "@" in broker_url_full:
-            try:
-                protocol, rest = broker_url_full.split("://", 1)
-                if "@" in rest:
-                    _, host_part = rest.split("@", 1)
-                    return f"{protocol}://***@{host_part}"
-                return broker_url_full
-            except (ValueError, IndexError) as exc:
-                logger.warning("Failed to mask broker URL: %s", exc)
-                return broker_url_full
-        return broker_url_full
+        """Mask credentials in every URL of a (failover) broker URL."""
+        return mask_sensitive_url(broker_url_full)
 
-    def collect_health_metrics(include_database: bool = False) -> dict[str, Any]:
-        workers_count = (
-            len(app_state.monitor_instance.get_workers_info()) if app_state.monitor_instance else 0
-        )
-        uptime_seconds = int((datetime.now(UTC) - APP_START_TIME).total_seconds())
-        config_ref = app_state.config or Config.from_env()
-
-        broker_url_full = None
-        if app_state.monitor_instance and app_state.monitor_instance.broker_url:
-            broker_url_full = app_state.monitor_instance.broker_url
-        elif config_ref.broker_url:
-            broker_url_full = config_ref.broker_url
-        else:
-            broker_url_full = "amqp://guest@localhost//"
-
-        base_stats: dict[str, Any] = {
-            "status": "healthy",
-            "monitor_running": app_state.monitor_thread.is_alive()
-            if app_state.monitor_thread
-            else False,
+    def monitor_status() -> dict[str, Any]:
+        """What the event consumer is doing now; cheap, no database access."""
+        monitor = app_state.monitor_instance
+        thread_alive = bool(app_state.monitor_thread and app_state.monitor_thread.is_alive())
+        consuming = bool(monitor and thread_alive and monitor.is_consuming())
+        workers = monitor.get_workers_info() if monitor else {}
+        last_event_at = monitor.last_event_at if monitor else None
+        return {
+            # "degraded" while no events can arrive: the consumer thread is not running
+            # or is not attached to the broker (connecting, reconnecting, broker down).
+            "status": "healthy" if consuming else "degraded",
+            "monitor_running": consuming,
+            "broker_connected": consuming,
+            "last_event_at": (
+                datetime.fromtimestamp(last_event_at, tz=UTC).isoformat()
+                if last_event_at is not None
+                else None
+            ),
+            "workers_online": sum(
+                1 for worker in workers.values() if worker.get("status") == "online"
+            ),
+            "workers": len(workers),
             "connections": len(app_state.connection_manager.active_connections)
             if app_state.connection_manager
             else 0,
-            "workers": workers_count,
-            "uptime_seconds": uptime_seconds,
-            "python_version": sys.version.split()[0],
-            "system": platform.system(),
-            "platform": platform.platform(),
+            "uptime_seconds": int((datetime.now(UTC) - APP_START_TIME).total_seconds()),
             "api_version": app.version,
-            "development_mode": config_ref.development_mode,
-            "log_level": config_ref.log_level,
-            "broker_url": mask_broker_url(broker_url_full),
         }
 
-        if include_database and app_state.db_manager:
-            from sqlalchemy import text
+    # total_tasks_processed counts task_latest rows; cache it so polling stays cheap.
+    task_stats_cache: dict[str, Any] = {"expires": 0.0, "value": None}
 
-            total_tasks = 0
-            first_task_timestamp = None
-            try:
-                with app_state.db_manager.get_session() as session:
-                    result = session.execute(
-                        text("""
-                            SELECT COUNT(DISTINCT task_id)
-                            FROM task_events
-                            WHERE event_type IN ('task-succeeded', 'task-failed', 'task-revoked')
-                        """)
-                    )
-                    total_tasks = result.scalar() or 0
+    def task_statistics() -> dict[str, Any]:
+        now = time.monotonic()
+        if task_stats_cache["value"] is not None and now < task_stats_cache["expires"]:
+            return task_stats_cache["value"]
 
-                    result = session.execute(text("SELECT MIN(timestamp) FROM task_events"))
-                    first_task_timestamp = result.scalar()
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.error("Error fetching task statistics: %s", exc)
+        from sqlalchemy import func
 
-            base_stats.update(
-                {
-                    "database_url": app_state.db_manager.engine.url.render_as_string(
-                        hide_password=True
-                    ),
-                    "total_tasks_processed": total_tasks,
-                    "first_task_at": first_task_timestamp if first_task_timestamp else None,
-                }
-            )
+        from constants import COMPLETED_EVENT_TYPES
+        from database import TaskEventDB, TaskLatestDB
 
-        return base_stats
+        total_tasks = 0
+        first_task_at = None
+        try:
+            with app_state.db_manager.get_session() as session:
+                # One row per task, read through idx_task_latest_event_type_ts, instead of
+                # COUNT(DISTINCT task_id) over every stored event.
+                total_tasks = (
+                    session.query(func.count(TaskLatestDB.task_id))
+                    .filter(TaskLatestDB.event_type.in_([t.value for t in COMPLETED_EVENT_TYPES]))
+                    .scalar()
+                    or 0
+                )
+                first = session.query(func.min(TaskEventDB.timestamp)).scalar()
+                first_task_at = first.isoformat() if first else None
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error("Error fetching task statistics: %s", exc)
+            return {"total_tasks_processed": 0, "first_task_at": None}
+
+        value = {"total_tasks_processed": total_tasks, "first_task_at": first_task_at}
+        task_stats_cache.update(expires=now + 30, value=value)
+        return value
 
     @app.get("/api/health")
     async def health_check():
-        """Public health endpoint without sensitive data."""
-        return collect_health_metrics(include_database=False)
+        """Public health endpoint: consumer state only, no URLs or platform details."""
+        return monitor_status()
 
     @app.get("/api/health/details")
-    async def health_details(current_user=Depends(require_user_dep)):
-        """Detailed health information (authentication required when enabled)."""
-        return collect_health_metrics(include_database=True)
+    def health_details(current_user=Depends(require_user_dep)):
+        """Detailed health information (authentication required when enabled).
+
+        A sync handler: FastAPI runs it in the thread pool, so its database queries do
+        not block the event loop (and with it the WebSocket broadcaster).
+        """
+        config_ref = app_state.config or Config.from_env()
+        monitor = app_state.monitor_instance
+        broker_url = (monitor.broker_url if monitor else None) or config_ref.broker_url
+        details = monitor_status()
+        details.update(
+            {
+                "python_version": sys.version.split()[0],
+                "system": platform.system(),
+                "platform": platform.platform(),
+                "development_mode": config_ref.development_mode,
+                "log_level": config_ref.log_level,
+                "broker_url": mask_broker_url(broker_url),
+            }
+        )
+        if app_state.db_manager:
+            details["database_url"] = mask_sensitive_url(app_state.db_manager.database_url)
+            details.update(task_statistics())
+        return details
 
     @app.get("/", include_in_schema=False)
     async def frontend_root(request: Request):

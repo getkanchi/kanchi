@@ -182,7 +182,7 @@ def test_configured_root_path_serves_prefixed_ui_api_and_websocket(monkeypatch, 
         "application/json",
     )
     assert status == 200
-    assert b'"status":"healthy"' in body
+    assert b'"monitor_running":' in body
 
     messages = anyio.run(websocket_app, app, "/kanchi/ws")
     assert {

@@ -1,0 +1,100 @@
+"""/api/health tells the truth about the event consumer and leaks no credentials."""
+
+import time
+from datetime import datetime
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as app_module
+from config import Config
+from database import DatabaseManager
+
+FAILOVER_BROKER = "amqp://kanchi:first-secret@rabbit1//;amqp://kanchi:second-secret@rabbit2//"
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path, migrated_sqlite_url):
+    config = Config(
+        database_url=migrated_sqlite_url,
+        broker_url=FAILOVER_BROKER,
+        auth_enabled=False,
+        allowed_hosts=[],
+        allowed_origins=[],
+        frontend_dist_dir=str(tmp_path / "no-ui"),
+    )
+    db_manager = DatabaseManager(migrated_sqlite_url)
+
+    class FixedConfig:
+        @staticmethod
+        def from_env():
+            return config
+
+    monkeypatch.setattr(app_module, "Config", FixedConfig)
+    monkeypatch.setattr(app_module.app_state, "config", config)
+    monkeypatch.setattr(app_module.app_state, "db_manager", db_manager)
+    yield TestClient(app_module.create_app())
+    db_manager.engine.dispose()
+
+
+def attach_monitor(monkeypatch, *, thread_alive=True, consuming=True, last_event_at=None):
+    monitor = Mock()
+    monitor.broker_url = FAILOVER_BROKER
+    monitor.is_consuming.return_value = consuming
+    monitor.last_event_at = last_event_at
+    monitor.get_workers_info.return_value = {
+        "celery@a": {"status": "online"},
+        "celery@b": {"status": "offline"},
+        "celery@c": {"status": "online"},
+    }
+    thread = Mock()
+    thread.is_alive.return_value = thread_alive
+    monkeypatch.setattr(app_module.app_state, "monitor_instance", monitor)
+    monkeypatch.setattr(app_module.app_state, "monitor_thread", thread)
+
+
+def test_public_health_contract_while_consuming(client, monkeypatch):
+    received = time.time() - 5
+    attach_monitor(monkeypatch, last_event_at=received)
+
+    body = client.get("/api/health").json()
+
+    assert body["status"] == "healthy"
+    assert body["monitor_running"] is True
+    assert body["broker_connected"] is True
+    assert body["workers_online"] == 2
+    parsed = datetime.fromisoformat(body["last_event_at"])
+    assert parsed.utcoffset().total_seconds() == 0
+    assert abs(parsed.timestamp() - received) < 0.001
+
+
+def test_public_health_leaks_no_broker_url_or_platform(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    body = client.get("/api/health").json()
+
+    for field in ("broker_url", "database_url", "platform", "system", "python_version"):
+        assert field not in body
+    assert "secret" not in str(body)
+
+
+def test_live_thread_that_is_not_consuming_is_degraded(client, monkeypatch):
+    # Before, monitor_running was true whenever the thread object was alive, even while
+    # it was failing to reach the broker.
+    attach_monitor(monkeypatch, consuming=False)
+    body = client.get("/api/health").json()
+
+    assert body["status"] == "degraded"
+    assert body["monitor_running"] is False
+    assert body["broker_connected"] is False
+    assert body["last_event_at"] is None
+
+
+def test_details_mask_every_failover_password(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    body = client.get("/api/health/details").json()
+
+    assert body["broker_url"] == ("amqp://kanchi:******@rabbit1//;amqp://kanchi:******@rabbit2//")
+    assert "secret" not in str(body)
+    assert body["total_tasks_processed"] == 0
+    assert body["first_task_at"] is None

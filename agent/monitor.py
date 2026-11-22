@@ -24,7 +24,7 @@ _BROKER_HEARTBEAT_SECONDS = 60
 _HEARTBEAT_CHECK_INTERVAL = 1.0  # seconds
 
 
-def _check_heartbeats_while_consuming(receiver) -> None:
+def _check_heartbeats_while_consuming(receiver, on_ready: Callable[[], None] | None = None) -> None:
     """Call ``heartbeat_check`` about once a second for as long as ``receiver`` consumes.
 
     kombu's consume loop only checks heartbeats when no message arrived for a second.
@@ -36,7 +36,10 @@ def _check_heartbeats_while_consuming(receiver) -> None:
 
     def remember_connection(connection, channel, consumers, **kwargs):
         state["connection"] = connection
-        return on_consume_ready(connection, channel, consumers, **kwargs)
+        result = on_consume_ready(connection, channel, consumers, **kwargs)
+        if on_ready is not None:
+            on_ready()
+        return result
 
     def check(*_args, **_kwargs):
         now = time.monotonic()
@@ -81,6 +84,10 @@ class CeleryEventMonitor:
         self.steps_callback: Callable | None = None
         self.workers: dict[str, dict[str, Any]] = {}
         self._stop = False
+        # Read by /api/health. connected: the event consumer is attached to the broker
+        # and consuming. last_event_at: time.time() of the last event received.
+        self.connected = False
+        self.last_event_at: float | None = None
 
     def set_task_callback(self, callback: Callable[[TaskEvent], None]):
         """Set callback for task events."""
@@ -100,6 +107,7 @@ class CeleryEventMonitor:
 
     def _handle_task_event(self, event: dict[str, Any]):
         """Handle task events."""
+        self.last_event_at = time.time()
         try:
             if self.state:
                 self.state.event(event)
@@ -127,6 +135,7 @@ class CeleryEventMonitor:
 
     def _handle_progress_event(self, event: dict[str, Any]):
         """Handle custom task progress events."""
+        self.last_event_at = time.time()
         try:
             progress_event = TaskProgressEvent.from_celery_event(event)
             if self.progress_callback:
@@ -136,6 +145,7 @@ class CeleryEventMonitor:
 
     def _handle_steps_event(self, event: dict[str, Any]):
         """Handle custom task steps events."""
+        self.last_event_at = time.time()
         try:
             steps = event.get("steps") or []
             ts_value = event.get("timestamp")
@@ -156,6 +166,7 @@ class CeleryEventMonitor:
 
     def _handle_worker_event(self, event: dict[str, Any], event_type: str):
         """Handle worker events."""
+        self.last_event_at = time.time()
         try:
             hostname = event.get("hostname", "unknown")
             timestamp = datetime.now(UTC)
@@ -238,9 +249,19 @@ class CeleryEventMonitor:
                 EventType.TASK_STEPS.value: self._handle_steps_event,
             }
             recv = self.app.events.Receiver(connection, handlers=handlers)
-            _check_heartbeats_while_consuming(recv)
-            logger.info("Monitoring Celery events...")
-            recv.capture(limit=None, timeout=None, wakeup=True)
+            _check_heartbeats_while_consuming(recv, on_ready=self._on_consuming)
+            try:
+                recv.capture(limit=None, timeout=None, wakeup=True)
+            finally:
+                self.connected = False
+
+    def _on_consuming(self):
+        self.connected = True
+        logger.info("Monitoring Celery events...")
+
+    def is_consuming(self) -> bool:
+        """True while the event consumer is attached to the broker."""
+        return self.connected
 
     def start_monitoring(self):
         """Start monitoring Celery events, reconnecting automatically on broker disconnects.

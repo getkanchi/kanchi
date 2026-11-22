@@ -262,3 +262,31 @@ class TestBrokerHeartbeat:
             monitor._run_once()
 
         assert connection.heartbeat_check.call_count == 3
+
+
+class TestConsumingState:
+    def test_consuming_only_between_consume_ready_and_disconnect(self):
+        monitor = _make_monitor()
+        receiver = monitor.app.events.Receiver.return_value
+        seen = {}
+
+        def capture(**_kwargs):
+            seen["before_ready"] = monitor.is_consuming()
+            receiver.on_consume_ready(MagicMock(), MagicMock(), [])
+            seen["while_consuming"] = monitor.is_consuming()
+            raise OSError("connection reset")
+
+        receiver.capture.side_effect = capture
+        try:
+            monitor._run_once()
+        except OSError:
+            pass
+
+        assert seen == {"before_ready": False, "while_consuming": True}
+        assert monitor.is_consuming() is False
+
+    def test_every_event_stamps_last_event_at(self):
+        monitor = _make_monitor()
+        assert monitor.last_event_at is None
+        monitor._handle_worker_event({"hostname": "w"}, "worker-heartbeat")
+        assert monitor.last_event_at is not None

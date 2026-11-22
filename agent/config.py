@@ -1,9 +1,9 @@
 import logging
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlparse, urlunparse
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
@@ -45,27 +45,48 @@ def _normalize_path_prefix(value: str | None) -> str:
     return "" if normalized == "/" else normalized
 
 
+_MASK = "******"
+# Query parameters whose values are secrets, e.g. rediss://h?password=..., sqs://?token=...
+_SECRET_QUERY_PARAM = re.compile(
+    r"((?:^|[?&;])[^=&;?]*(?:pass|secret|token|key|credential|auth)[^=&;?]*=)[^&;]*",
+    re.IGNORECASE,
+)
+
+
+def _mask_query(text: str) -> str:
+    return _SECRET_QUERY_PARAM.sub(lambda match: match.group(1) + _MASK, text)
+
+
+def _mask_one_url(url: str) -> str:
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        return _mask_query(url)
+    # Credentials end at the last "@" before the query string; searching from the right
+    # keeps an unencoded "/" or "@" in a password inside the part that gets masked.
+    query_start = rest.find("?")
+    at = rest.rfind("@", 0, query_start if query_start != -1 else len(rest))
+    if at != -1:
+        username, colon, _password = rest[:at].partition(":")
+        credentials = f"{username}:{_MASK}@" if colon else f"{username}@"
+        rest = rest[at + 1 :]
+    else:
+        credentials = ""
+    return f"{scheme}://{credentials}{_mask_query(rest)}"
+
+
 def mask_sensitive_url(url: str | None) -> str | None:
-    """Mask password in URLs for safe logging."""
+    """Mask passwords and secret query parameters in a URL for logs and API responses.
+
+    Handles failover lists ("amqp://u:p@h1//;amqp://u:p@h2//"): every URL in the list
+    is masked. The user name and host stay visible.
+    """
     if not url:
         return url
     try:
-        parsed = urlparse(url)
-        if parsed.password:
-            hostname = parsed.hostname or ""
-            if ":" in hostname:
-                hostname = f"[{hostname}]"
-            if parsed.port:
-                hostname = f"{hostname}:{parsed.port}"
-            if parsed.username:
-                hostname = f"{parsed.username}:******@{hostname}"
-            else:
-                hostname = f"******@{hostname}"
-            masked = parsed._replace(netloc=hostname)
-            return urlunparse(masked)
-    except Exception:
-        logger.warning("Failed to mask sensitive URL; raw URL will be used.")
-    return url
+        return ";".join(_mask_one_url(part) for part in url.split(";"))
+    except Exception:  # pylint: disable=broad-except
+        logger.warning("Failed to mask a URL; it is replaced entirely.")
+        return _MASK
 
 
 @dataclass

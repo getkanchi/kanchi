@@ -49,7 +49,8 @@ def test_health(client):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "healthy"
+    # No monitor runs in this test, so no events can arrive.
+    assert body["status"] == "degraded"
     assert body["monitor_running"] is False
 
 
