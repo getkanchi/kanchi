@@ -175,7 +175,7 @@ class IngestSupervisor:
         self.role = self.ROLE_STOPPED
         ingest_metrics.leader.set(0)
         logger.info("Ingest stopped in %.1fs", time.monotonic() - started)
-        return flushed
+        return bool(flushed)
 
     # ------------------------------------------------------------------ leadership
 

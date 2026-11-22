@@ -227,7 +227,7 @@ class IngestService:
         for chunk in _chunks(rows):
             if len(chunk) == 1:
                 result = self.session.execute(table.insert(), chunk[0])
-                chunk[0]["id"] = result.inserted_primary_key[0]
+                chunk[0]["id"] = result.inserted_primary_key[0]  # type: ignore[attr-defined]
             elif dialect.name == "postgresql":
                 statement = table.insert().returning(table.c.id, sort_by_parameter_order=True)
                 ids = self.session.execute(statement, chunk).scalars().all()
@@ -304,11 +304,15 @@ class IngestService:
         }
         for task_id in list(missing):
             latest = stored.get(task_id)
-            if latest is not None and not is_placeholder_task_name(latest.task_name):
+            if (
+                latest is not None
+                and latest.task_name
+                and not is_placeholder_task_name(latest.task_name)
+            ):
                 known[task_id] = latest.task_name
                 missing.discard(task_id)
         for chunk in _chunks(sorted(missing)):
-            rows = self.session.execute(
+            rows: Any = self.session.execute(
                 select(TaskEventDB.task_id, TaskEventDB.task_name)
                 .where(
                     TaskEventDB.task_id.in_(chunk),
@@ -426,14 +430,9 @@ class IngestService:
             current_time = as_utc(latest.timestamp) if latest else None
             winner: dict[str, Any] | None = None
             for event, row in entries:
-                if supersedes(
-                    event.event_type, as_utc(event.timestamp), current_type, current_time
-                ):
-                    winner, current_type, current_time = (
-                        row,
-                        event.event_type,
-                        as_utc(event.timestamp),
-                    )
+                event_time = as_utc(event.timestamp) or event.timestamp
+                if supersedes(event.event_type, event_time, current_type, current_time):
+                    winner, current_type, current_time = row, event.event_type, event_time
 
             losers = [row for _, row in entries if row is not winner]
             if winner is not None:

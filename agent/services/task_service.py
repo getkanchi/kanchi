@@ -436,7 +436,12 @@ class TaskService:
         return False
 
     def _task_event_row(
-        self, task_event: TaskEvent, routing_key: str, queue: str, args: Any, kwargs: Any
+        self,
+        task_event: TaskEvent,
+        routing_key: str | None,
+        queue: str | None,
+        args: Any,
+        kwargs: Any,
     ) -> dict[str, Any]:
         """The task_events row for ``task_event``, with routing and arguments resolved.
 

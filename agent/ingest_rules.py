@@ -63,7 +63,7 @@ def event_time(
 
 def precedence(event_type: str | None) -> int:
     """Celery's precedence index for the event's state: lower wins (SUCCESS is 0)."""
-    return states.precedence(EVENT_STATE.get(event_type or ""))
+    return int(states.precedence(EVENT_STATE.get(event_type or "")))
 
 
 def supersedes(

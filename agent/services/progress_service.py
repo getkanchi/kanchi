@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import bindparam, select, update
 from sqlalchemy.orm import Session
@@ -47,11 +48,11 @@ class ProgressService:
         """
         if not progress_events:
             return
-        rows = []
-        newest: dict[str, dict] = {}
+        rows: list[dict[str, Any]] = []
+        newest: dict[str, dict[str, Any]] = {}
         for progress_event in progress_events:
             meta, _ = sanitize_payload(progress_event.meta or {})
-            row = {
+            row: dict[str, Any] = {
                 "task_id": progress_event.task_id,
                 "task_name": progress_event.task_name,
                 "progress": progress_event.progress,
