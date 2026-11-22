@@ -13,6 +13,7 @@ from services import (
     ProgressService,
     TaskRegistryService,
     TaskService,
+    WorkerService,
 )
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,12 @@ class EventHandler:
                     exc,
                 )
 
+            if worker_event.event_type in (
+                EventType.WORKER_ONLINE.value,
+                EventType.WORKER_OFFLINE.value,
+            ):
+                self._save_worker_transition(worker_event)
+
             if worker_event.event_type == EventType.WORKER_OFFLINE.value:
                 logger.info(
                     f"Worker {worker_event.hostname} went offline, marking tasks as orphaned "
@@ -141,6 +148,7 @@ class EventHandler:
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Failed to record metrics for lost worker %s: %s", hostname, exc)
 
+        self._save_worker_transition(offline_event)
         self.connection_manager.queue_worker_broadcast(offline_event)
 
         if self.workflow_engine:
@@ -154,6 +162,19 @@ class EventHandler:
             self.workflow_engine.process_event(offline_event)
 
         self.mark_worker_tasks_orphaned(hostname, detected_at)
+
+    def _save_worker_transition(self, worker_event: WorkerEvent) -> None:
+        """Store a worker going online or offline (heartbeats are not stored)."""
+        try:
+            with self.db_manager.get_session() as session:
+                WorkerService(session).save_worker_event(worker_event)
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.error(
+                "Failed to store %s for worker %s: %s",
+                worker_event.event_type,
+                worker_event.hostname,
+                exc,
+            )
 
     def schedule_orphan_marking(self, hostname: str, orphaned_at: datetime) -> None:
         """Mark the worker's unfinished tasks as orphaned after the grace period.
