@@ -45,3 +45,27 @@ def test_silent_worker_is_marked_offline_while_consuming():
     health._check_worker_health()
 
     monitor.mark_worker_offline.assert_called_once_with("w1")
+
+
+def test_silent_workers_are_not_marked_offline_while_the_receiver_waits_for_room():
+    # Backpressure: Kanchi is attached to the broker but not reading, so heartbeats wait
+    # on the broker.
+    health, monitor, handler = _health(consuming=True)
+    monitor.is_receiving.return_value = False
+
+    health._check_worker_health()
+
+    monitor.mark_worker_offline.assert_not_called()
+    handler.handle_worker_lost.assert_not_called()
+
+
+def test_stop_does_not_wait_for_the_check_interval():
+    import time
+
+    health, monitor, _ = _health(consuming=False)
+    health.check_interval = 60
+    health.start()
+    started = time.monotonic()
+    health.stop()
+    assert time.monotonic() - started < 1
+    assert not health.thread.is_alive()

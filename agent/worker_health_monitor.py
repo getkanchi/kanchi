@@ -2,7 +2,6 @@
 
 import logging
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 from database import DatabaseManager
@@ -21,6 +20,7 @@ class WorkerHealthMonitor:
         self.event_handler = event_handler
         self.running = False
         self.thread = None
+        self._wake = threading.Event()
 
         self.check_interval = 15
         self.worker_timeout = 30
@@ -39,6 +39,7 @@ class WorkerHealthMonitor:
             return
 
         self.running = True
+        self._wake.clear()
         self.thread = threading.Thread(target=self._run_monitor, daemon=True)
         self.thread.start()
         logger.info(
@@ -49,6 +50,7 @@ class WorkerHealthMonitor:
     def stop(self):
         """Stop the health monitor."""
         self.running = False
+        self._wake.set()
         if self.thread:
             self.thread.join(timeout=5)
         logger.info("Worker health monitor stopped")
@@ -58,10 +60,9 @@ class WorkerHealthMonitor:
         while self.running:
             try:
                 self._check_worker_health()
-                time.sleep(self.check_interval)
             except Exception as e:
                 logger.error(f"Error in worker health monitor: {e}", exc_info=True)
-                time.sleep(self.check_interval)
+            self._wake.wait(self.check_interval)
 
     def _check_worker_health(self):
         """Check all workers for staleness and mark offline workers."""
@@ -93,11 +94,13 @@ class WorkerHealthMonitor:
     def _can_judge_workers(self, current_time: datetime) -> bool:
         """Whether missing heartbeats say something about the workers.
 
-        While Kanchi is not consuming events (broker down, reconnecting), every worker looks
-        silent. Declaring them offline then would orphan running tasks and fire workflows for an
-        outage that is Kanchi's own. After consumption resumes, workers get one timeout to be heard.
+        While Kanchi is not consuming events (broker down, reconnecting, another process
+        holds the ingest lock), or its receiver waits for a full ingest queue so heartbeats
+        stay on the broker, every worker looks silent. Declaring them offline then would
+        orphan running tasks and fire workflows for an outage that is Kanchi's own. After
+        receiving resumes, workers get one timeout to be heard.
         """
-        if not self.monitor_instance.is_consuming():
+        if not (self.monitor_instance.is_consuming() and self.monitor_instance.is_receiving()):
             if self._blind_since is None:
                 self._blind_since = current_time
                 logger.warning("Not consuming broker events; worker health checks are paused")
