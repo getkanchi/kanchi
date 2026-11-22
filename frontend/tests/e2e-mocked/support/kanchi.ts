@@ -113,6 +113,8 @@ export interface SocketMock {
   closeAll: (code?: number) => Promise<void>
   /** When false, new sockets are refused (closed right away). */
   accept: (value: boolean) => void
+  /** Connection attempts, accepted or refused. */
+  attempts: () => number
   /** Messages the page sent. */
   received: Json[]
 }
@@ -122,9 +124,11 @@ export async function mockSocket(page: Page, { accept = true } = {}): Promise<So
   const open = new Set<WebSocketRoute>()
   const received: Json[] = []
   const all: WebSocketRoute[] = []
+  let attempts = 0
   let waiters: Array<() => void> = []
 
   await page.routeWebSocket(/\/ws(\?.*)?$/, (ws) => {
+    attempts++
     if (!accepting) {
       void ws.close({ code: 1006 })
       return
@@ -156,6 +160,7 @@ export async function mockSocket(page: Page, { accept = true } = {}): Promise<So
       check()
     }),
     opened: () => all.length,
+    attempts: () => attempts,
     send: (message) => {
       for (const ws of open) ws.send(JSON.stringify(message))
     },

@@ -373,8 +373,9 @@ const currentFilters = computed((): ParsedFilter[] => {
 const columns = getTaskColumns()
 
 function handleToggleLiveMode() {
+  // Only the table stops following live events; the socket stays live so worker
+  // status and the failed and orphaned panels keep updating.
   const newMode = !tasksStore.isLiveMode
-  wsStore.setMode(newMode ? 'live' : 'static')
   tasksStore.setLiveMode(newMode)
 
   if (newMode) {
@@ -512,14 +513,28 @@ const getCurrentState = computed((): UrlQueryState => ({
 
 let isRestoringFromUrl = false
 
+/** A link to a later page or a fixed time range opens with the table paused. */
+function opensPausedView(state: UrlQueryState) {
+  return (state.page ?? 0) > 0 || Boolean(state.startTime) || Boolean(state.endTime)
+}
+
+/**
+ * Refetch the panels around the table. Each store records its own error, so
+ * one failing request neither hides the others nor stops the caller.
+ */
 function refreshSupportingData() {
-  return Promise.all([
+  return Promise.allSettled([
     workersStore.fetchWorkers(),
     orphanTasksStore.fetchOrphanedTasks(),
     failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }),
-    taskActionsStore.fetchConfig().catch(() => {}),
-    taskActionsStore.fetchActions().catch(() => {}),
+    taskActionsStore.fetchConfig(),
+    taskActionsStore.fetchActions(),
   ])
+}
+
+/** Everything the dashboard shows, fetched quietly (no loading flicker). */
+function refreshAll() {
+  return Promise.allSettled([tasksStore.fetchRecentEvents(true), refreshSupportingData()])
 }
 
 async function applyStateFromUrl(state: UrlQueryState) {
@@ -538,8 +553,7 @@ async function applyStateFromUrl(state: UrlQueryState) {
       }
     }
 
-    if ((state.page ?? 0) > 0 || state.startTime || state.endTime) {
-      wsStore.setMode('static')
+    if (opensPausedView(state)) {
       tasksStore.setLiveMode(false)
     }
 
@@ -578,7 +592,7 @@ watch(() => route.query, () => {
 
 watch(() => environmentStore.activeEnvironment, async () => {
   if (isInitializing.value || isRestoringFromUrl) return
-  await Promise.all([tasksStore.fetchRecentEvents(), refreshSupportingData()])
+  await Promise.allSettled([tasksStore.fetchRecentEvents(), refreshSupportingData()])
 }, { flush: 'sync' })
 
 watch(() => configStore.taskIssueLookbackHours, (hours) => {
@@ -590,50 +604,59 @@ watch(() => configStore.taskIssueLookbackHours, (hours) => {
   failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {})
 })
 
-// Store interval IDs at component scope
+// Events that arrive while the socket is down are lost; after every
+// (re)connect, refetch what the page shows.
+const stopResync = wsStore.onConnected(() => {
+  if (isInitializing.value) return
+  void refreshAll()
+})
+
 let orphanTasksInterval: ReturnType<typeof setInterval> | null = null
 let failedTasksInterval: ReturnType<typeof setInterval> | null = null
 let workerInterval: ReturnType<typeof setInterval> | null = null
 
-// Lifecycle
 onMounted(async () => {
   document.addEventListener('mousemove', handleMouseMove)
 
-  await configStore.fetchConfig().catch(() => {})
+  // Polling starts first, so a backend that is down at load still gets retried.
+  orphanTasksInterval = setInterval(() => {
+    orphanTasksStore.fetchOrphanedTasks().catch(() => {
+      // recorded in orphanTasksStore.error
+    })
+  }, 60_000)
+  failedTasksInterval = setInterval(() => {
+    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }).catch(() => {
+      // recorded in failedTasksStore.error
+    })
+  }, 60_000)
+  workerInterval = setInterval(() => {
+    if (!wsStore.isConnected) {
+      workersStore.fetchWorkers().catch(() => {
+        // recorded in workersStore.error
+      })
+    }
+  }, 30_000)
+
+  await configStore.fetchConfig().catch(() => {
+    // The lookback falls back to its default.
+  })
   failedTasksStore.setLookbackHours(normalizeLookback(configStore.taskIssueLookbackHours))
 
   const initialState = urlQuerySync.parseQueryParams()
   const initialEnvironmentId = initialState.environment || environmentStore.activeEnvironment?.id
-  await applyStateFromUrl(initialState)
-  await refreshSupportingData()
+  await Promise.allSettled([applyStateFromUrl(initialState), refreshSupportingData()])
 
-  tasksStore.setLiveMode(wsStore.clientMode === 'live')
+  tasksStore.setLiveMode(!opensPausedView(initialState))
 
-  // Mark initialization as complete
   isInitializing.value = false
   void urlQuerySync.updateQueryParams(getCurrentState.value)
   if (environmentStore.activeEnvironment?.id !== initialEnvironmentId) {
-    await Promise.all([tasksStore.fetchRecentEvents(), refreshSupportingData()])
+    await refreshAll()
   }
-
-  orphanTasksInterval = setInterval(() => {
-    orphanTasksStore.fetchOrphanedTasks().catch(() => {})
-  }, 60000) // Poll every 60 seconds for orphaned tasks
-
-  failedTasksInterval = setInterval(() => {
-    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }).catch(() => {})
-  }, 60000) // Poll every 60 seconds for failed tasks
-
-  workerInterval = setInterval(() => {
-    // Only fetch if WebSocket is not connected
-    if (!wsStore.isConnected) {
-      workersStore.fetchWorkers()
-    }
-  }, 30000)
 })
 
 onUnmounted(() => {
-  // Clean up intervals
+  stopResync()
   if (orphanTasksInterval) clearInterval(orphanTasksInterval)
   if (failedTasksInterval) clearInterval(failedTasksInterval)
   if (workerInterval) clearInterval(workerInterval)
