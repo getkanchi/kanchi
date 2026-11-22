@@ -6,6 +6,10 @@ from tests.base import DatabaseTestCase
 
 
 class TestTaskRoutingInheritance(DatabaseTestCase):
+    # Ingest inherits from the task's stored latest state, which every stored event
+    # updates in production.
+    maintain_task_latest = True
+
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)

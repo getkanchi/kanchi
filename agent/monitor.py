@@ -1,5 +1,7 @@
 """Simplified Celery event monitor."""
 
+import functools
+import hashlib
 import logging
 import time
 from collections.abc import Callable
@@ -10,7 +12,11 @@ from celery import Celery
 
 from config import mask_sensitive_url
 from constants import EventType
+from ingest_pipeline import IngestSettings
+from ingest_rules import dedupe_key, event_time
+from metrics import ingest_metrics
 from models import TaskEvent, TaskProgressEvent, TaskStepsEvent, WorkerEvent
+from services.ingest_service import Envelope
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +66,16 @@ class CeleryEventMonitor:
         self,
         broker_url: str = "amqp://guest@localhost//",
         allow_pickle_serialization: bool = False,
+        settings: IngestSettings | None = None,
+        queue_identity: str | None = None,
     ):
         self.broker_url = broker_url
+        self.settings = settings or IngestSettings()
+        # Names Kanchi's event queue on RabbitMQ so it survives a reconnect (see
+        # _queue_options); None keeps Celery's random, auto-delete queue.
+        self.queue_identity = queue_identity
+        # When set, events go to the ingest pipeline instead of the callbacks.
+        self.pipeline = None
         self.app = Celery(broker=broker_url, task_send_sent_event=True)
         self.app.conf.update(
             accept_content=["json"],
@@ -88,6 +102,9 @@ class CeleryEventMonitor:
         # and consuming. last_event_at: time.time() of the last event received.
         self.connected = False
         self.last_event_at: float | None = None
+        self.reconnects = 0
+        self._receiver = None
+        self._connection = None
 
     def set_task_callback(self, callback: Callable[[TaskEvent], None]):
         """Set callback for task events."""
@@ -105,9 +122,44 @@ class CeleryEventMonitor:
         """Set callback for task steps events."""
         self.steps_callback = callback
 
+    def set_pipeline(self, pipeline) -> None:
+        """Send every event to ``pipeline`` (an IngestPipeline) instead of the callbacks."""
+        self.pipeline = pipeline
+        pipeline.on_wait = self._keep_connection_alive
+
+    def _deliver(self, item, callback: Callable | None, received_at: float, key=None) -> None:
+        if self.pipeline is not None:
+            self.pipeline.submit(Envelope(item, received_at, key))
+        elif callback is not None:
+            callback(item)
+
+    def _event_time(self, event: dict[str, Any], received_at: float) -> datetime:
+        when, fallback = event_time(
+            event,
+            received_at,
+            self.settings.clock_skew_seconds,
+            self.settings.max_event_age_seconds,
+        )
+        if fallback is not None:
+            ingest_metrics.clock_fallback_total.labels(reason=fallback).inc()
+            if fallback != "missing":
+                logger.debug(
+                    "Clock of %s is %s of Kanchi's; using the receive time",
+                    event.get("hostname"),
+                    fallback,
+                )
+        return when
+
+    def _invalid(self) -> None:
+        if self.pipeline is not None:
+            self.pipeline.count_dropped("invalid")
+        else:
+            ingest_metrics.events_dropped_total.labels(reason="invalid").inc()
+
     def _handle_task_event(self, event: dict[str, Any]):
         """Handle task events."""
-        self.last_event_at = time.time()
+        received_at = time.time()
+        self.last_event_at = received_at
         try:
             if self.state:
                 self.state.event(event)
@@ -124,52 +176,57 @@ class CeleryEventMonitor:
                 task_name = getattr(task, "name", None) if task else None
 
             task_event = TaskEvent.from_celery_event(event, task_name)
+            task_event.timestamp = self._event_time(event, received_at)
 
             logger.debug(f"Task {event_type}: {task_name}[{task_id}]")
 
-            if self.task_callback:
-                self.task_callback(task_event)
+            self._deliver(task_event, self.task_callback, received_at, dedupe_key(event))
 
         except Exception as e:
+            self._invalid()
             logger.error(f"Error handling task event: {e}", exc_info=True)
 
     def _handle_progress_event(self, event: dict[str, Any]):
         """Handle custom task progress events."""
-        self.last_event_at = time.time()
+        received_at = time.time()
+        self.last_event_at = received_at
         try:
             progress_event = TaskProgressEvent.from_celery_event(event)
-            if self.progress_callback:
-                self.progress_callback(progress_event)
+            progress_event.timestamp = self._event_time(event, received_at)
+            self._deliver(progress_event, self.progress_callback, received_at)
         except Exception as exc:
+            self._invalid()
             logger.error(f"Error handling progress event: {exc}", exc_info=True)
 
     def _handle_steps_event(self, event: dict[str, Any]):
         """Handle custom task steps events."""
-        self.last_event_at = time.time()
+        received_at = time.time()
+        self.last_event_at = received_at
         try:
             steps = event.get("steps") or []
-            ts_value = event.get("timestamp")
-            if isinstance(ts_value, (int, float)):
-                ts = datetime.fromtimestamp(ts_value, tz=UTC)
-            else:
-                ts = datetime.now(UTC)
             steps_event = TaskStepsEvent(
                 task_id=event.get("task_id", ""),
                 task_name=event.get("task_name", ""),
                 steps=steps,
-                timestamp=ts,
+                timestamp=self._event_time(event, received_at),
             )
-            if self.steps_callback:
-                self.steps_callback(steps_event)
+            self._deliver(steps_event, self.steps_callback, received_at)
         except Exception as exc:
+            self._invalid()
             logger.error(f"Error handling steps event: {exc}", exc_info=True)
 
     def _handle_worker_event(self, event: dict[str, Any], event_type: str):
-        """Handle worker events."""
-        self.last_event_at = time.time()
+        """Handle worker events.
+
+        ``self.workers`` is updated here, on the receiver thread, with the time Kanchi
+        received the event: the health monitor judges workers by when their heartbeats
+        arrived, not by when they are written.
+        """
+        received_at = time.time()
+        self.last_event_at = received_at
         try:
             hostname = event.get("hostname", "unknown")
-            timestamp = datetime.now(UTC)
+            timestamp = datetime.fromtimestamp(received_at, tz=UTC)
 
             if hostname not in self.workers:
                 self.workers[hostname] = {}
@@ -204,11 +261,13 @@ class CeleryEventMonitor:
                 )
                 logger.debug(f"Worker heartbeat: {hostname} - Active: {event.get('active', 0)}")
 
-            if self.worker_callback:
+            if self.worker_callback or self.pipeline is not None:
                 worker_event = WorkerEvent.from_celery_event(event)
-                self.worker_callback(worker_event)
+                worker_event.timestamp = self._event_time(event, received_at)
+                self._deliver(worker_event, self.worker_callback, received_at)
 
         except Exception as e:
+            self._invalid()
             logger.error(f"Error handling worker event: {e}", exc_info=True)
 
     def mark_worker_offline(self, hostname: str) -> None:
@@ -239,8 +298,75 @@ class CeleryEventMonitor:
         return self.workers.copy()
 
     def stop(self):
-        """Signal the monitor loop to stop reconnecting and exit cleanly."""
+        """Stop consuming: the capture loop returns within about a second."""
         self._stop = True
+        receiver = self._receiver
+        if receiver is not None:
+            receiver.should_stop = True
+
+    def is_receiving(self) -> bool:
+        """True while events are read from the broker as they arrive.
+
+        False while not consuming, and while the receiver waits for room in a full
+        ingest queue: heartbeats then stay on the broker, so silence proves nothing.
+        """
+        if not self.is_consuming():
+            return False
+        return self.pipeline is None or not self.pipeline.receiver_blocked()
+
+    def queue_name(self) -> str | None:
+        """Stable node id of Kanchi's event queue, or None for a random one."""
+        if not self.queue_identity:
+            return None
+        seed = "|".join(
+            [
+                self.queue_identity,
+                str(self.settings.event_queue_ttl_seconds),
+                str(self.settings.event_queue_expires_seconds),
+            ]
+        )
+        return "kanchi-" + hashlib.sha256(seed.encode()).hexdigest()[:16]
+
+    def _queue_options(self, connection) -> dict[str, Any]:
+        """Arguments for Kanchi's event queue on the broker.
+
+        The message TTL (Celery's default is 5 s) is how long events wait while Kanchi
+        is not reading, e.g. while the receiver waits for a full ingest queue.
+
+        On RabbitMQ the queue also gets a stable name, is not deleted when Kanchi
+        disconnects and expires after ``event_queue_expires_seconds`` without a
+        consumer: a reconnect or a restart resumes the same queue, so events from the
+        gap are delivered instead of lost. The name derives from the database URL and
+        the queue arguments, so separate Kanchi installations never share a queue (two
+        consumers of one queue would each get half the events) and changed arguments
+        never meet an existing queue declared with others. Other transports keep a new
+        auto-delete queue per connection: Redis cannot expire a list nobody consumes
+        any more, and it would grow for ever.
+        """
+        options: dict[str, Any] = {"queue_ttl": self.settings.event_queue_ttl_seconds}
+        name = self.queue_name()
+        driver = getattr(getattr(connection, "transport", None), "driver_type", None)
+        if name and driver == "amqp" and self.settings.event_queue_expires_seconds > 0:
+            options.update(
+                node_id=name,
+                queue_durable=True,
+                queue_exclusive=False,
+                queue_expires=self.settings.event_queue_expires_seconds,
+            )
+        return options
+
+    def _keep_connection_alive(self) -> None:
+        """Send an AMQP heartbeat while the receiver waits for a full ingest queue.
+
+        Waiting happens inside an event callback, so kombu's own heartbeat check does
+        not run; without this the broker would close the connection (and delete an
+        auto-delete queue) after two heartbeat intervals.
+        """
+        connection = self._connection
+        transport_connection = getattr(connection, "connection", None)
+        send = getattr(transport_connection, "send_heartbeat", None)
+        if callable(send):
+            send()
 
     def _run_once(self):
         """Open one broker connection and capture events until it closes."""
@@ -265,12 +391,23 @@ class CeleryEventMonitor:
                 EventType.TASK_PROGRESS.value: self._handle_progress_event,
                 EventType.TASK_STEPS.value: self._handle_steps_event,
             }
-            recv = self.app.events.Receiver(connection, handlers=handlers)
+            recv = self.app.events.Receiver(
+                connection, handlers=handlers, **self._queue_options(connection)
+            )
+            # Keep the sender's epoch as sent: "localizing" shifts it by the difference
+            # between the sender's and Kanchi's time zones (see ingest_rules.event_time).
+            recv.event_from_message = functools.partial(recv.event_from_message, localize=False)
             _check_heartbeats_while_consuming(recv, on_ready=self._on_consuming)
+            self._receiver = recv
+            self._connection = connection
+            if self._stop:
+                recv.should_stop = True
             try:
                 recv.capture(limit=None, timeout=None, wakeup=True)
             finally:
                 self.connected = False
+                self._receiver = None
+                self._connection = None
 
     def _on_consuming(self):
         self.connected = True
@@ -292,8 +429,13 @@ class CeleryEventMonitor:
             mask_sensitive_url(self.broker_url),
         )
         delay = _RECONNECT_BASE_DELAY
+        first = True
 
         while not self._stop:
+            if not first:
+                self.reconnects += 1
+                ingest_metrics.receiver_reconnects_total.inc()
+            first = False
             # Fresh State on every (re)connect: stale in-memory worker data is
             # discarded and rebuilt from the first heartbeats after reconnection.
             self.state = self.app.events.State()

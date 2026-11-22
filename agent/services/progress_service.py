@@ -2,6 +2,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from sqlalchemy import bindparam, select, update
 from sqlalchemy.orm import Session
 
 from database import TaskProgressDB, TaskProgressLatestDB, TaskStepsDB
@@ -17,65 +18,115 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+def _by_task_id(table, parameters: dict):
+    """An UPDATE of the ``v_``-prefixed columns in ``parameters``, keyed by task_id."""
+    columns = [key[2:] for key in parameters if key != "v_task_id"]
+    return (
+        update(table)
+        .where(table.c.task_id == bindparam("v_task_id"))
+        .values({column: bindparam(f"v_{column}") for column in columns})
+    )
+
+
 class ProgressService:
     """Service for persisting and retrieving task progress and steps."""
 
     def __init__(self, session: Session):
         self.session = session
 
-    def save_progress_event(self, progress_event: TaskProgressEvent) -> TaskProgressDB:
-        try:
+    def save_progress_event(self, progress_event: TaskProgressEvent) -> None:
+        """Store one progress update. The caller commits."""
+        self.save_progress_events([progress_event])
+
+    def save_progress_events(self, progress_events: list[TaskProgressEvent]) -> None:
+        """Store progress updates in arrival order and advance each task's latest. No commit.
+
+        The latest progress of a task only moves forward in time: an update whose
+        timestamp is not after the stored one is kept in the history but does not
+        replace it (the first of equal timestamps wins).
+        """
+        if not progress_events:
+            return
+        rows = []
+        newest: dict[str, dict] = {}
+        for progress_event in progress_events:
             meta, _ = sanitize_payload(progress_event.meta or {})
-            db_event = TaskProgressDB(
-                task_id=progress_event.task_id,
-                task_name=progress_event.task_name,
-                progress=progress_event.progress,
-                step_key=progress_event.step_key,
-                message=progress_event.message,
-                meta=meta if isinstance(meta, dict) else {},
-                timestamp=_ensure_utc(progress_event.timestamp),
+            row = {
+                "task_id": progress_event.task_id,
+                "task_name": progress_event.task_name,
+                "progress": progress_event.progress,
+                "step_key": progress_event.step_key,
+                "message": progress_event.message,
+                "meta": meta if isinstance(meta, dict) else {},
+                "timestamp": _ensure_utc(progress_event.timestamp),
+            }
+            rows.append(row)
+            best = newest.get(row["task_id"])
+            if best is None or row["timestamp"] > best["timestamp"]:
+                newest[row["task_id"]] = row
+        self.session.execute(TaskProgressDB.__table__.insert(), rows)
+
+        table = TaskProgressLatestDB.__table__
+        stored = {
+            row.task_id: _ensure_utc(row.updated_at)
+            for row in self.session.execute(
+                select(table.c.task_id, table.c.updated_at).where(table.c.task_id.in_(newest))
             )
-            self.session.add(db_event)
-            self.session.flush()
+        }
+        inserts, updates = [], []
+        for task_id, row in newest.items():
+            latest = {
+                "task_id": task_id,
+                "task_name": row["task_name"],
+                "progress": row["progress"],
+                "step_key": row["step_key"],
+                "message": row["message"],
+                "meta": row["meta"],
+                "updated_at": row["timestamp"] or datetime.now(UTC),
+            }
+            if task_id not in stored:
+                inserts.append(latest)
+            elif stored[task_id] is None or (
+                row["timestamp"] and row["timestamp"] > stored[task_id]
+            ):
+                updates.append({f"v_{key}": value for key, value in latest.items()})
+        if inserts:
+            self.session.execute(table.insert(), inserts)
+        if updates:
+            self.session.execute(_by_task_id(table, updates[0]), updates)
 
-            self._upsert_latest(db_event)
+    def save_steps_event(self, steps_event: TaskStepsEvent) -> None:
+        """Store one task's step definitions. The caller commits."""
+        self.save_steps_events([steps_event])
 
-            self.session.commit()
-            return db_event
-        except Exception as exc:  # pylint: disable=broad-except
-            self.session.rollback()
-            logger.error("Failed to save progress event %s: %s", progress_event.task_id, exc)
-            raise
-
-    def save_steps_event(self, steps_event: TaskStepsEvent) -> TaskStepsDB:
-        try:
+    def save_steps_events(self, steps_events: list[TaskStepsEvent]) -> None:
+        """Store step definitions; the last definition of a task wins. No commit."""
+        if not steps_events:
+            return
+        last: dict[str, dict] = {}
+        for steps_event in steps_events:
             steps_data = [step.model_dump() for step in steps_event.steps]
             meta_steps, _ = sanitize_payload(steps_data)
-            steps_json = meta_steps if isinstance(meta_steps, list) else []
-
-            existing = (
-                self.session.query(TaskStepsDB).filter_by(task_id=steps_event.task_id).one_or_none()
-            )
-            if existing:
-                existing.steps = steps_json
-                existing.task_name = steps_event.task_name
-                existing.defined_at = _ensure_utc(steps_event.timestamp)
-                record = existing
-            else:
-                record = TaskStepsDB(
-                    task_id=steps_event.task_id,
-                    task_name=steps_event.task_name,
-                    steps=steps_json,
-                    defined_at=_ensure_utc(steps_event.timestamp),
-                )
-                self.session.add(record)
-
-            self.session.commit()
-            return record
-        except Exception as exc:  # pylint: disable=broad-except
-            self.session.rollback()
-            logger.error("Failed to save step definitions for %s: %s", steps_event.task_id, exc)
-            raise
+            last[steps_event.task_id] = {
+                "task_id": steps_event.task_id,
+                "task_name": steps_event.task_name,
+                "steps": meta_steps if isinstance(meta_steps, list) else [],
+                "defined_at": _ensure_utc(steps_event.timestamp),
+            }
+        table = TaskStepsDB.__table__
+        stored = set(
+            self.session.execute(select(table.c.task_id).where(table.c.task_id.in_(last))).scalars()
+        )
+        inserts = [row for task_id, row in last.items() if task_id not in stored]
+        updates = [
+            {f"v_{key}": value for key, value in row.items()}
+            for task_id, row in last.items()
+            if task_id in stored
+        ]
+        if inserts:
+            self.session.execute(table.insert(), inserts)
+        if updates:
+            self.session.execute(_by_task_id(table, updates[0]), updates)
 
     def get_latest_progress(self, task_id: str) -> TaskProgressEvent | None:
         latest = self.session.query(TaskProgressLatestDB).filter_by(task_id=task_id).one_or_none()
@@ -143,37 +194,3 @@ class ProgressService:
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Failed to parse steps for task %s: %s", task_id, exc)
             return []
-
-    def _upsert_latest(self, event_db: TaskProgressDB) -> None:
-        existing = (
-            self.session.query(TaskProgressLatestDB)
-            .filter_by(task_id=event_db.task_id)
-            .one_or_none()
-        )
-
-        if not existing:
-            self.session.add(
-                TaskProgressLatestDB(
-                    task_id=event_db.task_id,
-                    task_name=event_db.task_name,
-                    progress=event_db.progress,
-                    step_key=event_db.step_key,
-                    message=event_db.message,
-                    meta=event_db.meta,
-                    updated_at=_ensure_utc(event_db.timestamp),
-                )
-            )
-            return
-
-        new_ts = _ensure_utc(event_db.timestamp)
-        current_ts = _ensure_utc(existing.updated_at)
-
-        if current_ts and new_ts and new_ts <= current_ts:
-            return
-
-        existing.task_name = event_db.task_name
-        existing.progress = event_db.progress
-        existing.step_key = event_db.step_key
-        existing.message = event_db.message
-        existing.meta = event_db.meta
-        existing.updated_at = new_ts or datetime.now(UTC)

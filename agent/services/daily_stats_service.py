@@ -4,13 +4,182 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import Float, Integer, and_, bindparam, case, func, insert, or_, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from database import TaskDailyStatsDB
+from constants import EventType
+from database import TaskDailyStatsDB, UTCDateTime, as_utc
 from models import TaskDailyStatsResponse, TaskEvent
 
 logger = logging.getLogger(__name__)
+
+# Change in the pending count per event type.
+_PENDING_DELTA = {
+    EventType.TASK_RECEIVED.value: 1,
+    EventType.TASK_SUCCEEDED.value: -1,
+    EventType.TASK_FAILED.value: -1,
+    EventType.TASK_REVOKED.value: -1,
+}
+_COUNTER = {
+    EventType.TASK_SUCCEEDED.value: "succeeded",
+    EventType.TASK_FAILED.value: "failed",
+    EventType.TASK_RETRIED.value: "retried",
+    EventType.TASK_REVOKED.value: "revoked",
+}
+
+
+class _DayTotals:
+    """What a batch adds to one task's statistics for one day."""
+
+    __slots__ = (
+        "received",
+        "succeeded",
+        "failed",
+        "retried",
+        "revoked",
+        "pending_sum",
+        "pending_low",
+        "runtime_count",
+        "runtime_sum",
+        "runtime_min",
+        "runtime_max",
+        "first",
+        "last",
+    )
+
+    def __init__(self) -> None:
+        self.received = self.succeeded = self.failed = self.retried = self.revoked = 0
+        # Prefix sums of the pending changes: the clamped walk from any start value p
+        # ends at max(p + pending_sum, pending_sum - pending_low).
+        self.pending_sum = 0
+        self.pending_low = 0
+        self.runtime_count = 0
+        self.runtime_sum = 0.0
+        self.runtime_min: float | None = None
+        self.runtime_max: float | None = None
+        self.first: datetime | None = None
+        self.last: datetime | None = None
+
+    def add(self, event_type: str, runtime: float | None, timestamp: datetime) -> None:
+        if event_type == EventType.TASK_RECEIVED.value:
+            self.received += 1
+        counter = _COUNTER.get(event_type)
+        if counter:
+            setattr(self, counter, getattr(self, counter) + 1)
+        delta = _PENDING_DELTA.get(event_type)
+        if delta is not None:
+            self.pending_sum += delta
+            self.pending_low = min(self.pending_low, self.pending_sum)
+        if event_type == EventType.TASK_SUCCEEDED.value and runtime is not None:
+            self.runtime_count += 1
+            self.runtime_sum += runtime
+            self.runtime_min = (
+                runtime if self.runtime_min is None else min(self.runtime_min, runtime)
+            )
+            self.runtime_max = (
+                runtime if self.runtime_max is None else max(self.runtime_max, runtime)
+            )
+        self.first = timestamp if self.first is None else min(self.first, timestamp)
+        self.last = timestamp if self.last is None else max(self.last, timestamp)
+
+    def parameters(self, task_name: str, day: date) -> dict[str, Any]:
+        return {
+            "k_task_name": task_name,
+            "k_date": day,
+            "d_received": self.received,
+            "d_succeeded": self.succeeded,
+            "d_failed": self.failed,
+            "d_retried": self.retried,
+            "d_revoked": self.revoked,
+            "d_pending_sum": self.pending_sum,
+            # The lowest value the walk can end at: pending_sum - min(0, lowest prefix).
+            "d_pending_floor": self.pending_sum - self.pending_low,
+            "d_rt_count": self.runtime_count,
+            "d_rt_sum": self.runtime_sum,
+            "d_rt_min": self.runtime_min,
+            "d_rt_max": self.runtime_max,
+            "d_first": self.first,
+            "d_last": self.last,
+            "d_now": datetime.now(UTC),
+        }
+
+
+def _increment_statement():
+    """One UPDATE per task and day; executed with a list of parameter sets."""
+    table = TaskDailyStatsDB.__table__
+    c = table.c
+    rt_count = bindparam("d_rt_count", type_=Integer)
+    rt_sum = bindparam("d_rt_sum", type_=Float)
+    rt_min = bindparam("d_rt_min", type_=Float)
+    rt_max = bindparam("d_rt_max", type_=Float)
+    first = bindparam("d_first", type_=UTCDateTime())
+    last = bindparam("d_last", type_=UTCDateTime())
+    succeeded = func.coalesce(c.succeeded, 0)
+    pending = func.coalesce(c.pending, 0) + bindparam("d_pending_sum", type_=Integer)
+    pending_floor = bindparam("d_pending_floor", type_=Integer)
+    # Ordered: MySQL evaluates SET left to right with the values already assigned, so
+    # the mean must read "succeeded" before it is incremented (as PostgreSQL and SQLite
+    # always do).
+    return (
+        update(table)
+        .where(and_(c.task_name == bindparam("k_task_name"), c.date == bindparam("k_date")))
+        .ordered_values(
+            (
+                c.avg_runtime,
+                case(
+                    (rt_count == 0, c.avg_runtime),
+                    (or_(c.avg_runtime.is_(None), succeeded <= 0), rt_sum / rt_count),
+                    else_=(c.avg_runtime * succeeded + rt_sum) / (succeeded + rt_count),
+                ),
+            ),
+            (
+                c.min_runtime,
+                case(
+                    (rt_count == 0, c.min_runtime),
+                    (or_(c.min_runtime.is_(None), rt_min < c.min_runtime), rt_min),
+                    else_=c.min_runtime,
+                ),
+            ),
+            (
+                c.max_runtime,
+                case(
+                    (rt_count == 0, c.max_runtime),
+                    (or_(c.max_runtime.is_(None), rt_max > c.max_runtime), rt_max),
+                    else_=c.max_runtime,
+                ),
+            ),
+            (c.pending, case((pending > pending_floor, pending), else_=pending_floor)),
+            (
+                c.total_executions,
+                func.coalesce(c.total_executions, 0) + bindparam("d_received", type_=Integer),
+            ),
+            (c.succeeded, succeeded + bindparam("d_succeeded", type_=Integer)),
+            (c.failed, func.coalesce(c.failed, 0) + bindparam("d_failed", type_=Integer)),
+            (c.retried, func.coalesce(c.retried, 0) + bindparam("d_retried", type_=Integer)),
+            (c.revoked, func.coalesce(c.revoked, 0) + bindparam("d_revoked", type_=Integer)),
+            (
+                c.first_execution,
+                case(
+                    (or_(c.first_execution.is_(None), first < c.first_execution), first),
+                    else_=c.first_execution,
+                ),
+            ),
+            (
+                c.last_execution,
+                case(
+                    (or_(c.last_execution.is_(None), last > c.last_execution), last),
+                    else_=c.last_execution,
+                ),
+            ),
+            (c.updated_at, bindparam("d_now", type_=UTCDateTime())),
+        )
+    )
+
+
+_INCREMENT = _increment_statement()
 
 
 class DailyStatsService:
@@ -58,89 +227,76 @@ class DailyStatsService:
         self.session.expire(stats)
 
     def update_daily_stats(self, task_event: TaskEvent):
-        event_date = task_event.timestamp.date()
-        task_name = task_event.task_name
+        """Count one task event. The caller commits."""
+        self.apply_events([task_event])
+        # The counters were changed in SQL; reload any row this session already holds.
+        self.session.expire_all()
 
-        stats = self._get_or_create(task_name, event_date, task_event.timestamp)
+    def apply_events(self, task_events: list[TaskEvent]) -> None:
+        """Count a batch of task events, in order, with one increment per task and day.
 
-        event_type = task_event.event_type
+        The counters are summed in memory and applied as ``column = column + n`` (after
+        creating missing rows with an insert that ignores conflicts), so a row is
+        never read here and another writer, such as orphan marking on the health
+        monitor's thread, cannot lose an update. The caller commits.
 
-        # Before the counters move: the running mean needs the number of runtimes it
-        # already holds, which is the number of successes counted so far.
-        if event_type == "task-succeeded" and task_event.runtime is not None:
-            self._update_runtime_stats(stats, task_event.runtime)
-
-        if event_type == "task-received":
-            stats.total_executions += 1
-            stats.pending += 1
-        elif event_type == "task-succeeded":
-            stats.succeeded += 1
-            if stats.pending > 0:
-                stats.pending -= 1
-        elif event_type == "task-failed":
-            stats.failed += 1
-            if stats.pending > 0:
-                stats.pending -= 1
-        elif event_type == "task-retried":
-            stats.retried += 1
-        elif event_type == "task-revoked":
-            stats.revoked += 1
-            if stats.pending > 0:
-                stats.pending -= 1
-
-        # Orphans are counted by record_orphaned when a worker is found gone; task events
-        # from Celery never carry the flag.
-
-        event_ts = task_event.timestamp
-        if event_ts.tzinfo is None:
-            event_ts = event_ts.replace(tzinfo=UTC)
-
-        if stats.first_execution is None:
-            stats.first_execution = event_ts
-        else:
-            first_exec = stats.first_execution
-            if first_exec.tzinfo is None:
-                first_exec = first_exec.replace(tzinfo=UTC)
-            if event_ts < first_exec:
-                stats.first_execution = event_ts
-
-        if stats.last_execution is None:
-            stats.last_execution = event_ts
-        else:
-            last_exec = stats.last_execution
-            if last_exec.tzinfo is None:
-                last_exec = last_exec.replace(tzinfo=UTC)
-            if event_ts > last_exec:
-                stats.last_execution = event_ts
-
-        stats.updated_at = datetime.now(UTC)
-
-        try:
-            self.session.commit()
-        except Exception as e:
-            logger.error(f"Error updating daily stats for {task_name} on {event_date}: {e}")
-            self.session.rollback()
-            raise
-
-    def _update_runtime_stats(self, stats: TaskDailyStatsDB, runtime: float):
+        Semantics per event are those of counting one event at a time: task-received
+        adds an execution and a pending task; success, failure and revocation remove a
+        pending task, never below zero; a success's runtime goes into min, max and the
+        running mean, weighted by the successes already counted.
         """
-        Fold one successful execution's runtime into min, max and the running mean.
+        totals: dict[tuple[str, date], _DayTotals] = {}
+        for task_event in task_events:
+            timestamp = as_utc(task_event.timestamp)
+            key = (task_event.task_name, timestamp.date())
+            totals.setdefault(key, _DayTotals()).add(
+                task_event.event_type, task_event.runtime, timestamp
+            )
+        if not totals:
+            return
+        self._ensure_rows(list(totals))
+        self.session.execute(
+            _INCREMENT,
+            [day.parameters(name, day_date) for (name, day_date), day in totals.items()],
+        )
 
-        Call it before ``succeeded`` is incremented for the same event: ``succeeded``
-        is then the number of runtimes already in the mean. Percentiles are not
-        computed (that needs every runtime of the day); the p50/p95/p99 columns stay
-        empty and the API does not return them.
-        """
-        if stats.min_runtime is None or runtime < stats.min_runtime:
-            stats.min_runtime = runtime
-        if stats.max_runtime is None or runtime > stats.max_runtime:
-            stats.max_runtime = runtime
-
-        count = stats.succeeded or 0
-        if stats.avg_runtime is None or count <= 0:
-            stats.avg_runtime = runtime
+    def _ensure_rows(self, keys: list[tuple[str, date]]) -> None:
+        table = TaskDailyStatsDB.__table__
+        rows = [
+            {
+                "task_name": name,
+                "date": day,
+                "total_executions": 0,
+                "succeeded": 0,
+                "failed": 0,
+                "pending": 0,
+                "retried": 0,
+                "revoked": 0,
+                "orphaned": 0,
+            }
+            for name, day in keys
+        ]
+        dialect = self.session.get_bind().dialect.name
+        if dialect == "sqlite":
+            stmt = sqlite_insert(table).on_conflict_do_nothing(index_elements=["task_name", "date"])
+        elif dialect == "postgresql":
+            stmt = pg_insert(table).on_conflict_do_nothing(index_elements=["task_name", "date"])
+        elif dialect in ("mysql", "mariadb"):
+            insert_stmt = mysql_insert(table)
+            # A no-op update: ON DUPLICATE KEY needs one assignment.
+            stmt = insert_stmt.on_duplicate_key_update(task_name=insert_stmt.inserted.task_name)
         else:
-            stats.avg_runtime = ((stats.avg_runtime * count) + runtime) / (count + 1)
+            existing = {
+                (row.task_name, row.date)
+                for row in self.session.query(TaskDailyStatsDB.task_name, TaskDailyStatsDB.date)
+                .filter(TaskDailyStatsDB.task_name.in_({name for name, _ in keys}))
+                .all()
+            }
+            rows = [row for row in rows if (row["task_name"], row["date"]) not in existing]
+            if not rows:
+                return
+            stmt = insert(table)
+        self.session.execute(stmt, rows)
 
     def get_daily_stats(
         self,

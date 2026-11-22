@@ -258,4 +258,71 @@ class MetricsCollector:
         self.worker_active_tasks.labels(worker=worker).set(max(0, value))
 
 
+class IngestMetrics:
+    """How the path from the broker to the database is doing."""
+
+    def __init__(self):
+        self.queue_depth = Gauge(
+            "kanchi_ingest_queue_depth",
+            "Events received from the broker and not yet written to the database.",
+        )
+        self.queue_capacity = Gauge(
+            "kanchi_ingest_queue_capacity",
+            "Most events the ingest queue holds before the receiver waits or drops.",
+        )
+        self.batch_size = Histogram(
+            "kanchi_ingest_batch_size",
+            "Events written per database transaction.",
+            buckets=(1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500),
+        )
+        self.commit_duration_seconds = Histogram(
+            "kanchi_ingest_commit_duration_seconds",
+            "Time to write and commit one batch.",
+            buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30),
+        )
+        self.lag_seconds = Gauge(
+            "kanchi_ingest_lag_seconds",
+            "At the last commit: now minus the event time of the oldest event committed.",
+        )
+        self.lag_histogram_seconds = Histogram(
+            "kanchi_ingest_event_lag_seconds",
+            "Per batch: commit time minus the event time of its oldest event.",
+            buckets=(0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900),
+        )
+        self.events_written_total = Counter(
+            "kanchi_ingest_events_written_total",
+            "Events committed to the database.",
+        )
+        self.events_dropped_total = Counter(
+            "kanchi_ingest_events_dropped_total",
+            "Events received from the broker and never written, by reason.",
+            ["reason"],
+        )
+        self.duplicate_events_total = Counter(
+            "kanchi_ingest_duplicate_events_total",
+            "Task events delivered twice and written once.",
+        )
+        self.clock_fallback_total = Counter(
+            "kanchi_ingest_clock_fallback_total",
+            "Events whose own timestamp was missing or not believable, so Kanchi's receive "
+            "time was used, by reason (missing, ahead, behind).",
+            ["reason"],
+        )
+        self.receiver_reconnects_total = Counter(
+            "kanchi_ingest_receiver_reconnects_total",
+            "Times the event receiver reconnected to the broker.",
+        )
+        self.receiver_blocked = Gauge(
+            "kanchi_ingest_receiver_blocked",
+            "1 while the receiver waits for room in the ingest queue (backpressure).",
+        )
+        self.leader = Gauge(
+            "kanchi_ingest_leader",
+            "1 while this process holds the ingest lock and consumes events.",
+        )
+        for reason in ("queue_full", "write_error", "shutdown", "invalid"):
+            self.events_dropped_total.labels(reason=reason)
+
+
 metrics_collector = MetricsCollector()
+ingest_metrics = IngestMetrics()

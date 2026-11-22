@@ -58,44 +58,58 @@ class TaskRegistryService:
             logger.error(f"Error loading task registry cache: {e}", exc_info=True)
             TaskRegistryService._cache = set()
 
-    def ensure_task_registered(self, task_name: str) -> TaskRegistryDB:
+    def record_seen_tasks(self, names: set[str], touch: set[str]) -> set[str]:
+        """Register task names seen by ingest and refresh ``last_seen``. No commit.
+
+        ``names`` are every real task name in an ingest batch; ``touch`` the cached ones
+        whose ``last_seen`` is due for a refresh (the caller throttles it). Names not in
+        the cache are looked up once, inserted when new and refreshed when found.
+        Returns the names to add to the cache once the transaction has committed:
+        adding them earlier would hide a name whose insert was rolled back.
         """
-        Ensure task is registered. Auto-discover if not found.
-
-        Uses in-memory cache for fast lookups. Only hits DB on cache miss.
-
-        Args:
-            task_name: Name of task to register
-
-        Returns:
-            TaskRegistryDB object if newly registered or found in DB, None if found in cache
-
-        Note: Returns None for cache hits to avoid unnecessary DB queries.
-        Callers should not rely on the return value for logic, only for logging.
-        """
-        if task_name in TaskRegistryService._cache:
-            try:
-                self._update_last_seen(task_name)
-            except Exception as e:
-                logger.warning(f"Failed to update last_seen for {task_name}: {e}")
-            return None
-
-        existing_task = (
-            self.session.query(TaskRegistryDB).filter(TaskRegistryDB.name == task_name).first()
-        )
-
-        if existing_task:
-            with TaskRegistryService._cache_lock:
-                TaskRegistryService._cache.add(task_name)
-            self._update_last_seen(task_name)
-            logger.info(f"Task '{task_name}' found in DB, added to cache")
-            return existing_task
-
-        new_task = self._register_new_task(task_name)
         with TaskRegistryService._cache_lock:
-            TaskRegistryService._cache.add(task_name)
-        logger.info(f"Auto-discovered new task: '{task_name}'")
-        return new_task
+            unknown = {name for name in names if name not in TaskRegistryService._cache}
+        now = datetime.now(UTC)
+        stored: set[str] = set()
+        if unknown:
+            stored = {
+                row[0]
+                for row in self.session.query(TaskRegistryDB.name)
+                .filter(TaskRegistryDB.name.in_(unknown))
+                .all()
+            }
+            new = sorted(unknown - stored)
+            if new:
+                self.session.execute(
+                    TaskRegistryDB.__table__.insert(),
+                    [
+                        {
+                            "id": str(uuid.uuid4()),
+                            "name": name,
+                            "created_at": now,
+                            "updated_at": now,
+                            "first_seen": now,
+                            "last_seen": now,
+                            "tags": [],
+                        }
+                        for name in new
+                    ],
+                )
+                for name in new:
+                    logger.info(f"Auto-discovered new task: '{name}'")
+        refresh = (touch - unknown) | stored
+        if refresh:
+            self.session.query(TaskRegistryDB).filter(TaskRegistryDB.name.in_(refresh)).update(
+                {"last_seen": now}, synchronize_session=False
+            )
+        return unknown
+
+    @staticmethod
+    def remember(names: set[str]) -> None:
+        """Add committed task names to the cache."""
+        if names:
+            with TaskRegistryService._cache_lock:
+                TaskRegistryService._cache.update(names)
 
     def list_tasks(
         self, tag: str | None = None, name_filter: str | None = None
@@ -392,54 +406,3 @@ class TaskRegistryService:
             bucket_size_minutes=bucket_size_minutes,
             buckets=timeline_buckets,
         )
-
-    def _register_new_task(self, task_name: str) -> TaskRegistryDB:
-        """
-        Register a new task in the database.
-
-        Args:
-            task_name: Name of task to register
-
-        Returns:
-            Newly created TaskRegistryDB object
-
-        Raises:
-            Exception: If database operation fails
-        """
-        try:
-            now = datetime.now(UTC)
-            new_task = TaskRegistryDB(
-                id=str(uuid.uuid4()),
-                name=task_name,
-                created_at=now,
-                updated_at=now,
-                first_seen=now,
-                last_seen=now,
-                tags=[],
-            )
-            self.session.add(new_task)
-            self.session.commit()
-            return new_task
-
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"Failed to register new task {task_name}: {e}")
-            raise
-
-    def _update_last_seen(self, task_name: str):
-        """
-        Update last_seen timestamp for a task.
-
-        Args:
-            task_name: Name of task to update
-
-        Note: Failures are logged but not raised to avoid breaking the main flow.
-        """
-        try:
-            self.session.query(TaskRegistryDB).filter(TaskRegistryDB.name == task_name).update(
-                {"last_seen": datetime.now(UTC)}
-            )
-            self.session.commit()
-        except Exception as e:
-            logger.error(f"Error updating last_seen for task '{task_name}': {e}")
-            self.session.rollback()
