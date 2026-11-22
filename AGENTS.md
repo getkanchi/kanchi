@@ -78,12 +78,18 @@ agent/                     backend (a flat set of modules, not a package; pytest
   config.py                Config dataclass, every environment variable (table below)
   database.py              SQLAlchemy models (typed Mapped style) and DatabaseManager
   models.py                Pydantic models for the API and events
-  monitor.py               CeleryEventMonitor: event receiver thread with reconnects
-  event_handler.py         turns Celery events into rows and WebSocket broadcasts
+  monitor.py               CeleryEventMonitor: event receiver thread with reconnects; hands events
+                           to the ingest pipeline
+  ingest_pipeline.py       bounded queue and the one writer thread (batches, backpressure, retries)
+  ingest_supervisor.py     starts and stops ingest; the leader lock (one ingesting process)
+  ingest_rules.py          event time (Celery's clock) and state precedence
+  event_handler.py         process_batch: one transaction per batch, then broadcasts and workflows
   connection_manager.py    WebSocket clients and broadcasting
   worker_health_monitor.py marks workers offline
   api/                     one router factory per resource: create_router(app_state)
-  services/                business logic; workflow_engine.py and workflow_executor.py run automations
+  services/                business logic; workflow_engine.py and workflow_executor.py run automations;
+                           ingest_service.py writes a batch of events (services on that path do
+                           not commit)
   security/                auth manager, tokens, auth dependencies, security headers and CSP,
                            CORS/WebSocket origins, login rate limit, start-up exposure warnings
   alembic/versions/        migrations (run automatically at startup)
@@ -185,6 +191,15 @@ by hand.
 | `WS_CLIENT_QUEUE_SIZE` | `2000` | Messages that may wait for one WebSocket client; beyond that they are coalesced, then dropped with a resync. |
 | `WS_SEND_TIMEOUT_SECONDS` | `10` | A WebSocket send slower than this closes that client with code 4408. |
 | `EVENT_BUFFER_SIZE` | `1000` | Read but not used. |
+| `KANCHI_INGEST_QUEUE_SIZE` | `10000` | Events held between the broker receiver and the database writer. |
+| `KANCHI_INGEST_BATCH_SIZE` | `500` | Most events written per transaction. |
+| `KANCHI_INGEST_BATCH_WAIT_MS` | `200` | Longest wait for a batch to fill before it is written. |
+| `KANCHI_INGEST_WHEN_FULL` | `block` | `block`: a full queue stops reading from the broker (events wait there); `drop`: drop and count. |
+| `KANCHI_INGEST_MAX_BLOCK_SECONDS` | RabbitMQ: the queue TTL; others: `2` | After waiting this long for room the receiver drops (and counts) events until there is room. Redis closes a pub/sub subscriber that falls a few MB behind, losing events uncounted. |
+| `KANCHI_EVENT_QUEUE_TTL_SECONDS` | `300` | Message TTL of Kanchi's event queue on the broker (Celery's default is 5). RabbitMQ only. |
+| `KANCHI_EVENT_QUEUE_EXPIRES_SECONDS` | `3600` | RabbitMQ: Kanchi's event queue gets a stable name and survives disconnects for this long, so a reconnect or restart resumes it. `0`: a new auto-delete queue per connection. |
+| `KANCHI_EVENT_CLOCK_SKEW_SECONDS` | `300` | An event stamped further ahead of Kanchi's clock (or over a day behind) gets Kanchi's receive time instead. |
+| `KANCHI_HEALTH_MAX_LAG_SECONDS` | `60` | `/api/health` reports `degraded` when events wait longer than this to be written. |
 
 Frontend build-time variables (`NUXT_APP_BASE_URL`, `NUXT_PUBLIC_KANCHI_VERSION`) and the
 sandbox's `KANCHI_LOCAL_*` variables are described in `frontend/AGENTS.md` and `scripts/local.py`.
