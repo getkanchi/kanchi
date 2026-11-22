@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatClock } from '~/composables/useDateTimeFormatters'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { AlertTriangle, RefreshCw, WifiOff } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import type { RequestErrorInfo } from '~/utils/requestError'
@@ -21,6 +21,12 @@ const emit = defineEmits<{ retry: [] }>()
 
 const health = useHealthStore()
 const ws = useWebSocketStore()
+
+// A page request that finds the backend unreachable should not wait for the
+// next health poll before the navbar says so too.
+watch(() => props.errors.some(error => error?.kind === 'unreachable'), (unreachable) => {
+  if (unreachable && health.backendReachable !== false) health.refresh()
+})
 
 const since = computed(() => props.loadedAt ? formatClock(props.loadedAt) : null)
 

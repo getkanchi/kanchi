@@ -61,6 +61,8 @@ test('when a refresh fails the last data stays, with the time it was fetched', a
   await expect(page.getByTestId('table-freshness')).toContainText('Showing data from')
   await expect(page.getByText('jobs.a')).toBeVisible()
   await expect(page.getByTestId('freshness-banner')).toContainText('Showing data from')
+  // The navbar does not wait for its next health poll to agree.
+  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'kanchi-unreachable', { timeout: 3000 })
 })
 
 test('a rejected request is told apart from an unreachable backend', async ({ page, baseURL }) => {
