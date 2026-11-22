@@ -1,5 +1,6 @@
 import { computed } from 'vue'
 import { useOnline } from '@vueuse/core'
+import { formatClock } from '~/composables/useDateTimeFormatters'
 
 /** ok and error are known; unknown is never shown as good. */
 export type StatusLevel = 'ok' | 'warn' | 'error' | 'unknown'
@@ -95,7 +96,7 @@ export function useSystemStatus() {
     const events: StatusCheck = health.eventsSeen === null
       ? { label: 'Events', level: 'unknown', value: 'Not known' }
       : health.eventsSeen
-        ? { label: 'Events', level: 'ok', value: lastEvent ? `Last at ${lastEvent.toLocaleTimeString()}` : 'Arriving' }
+        ? { label: 'Events', level: 'ok', value: lastEvent ? `Last at ${formatClock(lastEvent)}` : 'Arriving' }
         : { label: 'Events', level: 'warn', value: 'None since start' }
 
     return [

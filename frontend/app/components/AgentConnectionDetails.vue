@@ -129,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatClock } from '~/composables/useDateTimeFormatters'
 import { computed, onMounted } from 'vue'
 import { Database, Server } from 'lucide-vue-next'
 import { statusDot } from '~/composables/useSystemStatus'
@@ -144,7 +145,7 @@ const authStore = useAuthStore()
 const { isAuthenticated } = storeToRefs(authStore)
 
 const healthData = computed<HealthData | null>(() => healthStore.health)
-const lastUpdated = computed(() => healthStore.fetchedAt ? healthStore.fetchedAt.toLocaleTimeString() : 'never')
+const lastUpdated = computed(() => healthStore.fetchedAt ? formatClock(healthStore.fetchedAt) : 'never')
 
 onMounted(async () => {
   await fetchHealthData()

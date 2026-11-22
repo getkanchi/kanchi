@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatClock } from '~/composables/useDateTimeFormatters'
 import { computed } from 'vue'
 import { AlertTriangle, RefreshCw, WifiOff } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
@@ -21,7 +22,7 @@ const emit = defineEmits<{ retry: [] }>()
 const health = useHealthStore()
 const ws = useWebSocketStore()
 
-const since = computed(() => props.loadedAt ? props.loadedAt.toLocaleTimeString() : null)
+const since = computed(() => props.loadedAt ? formatClock(props.loadedAt) : null)
 
 const message = computed(() => {
   const requestError = props.errors.find(Boolean) ?? null
@@ -45,7 +46,7 @@ const message = computed(() => {
     return { tone: 'warn' as const, key: 'live-refused', text: 'The backend refused the live connection. Sign in again to see new events.' }
   }
   if (!ws.isConnected && (ws.hasEverConnected || ws.status === 'waiting')) {
-    const at = ws.disconnectedAt ? ws.disconnectedAt.toLocaleTimeString() : since.value
+    const at = ws.disconnectedAt ? formatClock(ws.disconnectedAt) : since.value
     return {
       tone: 'warn' as const,
       key: 'live-down',

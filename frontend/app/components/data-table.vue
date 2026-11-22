@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="TData, TValue">
+import { formatClock } from '~/composables/useDateTimeFormatters'
 import type { ColumnDef } from '@tanstack/vue-table'
 import { computed, ref } from 'vue'
 import {
@@ -691,10 +692,10 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
           data-testid="table-freshness"
         >
           <template v-if="tasksStore.listError">
-            Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ tasksStore.loadedAt.toLocaleTimeString() }}.
+            Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ formatClock(tasksStore.loadedAt) }}.
           </template>
           <template v-else>
-            Updated {{ tasksStore.loadedAt.toLocaleTimeString() }}
+            Updated {{ formatClock(tasksStore.loadedAt) }}
           </template>
         </span>
       </div>

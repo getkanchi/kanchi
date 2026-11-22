@@ -158,6 +158,9 @@ export const formatTime = (timestamp: string): string => {
   })
 }
 
+/** HH:mm:ss on the 24-hour clock, the same as the times in the task tables. */
+export const formatClock = (date: Date): string => formatTime(date.toISOString())
+
 export const calculateDuration = (started: string, completed: string | null): string => {
   if (!started) return '-'
 

@@ -48,7 +48,7 @@
               <span
                 v-if="dataState === 'stale'"
                 class="text-status-warning"
-              >not refreshed since {{ loadedAt?.toLocaleTimeString() }}</span>
+              >not refreshed since {{ loadedAt ? formatClock(loadedAt) : '' }}</span>
             </template>
           </div>
         </div>
@@ -444,6 +444,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatClock } from '~/composables/useDateTimeFormatters'
 import { computed, ref, watch } from 'vue'
 import TaskName from '~/components/TaskName.vue'
 import TimeDisplay from '~/components/TimeDisplay.vue'

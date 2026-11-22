@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import { sharedClockState } from '~/composables/useTimeRefresh'
+import { formatClock } from '~/composables/useDateTimeFormatters'
 
 vi.mock('~/services/apiClient', async importOriginal => ({
   ...(await importOriginal<typeof import('~/services/apiClient')>()),
@@ -45,5 +46,9 @@ describe('TimeDisplay', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(wrapper.text()).toContain('1m ago')
     wrapper.unmount()
+  })
+
+  it('formats wall-clock times on the 24-hour clock, like the task tables', () => {
+    expect(formatClock(new Date(2026, 11, 1, 15, 2, 39))).toBe('15:02:39')
   })
 })
