@@ -67,6 +67,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const { authEnabled, isAuthenticated, accessToken, configLoading } = storeToRefs(authStore)
 
   const connectedHandlers = new Set<ConnectedHandler>()
+  const taskEventHandlers = new Set<(event: TaskEventResponse) => void>()
+
+  /** Run `handler` for every task-* event (a page that shows one task listens here). */
+  function onTaskEvent(handler: (event: TaskEventResponse) => void) {
+    taskEventHandlers.add(handler)
+    return () => {
+      taskEventHandlers.delete(handler)
+    }
+  }
 
   /** Run `handler` after every successful (re)connect; returns a function that unregisters it. */
   function onConnected(handler: ConnectedHandler) {
@@ -155,6 +164,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       orphanTasksStore.updateFromLiveEvent(event)
       failedTasksStore.updateFromLiveEvent(event)
       taskActionsStore.handleTaskLifecycleEvent(event)
+      for (const handler of taskEventHandlers) handler(event)
     } else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
       tasksStore.handleProgressLiveEvent(message as unknown as TaskProgressEventResponse | TaskStepsEventResponse)
     } else if (eventType === 'kanchi-task-action') {
@@ -202,6 +212,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     disconnect,
     reconnect,
     onConnected,
+    onTaskEvent,
     sendMessage,
     handleMessage,
   }

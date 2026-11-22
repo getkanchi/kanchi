@@ -4,6 +4,11 @@
       v-if="task"
       class="max-w-7xl mx-auto"
     >
+      <DataFreshnessBanner
+        :errors="[refreshError]"
+        :loaded-at="loadedAt"
+        @retry="fetchTaskData({ quiet: true })"
+      />
       <!-- Header -->
       <div class="mb-10">
         <NuxtLink to="/">
@@ -108,8 +113,12 @@
             <!-- Overview Tab -->
             <TabsContent value="overview">
               <div class="space-y-6">
-                <!-- Progress -->
-                <div class="border border-border-subtle rounded-md p-5">
+                <!-- Progress: only for tasks that report progress -->
+                <div
+                  v-if="hasProgress"
+                  class="border border-border-subtle rounded-md p-5"
+                  data-testid="task-progress"
+                >
                   <div class="flex items-center justify-between gap-3 mb-3">
                     <h2 class="text-sm font-medium text-text-primary">
                       Progress
@@ -643,23 +652,35 @@
       <div class="h-48 border border-border-subtle rounded-md animate-pulse" />
     </div>
 
-    <!-- Error State -->
+    <!-- Error State: not found is told apart from a failed request -->
     <div
-      v-else-if="error"
+      v-else-if="loadError"
       class="max-w-7xl mx-auto text-center py-24"
+      data-testid="task-load-error"
+      :data-kind="loadError.kind"
     >
       <AlertCircle class="h-10 w-10 text-status-error mx-auto mb-3 opacity-40" />
       <h3 class="text-sm font-medium text-text-primary mb-1">
-        Task not found
+        {{ loadError.title }}
       </h3>
       <p class="text-xs text-text-muted mb-6">
-        {{ error }}
+        {{ loadError.detail }}
       </p>
-      <NuxtLink to="/">
-        <Button size="sm">
-          Back to Dashboard
+      <div class="flex justify-center gap-2">
+        <Button
+          v-if="loadError.kind !== 'not-found'"
+          size="sm"
+          variant="outline"
+          @click="fetchTaskData()"
+        >
+          Try again
         </Button>
-      </NuxtLink>
+        <NuxtLink to="/">
+          <Button size="sm">
+            Back to Dashboard
+          </Button>
+        </NuxtLink>
+      </div>
     </div>
 
     <RerunReviewDrawer
@@ -679,7 +700,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ChevronLeft, AlertCircle, RefreshCw, CopyIcon, Check } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Badge } from '~/components/ui/badge'
@@ -693,6 +714,8 @@ import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawe
 import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'
 import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
 import { useCopy } from '~/composables/useCopy'
+import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
+import { describeRequestError, type RequestErrorInfo, type RequestErrorKind } from '~/utils/requestError'
 
 const route = useRoute()
 const tasksStore = useTasksStore()
@@ -703,7 +726,11 @@ const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
 const task = ref<TaskEventResponse | null>(null)
 const allEvents = ref<TaskEventResponse[]>([])
 const isLoading = ref(true)
-const error = ref<string | null>(null)
+/** Why the task could not be shown at all. */
+const loadError = ref<{ kind: 'not-found' | RequestErrorKind, title: string, detail: string } | null>(null)
+/** A refresh failed while the task was already shown. */
+const refreshError = ref<RequestErrorInfo | null>(null)
+const loadedAt = ref<Date | null>(null)
 
 const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
 
@@ -723,6 +750,11 @@ const taskId = computed(() => route.params.id as string)
 const progressSnapshot = computed(() => tasksStore.getProgressSnapshot(taskId.value))
 const currentProgress = computed(() => progressSnapshot.value?.latest?.progress ?? null)
 const currentMessage = computed(() => progressSnapshot.value?.latest?.message ?? '')
+/** The task has sent progress or step events (most tasks never do). */
+const hasProgress = computed(() => {
+  const snapshot = progressSnapshot.value
+  return Boolean(snapshot && (snapshot.latest || snapshot.history?.length || snapshot.steps?.length))
+})
 const taskWithRerun = computed(() => (task.value || {}) as any)
 
 const shareUrl = computed(() => {
@@ -751,44 +783,95 @@ function getEventVariant(eventType: string): BadgeVariants['variant'] {
   return getStatusVariant(status)
 }
 
-async function fetchTaskData() {
-  const taskId = route.params.id as string
+function sortNewestFirst(events: TaskEventResponse[]) {
+  return [...events].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+}
 
-  if (!taskId) {
-    error.value = 'No task ID provided'
+function describeLoadFailure(err: unknown) {
+  const info = describeRequestError(err)
+  if (info.status === 404) {
+    return { kind: 'not-found' as const, title: 'Task not found', detail: `Kanchi has no events for task ${taskId.value}.` }
+  }
+  const titles: Record<RequestErrorKind, string> = {
+    unreachable: 'Could not reach the Kanchi backend',
+    rejected: 'The backend refused to show this task',
+    failed: 'The backend failed to load this task',
+    unknown: 'Could not load this task',
+  }
+  return { kind: info.kind, title: titles[info.kind], detail: info.summary }
+}
+
+async function fetchTaskData(options: { quiet?: boolean } = {}) {
+  const id = taskId.value
+  if (!id) {
+    loadError.value = { kind: 'not-found', title: 'Task not found', detail: 'No task ID in the address.' }
     isLoading.value = false
     return
   }
 
   try {
-    isLoading.value = true
-    error.value = null
+    if (!options.quiet) isLoading.value = true
 
     const [events] = await Promise.all([
-      tasksStore.getTaskEvents(taskId),
-      tasksStore.getTaskProgress(taskId).catch(() => null),
+      tasksStore.getTaskEvents(id),
+      tasksStore.getTaskProgress(id).catch(() => {
+        // No progress for most tasks; the Progress card stays hidden.
+      }),
     ])
 
     if (!events || events.length === 0) {
-      error.value = 'Task not found'
+      loadError.value = { kind: 'not-found', title: 'Task not found', detail: `Kanchi has no events for task ${id}.` }
       return
     }
 
-    allEvents.value = events.sort((a: TaskEventResponse, b: TaskEventResponse) =>
-      new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    )
-
+    allEvents.value = sortNewestFirst(events)
     task.value = allEvents.value[0]!
-  } catch (e: any) {
-    console.error('Error fetching task:', e)
-    error.value = e.message || 'Failed to load task'
+    loadError.value = null
+    refreshError.value = null
+    loadedAt.value = new Date()
+  } catch (err) {
+    if (task.value) {
+      // Keep showing what we have, dated, and say the refresh failed.
+      refreshError.value = describeRequestError(err)
+    } else {
+      loadError.value = describeLoadFailure(err)
+    }
   } finally {
     isLoading.value = false
   }
 }
 
+// Live: new events for this task update the page; after a reconnect, refetch
+// so events from the gap are not missing.
+const wsStore = useWebSocketStore()
+const stopTaskEvents = wsStore.onTaskEvent((event) => {
+  if (event.task_id !== taskId.value || !task.value) return
+  const known = allEvents.value.some(e => e.event_type === event.event_type && e.timestamp === event.timestamp)
+  if (known) return
+  allEvents.value = sortNewestFirst([event, ...allEvents.value])
+  // Keep fields only the aggregated row carries (retry chain, resolution) when the event lacks them.
+  task.value = { ...task.value, ...allEvents.value[0]! }
+})
+const stopResync = wsStore.onConnected(({ reconnect }) => {
+  if (reconnect && task.value) void fetchTaskData({ quiet: true })
+})
+
 onMounted(async () => {
   await fetchTaskData()
+})
+
+onUnmounted(() => {
+  stopTaskEvents()
+  stopResync()
+})
+
+watch(taskId, () => {
+  task.value = null
+  allEvents.value = []
+  loadError.value = null
+  refreshError.value = null
+  loadedAt.value = null
+  void fetchTaskData()
 })
 
 const openRetryDialog = () => {
