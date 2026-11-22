@@ -7,6 +7,7 @@ import pytest
 
 from database import (
     RetryRelationshipDB,
+    TaskActionDB,
     TaskActionItemDB,
     TaskEventDB,
     TaskRerunRelationshipDB,
@@ -37,11 +38,18 @@ def event(task_id, event_type="task-failed", offset=0, **fields):
     return TaskEventDB(task_id=task_id, event_type=event_type, **{**defaults, **fields})
 
 
+def action(action_id):
+    """The action row that items and rerun links point at; PostgreSQL and MySQL enforce the key."""
+    return TaskActionDB(id=action_id, action_type="rerun", status="completed", original_task_ids=[])
+
+
 def kanchi_rerun(original, rerun, queue):
+    action_id = f"action-{rerun}"
     return [
+        action(action_id),
         TaskRerunRelationshipDB(original_task_id=original, rerun_task_id=rerun),
         TaskActionItemDB(
-            action_id="action-1",
+            action_id=action_id,
             original_task_id=original,
             outcome="created",
             rerun_task_id=rerun,
@@ -181,6 +189,7 @@ def test_identity(root_id, parent_id, expected_root, expected_parent):
     case.setUp()
     try:
         case.session.add(event("t", root_id=root_id, parent_id=parent_id))
+        case.session.add(action("action-9"))
         case.session.commit()
         dispatcher, send_task = fake_dispatcher()
 
@@ -210,6 +219,7 @@ class TestLineageAndPayload(DatabaseTestCase):
     def setUp(self):
         super().setUp()
         self.session.add(event("t", queue="q"))
+        self.session.add(action("a1"))
         self.session.commit()
         self.dispatcher, self.send_task = fake_dispatcher()
         self.source = RerunSourceReader(self.session).read("t")
