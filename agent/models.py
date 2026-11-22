@@ -253,13 +253,26 @@ class RerunInputIssue(BaseModel):
     message: str
 
 
+class RerunQueueSource(str, Enum):
+    """How Kanchi knows the queue a rerun is sent to (see services.task_dispatcher)."""
+
+    TASK_SENT_EVENT = "task_sent_event"
+    KANCHI_RERUN_RECORD = "kanchi_rerun_record"
+    ORIGINAL_TASK = "original_task"
+    UNKNOWN = "unknown"
+
+
 class RerunSubmissionTarget(BaseModel):
     """Read-only task identity and routing target for manual rerun submission."""
 
     task_name: str | None = None
+    # The queue the rerun is sent to; null when Kanchi does not know it (queue_source
+    # "unknown"): the rerun is then sent without a queue and Celery's default routing applies.
     queue: str | None = None
     routing_key: str | None = None
     exchange: str | None = None
+    queue_source: RerunQueueSource | None = None
+    note: str | None = None
 
 
 class RerunInputBaseline(BaseModel):

@@ -28,6 +28,7 @@ from security.docs import install_protected_docs
 from security.exposure import enforce_exposure_policy, warn_about_oauth_policy
 from security.headers import install_security_headers
 from security.rate_limit import LoginRateLimiter
+from services.task_dispatcher import TaskDispatcher, configure_task_dispatcher
 from worker_health_monitor import WorkerHealthMonitor
 
 logger = logging.getLogger(__name__)
@@ -408,6 +409,8 @@ async def initialize_application():
     )
 
     start_monitor(config)
+    # Reruns and workflow retries publish through this dispatcher, not the event monitor.
+    configure_task_dispatcher(TaskDispatcher.from_broker_url(config.broker_url))
 
     # Set monitor instance on workflow engine after it's created
     app_state.workflow_engine.monitor_instance = app_state.monitor_instance

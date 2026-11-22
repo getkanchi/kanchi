@@ -5,7 +5,6 @@ import sys
 import unittest
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import Mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
@@ -15,6 +14,7 @@ from services.actions.retry_action import RetryActionHandler
 from services.task_service import TaskService
 from services.workflow_service import WorkflowService
 from tests.base import DatabaseTestCase
+from tests.dispatch import install_fake_dispatcher
 
 
 class TestInfiniteLoopPrevention(DatabaseTestCase):
@@ -26,10 +26,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
         self.workflow_service = WorkflowService(self.session)
         self.retry_handler = RetryActionHandler(self.session, None, None)
 
-        self.mock_monitor = Mock()
-        self.mock_monitor.app = Mock()
-        self.mock_monitor.app.send_task = Mock()
-        self.retry_handler.monitor_instance = self.mock_monitor
+        self.send_task = install_fake_dispatcher(self)
 
     def test_scenario_failed_task_retry_loop_with_max_retries(self):
         """
@@ -77,7 +74,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 self.assertIn("Max retry limit reached", result.error_message)
                 break
 
-        total_send_task_calls = self.mock_monitor.app.send_task.call_count
+        total_send_task_calls = self.send_task.call_count
         self.assertEqual(
             total_send_task_calls, max_retries, f"Should only retry {max_retries} times"
         )

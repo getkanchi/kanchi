@@ -869,6 +869,18 @@ class TaskService:
         latest.resolved_by = resolved_by
         latest.resolved_at = _ensure_utc(resolved_at)
 
+    def to_task_events(self, rows: list[TaskEventDB | TaskLatestDB]) -> list[TaskEvent]:
+        """Stored rows as API task events, with retry, rerun and resolution information."""
+        events = [self._db_to_task_event(row) for row in rows]
+        self.attach_lineage(events)
+        self._attach_resolution_info(events)
+        return events
+
+    def attach_lineage(self, events: list[TaskEvent]) -> None:
+        """Fill the retry and rerun fields of ``events`` from the stored relationships."""
+        self._bulk_enrich_with_retry_info(events)
+        self._bulk_enrich_with_rerun_info(events)
+
     def _db_to_task_event(self, event_db: TaskEventDB | TaskLatestDB) -> TaskEvent:
         """
         Convert database model to TaskEvent object.

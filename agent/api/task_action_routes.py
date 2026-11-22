@@ -22,6 +22,7 @@ from security.auth import AuthenticatedUser
 from security.dependencies import get_auth_dependency
 from services import EnvironmentService, SessionService
 from services.task_action_service import TaskActionService, TaskActionValidationError
+from services.task_dispatcher import get_task_dispatcher
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ def create_router(app_state) -> APIRouter:
     def build_service(session: Session, active_env=None) -> TaskActionService:
         return TaskActionService(
             session,
-            monitor_instance=app_state.monitor_instance,
+            dispatcher=get_task_dispatcher(),
             connection_manager=app_state.connection_manager,
             max_selection_size=config.task_action_max_selection,
             active_env=active_env,

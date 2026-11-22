@@ -4,13 +4,15 @@ import os
 import sys
 import unittest
 import uuid
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from services.actions.retry_action import RetryActionHandler
+from services.task_lineage import TaskLineage
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
+from tests.dispatch import install_fake_dispatcher
 
 
 class TestWorkflowRetryLimits(DatabaseTestCase):
@@ -21,10 +23,7 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
         self.task_service = TaskService(self.session)
         self.retry_handler = RetryActionHandler(self.session, None, None)
 
-        self.mock_monitor = Mock()
-        self.mock_monitor.app = Mock()
-        self.mock_monitor.app.send_task = Mock()
-        self.retry_handler.monitor_instance = self.mock_monitor
+        self.send_task = install_fake_dispatcher(self)
 
     def test_validate_max_retries_param(self):
         """Test validation of max_retries parameter."""
@@ -120,7 +119,7 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
         self.assertEqual(result.result["retry_count"], 5)
         self.assertEqual(result.result["max_retries"], 5)
 
-        self.mock_monitor.app.send_task.assert_not_called()
+        self.send_task.assert_not_called()
 
     def test_retry_allowed_under_limit(self):
         """Test that retry is allowed when under the limit."""
@@ -160,7 +159,7 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(result.result["retry_count"], 3)
         self.assertEqual(result.result["max_retries"], 5)
-        self.mock_monitor.app.send_task.assert_called_once()
+        self.send_task.assert_called_once()
 
     def test_retry_count_tracks_across_root_id(self):
         """Test that retry count tracks all tasks with the same root_id."""
@@ -188,7 +187,7 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
             self.task_service.create_retry_relationship(current_task_id, retry_id)
             current_task_id = retry_id
 
-        retry_count = self.retry_handler._count_workflow_retries(current_task_id, root_id)
+        retry_count = TaskLineage(self.session).retry_depth(current_task_id)
 
         self.assertEqual(retry_count, 4)
 
@@ -204,7 +203,7 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
             queue="default",
         )
 
-        retry_count = self.retry_handler._count_workflow_retries(task_id, None)
+        retry_count = TaskLineage(self.session).retry_depth(task_id)
         self.assertEqual(retry_count, 0)
 
     def test_custom_max_retries_honored(self):
@@ -241,13 +240,17 @@ class TestWorkflowRetryLimits(DatabaseTestCase):
         self.assertEqual(result.status, "failed")
         self.assertIn("Max retry limit reached", result.error_message)
 
-    def test_retry_count_error_handling(self):
-        """Test that retry count method handles errors gracefully."""
+    def test_retry_is_refused_when_the_retry_count_cannot_be_read(self):
+        """The loop guard fails closed: no count, no retry."""
         task_id = str(uuid.uuid4())
+        self.create_task_event_db(task_id=task_id, task_name="tasks.test", event_type="task-failed")
 
-        with patch.object(self.session, "query", side_effect=Exception("Database error")):
-            retry_count = self.retry_handler._count_workflow_retries(task_id, None)
-            self.assertEqual(retry_count, 0)
+        with patch.object(TaskLineage, "retry_depth", side_effect=Exception("Database error")):
+            result = self._run_async(self.retry_handler.execute({"task_id": task_id}, {}))
+
+        self.assertEqual(result.status, "failed")
+        self.assertIn("Database error", result.error_message)
+        self.send_task.assert_not_called()
 
     def _run_async(self, coro):
         """Helper to run async functions in tests."""

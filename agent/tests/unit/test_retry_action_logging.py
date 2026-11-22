@@ -2,10 +2,10 @@
 
 import asyncio
 import uuid
-from unittest.mock import Mock
 
 from services.actions.retry_action import RetryActionHandler
 from tests.base import DatabaseTestCase
+from tests.dispatch import install_fake_dispatcher
 
 
 class TestRetryActionLogging(DatabaseTestCase):
@@ -20,7 +20,7 @@ class TestRetryActionLogging(DatabaseTestCase):
             kwargs={"password": "s3cret-value"},
         )
         handler = RetryActionHandler(self.session, None, None)
-        handler.monitor_instance = Mock()
+        install_fake_dispatcher(self)
 
         with self.assertLogs("services.actions.retry_action", level="INFO") as logs:
             result = asyncio.run(handler.execute({"task_id": task_id}, {"max_retries": 3}))
