@@ -355,13 +355,8 @@ class TaskService:
 
         orphaned_task_ids = [e.task_id for e in orphaned_events]
 
-        # Batch query 1: retry relationships for all orphaned tasks at once
-        retry_rels = (
-            self.session.query(RetryRelationshipDB)
-            .filter(RetryRelationshipDB.task_id.in_(orphaned_task_ids))
-            .all()
-        )
-        retry_map = {r.task_id: r for r in retry_rels}
+        # Batch query 1: orphans already sent again, by a workflow retry or a manual rerun
+        resent = TaskLineage(self.session).resent_task_ids(orphaned_task_ids)
 
         # Batch query 2: which tasks have any final-state event
         tasks_with_final_state = {
@@ -378,8 +373,7 @@ class TaskService:
         return [
             event
             for event in orphaned_events
-            if not (retry_map.get(event.task_id) and retry_map[event.task_id].retry_chain)
-            and event.task_id not in tasks_with_final_state
+            if event.task_id not in resent and event.task_id not in tasks_with_final_state
         ]
 
     def get_recent_failed_tasks(
