@@ -206,6 +206,7 @@ def create_router(app_state) -> APIRouter:
 
         # A signed-in user is recorded as themselves; the body cannot name someone else.
         # Without authentication there is no identity, so the body's free text is kept.
+        resolved_by: str | None
         if isinstance(current_user, AuthenticatedUser):
             resolved_by = current_user.email or current_user.name or current_user.id
         else:

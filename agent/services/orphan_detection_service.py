@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -50,7 +51,7 @@ class OrphanDetectionService:
         self, orphaned_tasks: list[TaskLatestDB], orphaned_at: datetime, grace_period_seconds: int
     ):
         task_ids = [task.task_id for task in orphaned_tasks]
-        values = {"is_orphan": True, "orphaned_at": orphaned_at}
+        values: dict[Any, Any] = {"is_orphan": True, "orphaned_at": orphaned_at}
 
         self.session.query(TaskEventDB).filter(TaskEventDB.task_id.in_(task_ids)).update(
             values, synchronize_session=False

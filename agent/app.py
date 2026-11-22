@@ -249,8 +249,12 @@ def create_app() -> FastAPI:
 
     def task_statistics() -> dict[str, Any]:
         now = time.monotonic()
-        if task_stats_cache["value"] is not None and now < task_stats_cache["expires"]:
-            return task_stats_cache["value"]
+        cached: dict[str, Any] | None = task_stats_cache["value"]
+        if cached is not None and now < task_stats_cache["expires"]:
+            return cached
+        db_manager = app_state.db_manager
+        if db_manager is None:
+            return {"total_tasks_processed": 0, "first_task_at": None}
 
         from sqlalchemy import func
 
@@ -260,7 +264,7 @@ def create_app() -> FastAPI:
         total_tasks = 0
         first_task_at = None
         try:
-            with app_state.db_manager.get_session() as session:
+            with db_manager.get_session() as session:
                 # One row per task, read through idx_task_latest_event_type_ts, instead of
                 # COUNT(DISTINCT task_id) over every stored event.
                 total_tasks = (

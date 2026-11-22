@@ -49,7 +49,7 @@ class WorkflowEngine:
             except Exception as exc:  # pylint: disable=broad-except
                 logger.error("Could not load workflow triggers: %s", exc)
                 return True  # Fail open: evaluate rather than silently skip.
-        return trigger_type in self._enabled_triggers
+        return trigger_type in (self._enabled_triggers or frozenset())
 
     def process_event(self, event: TaskEvent | WorkerEvent):
         """

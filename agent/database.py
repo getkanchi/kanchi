@@ -1,6 +1,7 @@
 """Database models and session management for Kanchi."""
 
 import json
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -34,7 +35,7 @@ def utc_now():
     return datetime.now(UTC)
 
 
-class UTCDateTime(TypeDecorator):
+class UTCDateTime(TypeDecorator[datetime]):
     """A timezone-aware datetime column that always stores and returns UTC.
 
     SQLite (and MySQL's DATETIME) keep no offset: SQLAlchemy writes the wall-clock
@@ -94,7 +95,7 @@ class TaskEventDB(Base):
     task_id = Column(String(255), nullable=False, index=True)
     task_name = Column(String(255), index=True)
     event_type = Column(String(50), nullable=False, index=True)
-    timestamp = Column(UTCDateTime(), nullable=False, index=True)
+    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
     hostname = Column(String(255))
     worker_name = Column(String(255))
     queue = Column(String(255))
@@ -122,7 +123,7 @@ class TaskEventDB(Base):
     retry_count = Column(Integer, default=0)
 
     is_orphan = Column(Boolean, default=False, index=True)
-    orphaned_at = Column(UTCDateTime())
+    orphaned_at = Column(type_=UTCDateTime())
 
     __table_args__ = (
         Index("idx_task_timestamp", "task_id", "timestamp"),
@@ -182,7 +183,7 @@ class TaskProgressDB(Base):
     step_key = Column(String(255))
     message = Column(Text)
     meta = Column(JSON)
-    timestamp = Column(UTCDateTime(), nullable=False, index=True, default=utc_now)
+    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True, default=utc_now)
 
     __table_args__ = (Index("idx_progress_task_ts", "task_id", "timestamp"),)
 
@@ -209,7 +210,7 @@ class TaskProgressLatestDB(Base):
     step_key = Column(String(255))
     message = Column(Text)
     meta = Column(JSON)
-    updated_at = Column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+    updated_at = Column(type_=UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
 
     __table_args__ = (Index("idx_progress_latest_updated", "updated_at"),)
 
@@ -233,7 +234,7 @@ class TaskStepsDB(Base):
     task_id = Column(String(255), primary_key=True)
     task_name = Column(String(255), index=True)
     steps = Column(JSON, nullable=False)
-    defined_at = Column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+    defined_at = Column(type_=UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
 
     __table_args__ = (Index("idx_task_steps_defined", "defined_at"),)
 
@@ -262,7 +263,7 @@ class TaskLatestDB(Base):
 
     task_name = Column(String(255), index=True)
     event_type = Column(String(50), nullable=False, index=True)
-    timestamp = Column(UTCDateTime(), nullable=False, index=True)
+    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
     hostname = Column(String(255))
     worker_name = Column(String(255))
     queue = Column(String(255))
@@ -290,9 +291,9 @@ class TaskLatestDB(Base):
     retry_count = Column(Integer, default=0)
 
     is_orphan = Column(Boolean, default=False, index=True)
-    orphaned_at = Column(UTCDateTime())
+    orphaned_at = Column(type_=UTCDateTime())
     resolved = Column(Boolean, default=False, nullable=False)
-    resolved_at = Column(UTCDateTime())
+    resolved_at = Column(type_=UTCDateTime())
     resolved_by = Column(String(255))
 
     __table_args__ = (
@@ -310,7 +311,7 @@ class TaskResolutionDB(Base):
 
     task_id = Column(String(255), primary_key=True)
     resolved = Column(Boolean, default=True, nullable=False)
-    resolved_at = Column(UTCDateTime())
+    resolved_at = Column(type_=UTCDateTime())
     resolved_by = Column(String(255))
 
     __table_args__ = (Index("idx_task_resolved_flag", "resolved"),)
@@ -327,9 +328,9 @@ class TaskActionDB(Base):
     initiated_by_user_id = Column(String(36), index=True)
     initiated_by = Column(String(255))
     initiated_session_id = Column(String(36), index=True)
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False, index=True)
-    started_at = Column(UTCDateTime())
-    completed_at = Column(UTCDateTime(), index=True)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
+    started_at = Column(type_=UTCDateTime())
+    completed_at = Column(type_=UTCDateTime(), index=True)
     original_task_ids = Column(JSON, nullable=False)
     selection_size = Column(Integer, default=0, nullable=False)
     item_total = Column(Integer, default=0, nullable=False)
@@ -372,8 +373,8 @@ class TaskActionItemDB(Base):
     skip_category = Column(String(50), index=True)
     review_fingerprint = Column(String(128))
     target_queue = Column(String(255))
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
 
     action = relationship("TaskActionDB", back_populates="items")
 
@@ -389,7 +390,7 @@ class TaskRerunRelationshipDB(Base):
     original_task_id = Column(String(255), nullable=False, index=True)
     rerun_task_id = Column(String(255), nullable=False, unique=True, index=True)
     action_id = Column(String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True)
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False, index=True)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
     created_by = Column(String(255))
 
     __table_args__ = (Index("idx_task_rerun_original_created", "original_task_id", "created_at"),)
@@ -403,7 +404,7 @@ class WorkerEventDB(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     hostname = Column(String(255), nullable=False, index=True)
     event_type = Column(String(50), nullable=False)
-    timestamp = Column(UTCDateTime(), nullable=False, index=True)
+    timestamp = Column(type_=UTCDateTime(), nullable=False, index=True)
     status = Column(String(50))
     active_tasks = Column(JSON)
     processed = Column(Integer, default=0)
@@ -435,8 +436,8 @@ class RetryRelationshipDB(Base):
     original_id = Column(String(255), nullable=False, index=True)
     retry_chain = Column(JSON)  # List of task IDs in retry chain
     total_retries = Column(Integer, default=0)
-    created_at = Column(UTCDateTime(), default=utc_now)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    created_at = Column(type_=UTCDateTime(), default=utc_now)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     __table_args__ = (Index("idx_retry_bulk_lookup", "task_id", "original_id"),)
 
@@ -451,10 +452,10 @@ class TaskRegistryDB(Base):
     human_readable_name = Column(String(255))
     description = Column(Text)
     tags = Column(JSON)  # Array of strings
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    first_seen = Column(UTCDateTime(), default=utc_now, nullable=False)
-    last_seen = Column(UTCDateTime(), default=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    first_seen = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    last_seen = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
 
     __table_args__ = (
         Index("idx_task_name_lookup", "name"),
@@ -504,12 +505,12 @@ class TaskDailyStatsDB(Base):
     p99_runtime = Column(Float)
 
     # Timestamps
-    first_execution = Column(UTCDateTime())
-    last_execution = Column(UTCDateTime())
+    first_execution = Column(type_=UTCDateTime())
+    last_execution = Column(type_=UTCDateTime())
 
     # Metadata
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
 
     __table_args__ = (
         Index("idx_unique_task_date", "task_name", "date", unique=True),
@@ -555,8 +556,8 @@ class EnvironmentDB(Base):
     is_default = Column(Boolean, default=False)
 
     # Metadata
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
 
     __table_args__ = (
         Index("idx_env_active", "is_active"),
@@ -590,9 +591,9 @@ class UserDB(Base):
     provider_account_id = Column(String(255), index=True)
     avatar_url = Column(String(512))
     is_active = Column(Boolean, default=True, nullable=False)
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
-    last_login_at = Column(UTCDateTime())
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    last_login_at = Column(type_=UTCDateTime())
 
     sessions = relationship("UserSessionDB", back_populates="user", cascade="all, delete-orphan")
 
@@ -631,8 +632,8 @@ class UserSessionDB(Base):
 
     access_token_hash = Column(String(128), index=True, nullable=True)
     refresh_token_hash = Column(String(128), index=True, nullable=True)
-    access_token_expires_at = Column(UTCDateTime())
-    refresh_token_expires_at = Column(UTCDateTime())
+    access_token_expires_at = Column(type_=UTCDateTime())
+    refresh_token_expires_at = Column(type_=UTCDateTime())
     token_scopes = Column(JSON, default=list)
 
     # User preferences
@@ -640,9 +641,9 @@ class UserSessionDB(Base):
     preferences = Column(JSON, default=dict)  # Flexible JSON for various settings
 
     # Timestamps
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
     last_active = Column(
-        UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False, index=True
+        type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False, index=True
     )
 
     user = relationship("UserDB", back_populates="sessions")
@@ -695,13 +696,13 @@ class WorkflowDB(Base):
     cooldown_seconds = Column(Integer, default=0)
 
     # Metadata
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
     created_by = Column(String(255))
 
     # Statistics (denormalized for performance)
     execution_count = Column(Integer, default=0)
-    last_executed_at = Column(UTCDateTime())
+    last_executed_at = Column(type_=UTCDateTime())
     success_count = Column(Integer, default=0)
     failure_count = Column(Integer, default=0)
 
@@ -745,7 +746,7 @@ class WorkflowExecutionDB(Base):
     workflow_id = Column(String(36), nullable=False, index=True)
 
     # Trigger context
-    triggered_at = Column(UTCDateTime(), default=utc_now, nullable=False, index=True)
+    triggered_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False, index=True)
     trigger_type = Column(String(50), nullable=False, index=True)
     trigger_event = Column(JSON, nullable=False)
 
@@ -760,8 +761,8 @@ class WorkflowExecutionDB(Base):
     stack_trace = Column(Text)
 
     # Performance
-    started_at = Column(UTCDateTime())
-    completed_at = Column(UTCDateTime())
+    started_at = Column(type_=UTCDateTime())
+    completed_at = Column(type_=UTCDateTime())
     duration_ms = Column(Integer)
     circuit_breaker_key = Column(String(255), index=True)
 
@@ -813,13 +814,13 @@ class ActionConfigDB(Base):
     config = Column(JSON, nullable=False)
 
     # Metadata
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
     created_by = Column(String(255))
 
     # Usage tracking
     usage_count = Column(Integer, default=0)
-    last_used_at = Column(UTCDateTime())
+    last_used_at = Column(type_=UTCDateTime())
 
     __table_args__ = (
         Index("idx_action_configs_action_type", "action_type"),
@@ -853,8 +854,8 @@ class AppSettingDB(Base):
     label = Column(String(255))
     description = Column(Text)
     category = Column(String(100))
-    created_at = Column(UTCDateTime(), default=utc_now, nullable=False)
-    updated_at = Column(UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
+    created_at = Column(type_=UTCDateTime(), default=utc_now, nullable=False)
+    updated_at = Column(type_=UTCDateTime(), default=utc_now, onupdate=utc_now, nullable=False)
 
     __table_args__ = (
         Index("idx_app_settings_category", "category"),
@@ -945,7 +946,7 @@ class DatabaseManager:
         command.upgrade(alembic_cfg, "head")
 
     @contextmanager
-    def get_session(self) -> Session:
+    def get_session(self) -> Iterator[Session]:
         """Get a database session context manager."""
         session = self.SessionLocal()
         try:
