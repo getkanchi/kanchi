@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from database import DatabaseManager
 from event_handler import EventHandler
+from metrics import metrics_collector
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,8 @@ class WorkerHealthMonitor:
         self.check_interval = 15
         self.worker_timeout = 30
         self.orphan_grace_period = 2
+        # Offline workers are dropped from the worker list and the metrics after this long.
+        self.offline_worker_retention = timedelta(hours=1)
 
     def start(self):
         """Start the health monitor in a background thread."""
@@ -78,3 +81,14 @@ class WorkerHealthMonitor:
 
         if offline_workers:
             logger.info(f"Marked {len(offline_workers)} workers as offline: {offline_workers}")
+
+        self._prune_gone_workers(current_time)
+
+    def _prune_gone_workers(self, current_time: datetime):
+        removed = self.monitor_instance.prune_offline_workers(
+            current_time - self.offline_worker_retention
+        )
+        for hostname in removed:
+            metrics_collector.forget_worker(hostname)
+        if removed:
+            logger.info(f"Forgot {len(removed)} workers offline for over an hour: {removed}")

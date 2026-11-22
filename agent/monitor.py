@@ -217,6 +217,23 @@ class CeleryEventMonitor:
         if worker is not None:
             worker["status"] = "offline"
 
+    def prune_offline_workers(self, offline_since: datetime) -> list[str]:
+        """Forget workers that are offline and were last seen before ``offline_since``.
+
+        Without this the list (and every per-worker metric series) grows with every pod
+        name a cluster ever had. Returns the hostnames removed.
+        """
+        removed = [
+            hostname
+            for hostname, worker in list(self.workers.items())
+            if worker.get("status") == "offline"
+            and isinstance(worker.get("timestamp"), datetime)
+            and worker["timestamp"] < offline_since
+        ]
+        for hostname in removed:
+            self.workers.pop(hostname, None)
+        return removed
+
     def get_workers_info(self) -> dict[str, dict[str, Any]]:
         """Get current worker states."""
         return self.workers.copy()

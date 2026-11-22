@@ -31,6 +31,7 @@ def test_received_heartbeat_starts_no_workflow_evaluation():
 def test_health_monitor_raises_missed_heartbeat_and_offline_once():
     now = datetime.now(UTC)
     monitor = Mock()
+    monitor.prune_offline_workers.return_value = []
     workers = {"w1": {"status": "online", "timestamp": now - timedelta(seconds=60)}}
     monitor.get_workers_info.return_value = workers
     monitor.mark_worker_offline.side_effect = lambda host: workers[host].update(status="offline")

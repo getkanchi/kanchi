@@ -34,6 +34,7 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
         self.workflows = Mock()
         self.handler = EventHandler(self.db_manager, self.connections, self.workflows)
         self.monitor = Mock()
+        self.monitor.prune_offline_workers.return_value = []
         self.monitor.get_workers_info.return_value = {
             "worker1": {
                 "status": "online",
