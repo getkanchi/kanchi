@@ -9,6 +9,7 @@
     </main>
 
     <AppNotifications />
+    <CommandPalette />
   </div>
 </template>
 
@@ -16,6 +17,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import AppNavbar from '~/components/AppNavbar.vue'
 import AppNotifications from '~/components/AppNotifications.vue'
+import CommandPalette from '~/components/CommandPalette.vue'
 import { useEnvironmentStore } from '~/stores/environment'
 
 const environmentStore = useEnvironmentStore()

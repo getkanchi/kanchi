@@ -260,6 +260,19 @@ export const useTasksStore = defineStore('tasks', () => {
     return (!sort_by || sort_by === 'timestamp') && sort_order === 'desc'
   }
 
+  /** Pause the table, or make it follow live events again from the newest page. */
+  function toggleLiveMode() {
+    const following = !isLiveMode.value
+    setLiveMode(following)
+    if (following) {
+      setPage(0)
+    } else {
+      fetchRecentEvents().catch(() => {
+        // Recorded in listError and shown on the table.
+      })
+    }
+  }
+
   function handleLiveEvent(event: TaskEventResponse) {
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
@@ -396,6 +409,7 @@ export const useTasksStore = defineStore('tasks', () => {
     setSearchQuery,
     setTimeRange,
     setLiveMode,
+    toggleLiveMode,
     handleLiveEvent,
     handleProgressLiveEvent,
   }

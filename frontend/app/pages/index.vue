@@ -1,12 +1,5 @@
 <template>
   <div>
-    <!-- Command Palette -->
-    <CommandPalette
-      :is-live-mode="tasksStore.isLiveMode"
-      @toggle-live-mode="handleToggleLiveMode"
-      @rerun-task="handleRerunTask"
-    />
-
     <DataFreshnessBanner
       :errors="[tasksStore.listError, failedTasksStore.fetchError, workersStore.fetchError]"
       :loaded-at="tasksStore.loadedAt"
@@ -242,7 +235,6 @@ import DataTable from '~/components/data-table.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
-import CommandPalette from '~/components/CommandPalette.vue'
 import TaskIssueSummary from '~/components/TaskIssueSummary.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
@@ -418,15 +410,7 @@ const columns = getTaskColumns()
 function handleToggleLiveMode() {
   // Only the table stops following live events; the socket stays live so worker
   // status and the failed and orphaned panels keep updating.
-  const newMode = !tasksStore.isLiveMode
-  tasksStore.setLiveMode(newMode)
-
-  if (newMode) {
-    // Reset to first page for live mode to see newest events
-    tasksStore.setPage(0)
-  } else {
-    tasksStore.fetchRecentEvents()
-  }
+  tasksStore.toggleLiveMode()
 }
 
 function handleLookbackChange(hours: number) {
@@ -461,18 +445,6 @@ function handleSetTimeRange(range: TimeRange) {
   const startTime = range.start ? range.start.toISOString() : null
   const endTime = range.end ? range.end.toISOString() : null
   tasksStore.setTimeRange(startTime, endTime)
-}
-
-async function handleRerunTask(taskId: string) {
-  try {
-    const events = await tasksStore.getTaskEvents(taskId)
-    const task = events[events.length - 1]
-    if (task) {
-      openRetryDialog(task, 'failed')
-    }
-  } catch (error) {
-    notifyFailure('Could not load the task to rerun', error)
-  }
 }
 
 function openRetryDialog(task: TaskEventResponse, type: 'failed' | 'orphan') {
