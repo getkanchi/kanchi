@@ -10,6 +10,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from config import Config
+from connection_manager import v1_filters_allow
 from models import (
     ConnectionInfo,
     GetStoredMessage,
@@ -36,36 +37,6 @@ from ws_protocol import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _matches_filters(event_data: Any, filters: dict[str, Any]) -> bool:
-    """Check if event data matches the given filters."""
-    if not filters:
-        return True
-
-    # Convert event data to dict if it's a Pydantic model
-    if hasattr(event_data, "model_dump"):
-        event_dict = event_data.model_dump()
-    elif hasattr(event_data, "dict"):
-        event_dict = event_data.dict()
-    else:
-        event_dict = event_data if isinstance(event_data, dict) else {}
-
-    # Apply filters
-    for filter_key, filter_value in filters.items():
-        if filter_key in event_dict:
-            event_value = event_dict[filter_key]
-            # Support both exact match and contains for string fields
-            if isinstance(filter_value, str) and isinstance(event_value, str):
-                if filter_value.lower() not in event_value.lower():
-                    return False
-            elif event_value != filter_value:
-                return False
-        else:
-            # If filter key doesn't exist in event, filter doesn't match
-            return False
-
-    return True
 
 
 WS_AUTH_TIMEOUT_SECONDS = 5.0
@@ -285,7 +256,9 @@ def create_router(app_state) -> APIRouter:
         filters = client.filters if client is not None else {}
         sent = 0
         for event_data in events:
-            if _matches_filters(event_data, filters):
+            # The same filter as live events (it used to compare filter names with event
+            # fields, so any filter at all sent nothing).
+            if v1_filters_allow(event_data.event_type, event_data.task_name, filters):
                 manager.send_event(websocket, event_data.model_dump_json())
                 sent += 1
         return sent

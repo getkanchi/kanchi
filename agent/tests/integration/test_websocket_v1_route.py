@@ -98,3 +98,32 @@ class ws_timestamp_placeholder:  # noqa: N801 - reads like a value in the assert
     def __eq__(self, other):
         return isinstance(other, str) and other[:2] == "20" and "T" in other
 
+
+def test_v1_stored_events_use_the_same_filter_as_live_events(
+    make_client, connection_manager, monkeypatch
+):
+    """Before, any subscribe filter made get_stored and static mode send nothing at all."""
+    from services import TaskService
+
+    stored = [
+        TaskEvent(
+            task_id=task_id,
+            task_name=name,
+            event_type="task-succeeded",
+            timestamp="2026-11-30T12:00:00+00:00",
+        )
+        for task_id, name in (("t-1", "app.add"), ("t-2", "app.other"))
+    ]
+    monkeypatch.setattr(
+        TaskService, "get_recent_events", lambda self, limit, page: {"data": stored}
+    )
+    client = make_client()
+
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "subscribe", "filters": {"task_names": ["app.add"]}}))
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "get_stored", "limit": 5}))
+        assert ws.receive_json()["task_id"] == "t-1"
+        second = ws.receive_json()
+        assert second.get("count") == 1, second
