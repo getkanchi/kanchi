@@ -503,67 +503,6 @@ class TaskService:
             logger.error(f"Failed to create retry relationship: {e}")
             raise
 
-    def mark_new_task_as_retry(self, new_task_id: str, original_task_id: str):
-        """
-        Mark events for a new task as being a retry of the original task.
-
-        Args:
-            new_task_id: New retry task ID
-            original_task_id: Original task ID
-
-        Raises:
-            Exception: If database operation fails
-        """
-        try:
-            new_events = self.session.query(TaskEventDB).filter_by(task_id=new_task_id).all()
-
-            for event in new_events:
-                event.retry_of = original_task_id
-                event.is_retry = True
-
-            if new_events:
-                self.session.commit()
-
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"Failed to mark task as retry: {e}")
-            raise
-
-    def get_task_summary_stats(self) -> dict[str, Any]:
-        """
-        Get summary statistics for dashboard display.
-
-        Returns:
-            Dictionary with event distribution and recent activity stats
-        """
-        event_stats = (
-            self.session.query(
-                TaskEventDB.event_type,
-                func.count(TaskEventDB.id).label("total_events"),
-                func.count(func.distinct(TaskEventDB.task_id)).label("unique_tasks"),
-            )
-            .group_by(TaskEventDB.event_type)
-            .all()
-        )
-
-        recent_activity = (
-            self.session.query(func.count(TaskEventDB.id).label("last_hour_events"))
-            .filter(TaskEventDB.timestamp >= func.datetime("now", "-1 hour"))
-            .scalar()
-        )
-
-        return {
-            "event_distribution": [
-                {
-                    "event_type": stat.event_type,
-                    "total_events": stat.total_events,
-                    "unique_tasks": stat.unique_tasks,
-                }
-                for stat in event_stats
-            ],
-            "recent_activity": recent_activity or 0,
-        }
-
     def _inherit_queue_info(self, task_event: TaskEvent) -> tuple[str, str]:
         """
         Inherit routing metadata from earlier events in the same task lifecycle.

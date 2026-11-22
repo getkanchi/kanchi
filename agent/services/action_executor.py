@@ -91,9 +91,3 @@ class ActionExecutor:
             for action in cls.get_supported_actions()
             if action in cls.ACTION_CATALOG
         ]
-
-    @classmethod
-    def register_action_handler(cls, action_type: str, handler_class: type[ActionHandler]):
-        """Register a new action handler (for extensibility)."""
-        cls.ACTION_HANDLERS[action_type] = handler_class
-        logger.info(f"Registered action handler: {action_type}")
