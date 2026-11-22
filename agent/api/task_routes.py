@@ -204,9 +204,12 @@ def create_router(app_state) -> APIRouter:
         if not task_events:
             raise HTTPException(status_code=404, detail="Task not found")
 
-        resolved_by = payload.resolved_by if payload else None
-        if config.auth_enabled and isinstance(current_user, AuthenticatedUser):
-            resolved_by = resolved_by or current_user.email or current_user.name
+        # A signed-in user is recorded as themselves; the body cannot name someone else.
+        # Without authentication there is no identity, so the body's free text is kept.
+        if isinstance(current_user, AuthenticatedUser):
+            resolved_by = current_user.email or current_user.name or current_user.id
+        else:
+            resolved_by = payload.resolved_by if payload else None
 
         resolution = task_service.set_task_resolution(task_id, resolved_by)
         return {
