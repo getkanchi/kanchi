@@ -1,0 +1,26 @@
+import { test, expect } from '@playwright/test'
+import { mockKanchi, mockSocket, taskEvent } from './support/kanchi'
+
+const rows = (ids: string[], total = ids.length) => ({
+  data: ids.map(id => taskEvent(id, { task_name: `jobs.${id}` })),
+  pagination: { page: 0, limit: 10, total, total_pages: 1, has_next: false, has_prev: false },
+})
+
+test('with a custom sort, new tasks are counted and offered as a refresh instead of inserted', async ({ page, baseURL }) => {
+  const api = await mockKanchi(page, baseURL!, { '/api/events/recent': rows(['a', 'b']) })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/?sortBy=task_name&sortOrder=asc`)
+  await socket.connected()
+  await expect(page.getByText('jobs.a')).toBeVisible()
+
+  socket.send(taskEvent('z', { task_name: 'jobs.z', event_type: 'task-received' }))
+  socket.send(taskEvent('y', { task_name: 'jobs.y', event_type: 'task-received' }))
+  const refresh = page.getByTestId('pending-new-tasks')
+  await expect(refresh).toHaveText(/2 new, refresh/)
+  await expect(page.getByText('jobs.z')).toHaveCount(0)
+
+  api.set('/api/events/recent', rows(['a', 'b', 'y', 'z']))
+  await refresh.click()
+  await expect(page.getByText('jobs.z')).toBeVisible()
+  await expect(refresh).toHaveCount(0)
+})

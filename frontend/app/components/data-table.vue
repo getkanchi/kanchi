@@ -296,6 +296,16 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
       </div>
 
       <div class="ml-4 flex shrink-0 items-center gap-2">
+        <Button
+          v-if="tasksStore.pendingNewCount > 0"
+          variant="outline"
+          size="xs"
+          data-testid="pending-new-tasks"
+          @click="tasksStore.fetchRecentEvents()"
+        >
+          <RefreshCw class="h-3.5 w-3.5" />
+          {{ tasksStore.pendingNewCount }} new, refresh
+        </Button>
         <TaskActionActivityButton />
 
         <!-- Live mode indicator badge -->

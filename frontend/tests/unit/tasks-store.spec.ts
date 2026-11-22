@@ -134,9 +134,7 @@ describe('tasks store: live events', () => {
     expect(ids(store)).toEqual(['bad', 'a'])
   })
 
-  // TODO(overhaul step 2): live rows are inserted at the top of page 0 whatever
-  // the sort order. With a custom sort the table should not insert the row.
-  it.fails('does not insert live rows at the top when the table is sorted by another column', async () => {
+  it('does not insert live rows at the top when the table is sorted by another column', async () => {
     const store = await loadPage([taskEvent('a'), taskEvent('b')], { total: 2 })
     store.paginationParams.sort_by = 'task_name'
     store.paginationParams.sort_order = 'asc'
@@ -144,12 +142,46 @@ describe('tasks store: live events', () => {
     expect(ids(store)).toEqual(['a', 'b'])
   })
 
-  // TODO(overhaul step 2): total grows for every live event of a task that is
-  // not on the current page, even when the task was already counted (for
-  // example when it finishes), so the total creeps upward.
-  it.fails('does not count a task again when a later event arrives for a task on another page', async () => {
+  it('does not count a task again when a later event arrives for a task on another page', async () => {
     const store = await loadPage([taskEvent('a'), taskEvent('b')], { limit: 2, total: 10 })
     store.handleLiveEvent(taskEvent('older-task', { event_type: 'task-succeeded' }))
     expect(store.pagination.total).toBe(10)
+  })
+
+  it('counts new tasks it cannot show and clears the count on refresh', async () => {
+    const store = await loadPage([taskEvent('a'), taskEvent('b')], { total: 2 })
+    store.paginationParams.sort_by = 'task_name'
+    store.handleLiveEvent(taskEvent('n1'))
+    store.handleLiveEvent(taskEvent('n1', { event_type: 'task-started' }))
+    store.handleLiveEvent(taskEvent('n2', { event_type: 'task-sent' }))
+    store.handleLiveEvent(taskEvent('old', { event_type: 'task-succeeded' }))
+    expect(store.pendingNewCount).toBe(2)
+    expect(ids(store)).toEqual(['a', 'b'])
+
+    api.getRecentEvents.mockResolvedValueOnce({ data: [], pagination: { page: 0, limit: 3, total: 4, total_pages: 2, has_next: true, has_prev: false } })
+    await store.fetchRecentEvents()
+    expect(store.pendingNewCount).toBe(0)
+  })
+
+  it('counts new tasks on a later page instead of inserting them', async () => {
+    const store = await loadPage([taskEvent('d'), taskEvent('e')], { page: 1, total: 5 })
+    store.handleLiveEvent(taskEvent('new'))
+    expect(ids(store)).toEqual(['d', 'e'])
+    expect(store.pendingNewCount).toBe(1)
+  })
+
+  it('moves a known task to the top on page 0 without counting it again', async () => {
+    const store = await loadPage([taskEvent('a'), taskEvent('b')], { limit: 2, total: 10 })
+    store.handleLiveEvent(taskEvent('older-task', { event_type: 'task-succeeded' }))
+    expect(ids(store)).toEqual(['older-task', 'a'])
+    expect(store.pagination.total).toBe(10)
+  })
+
+  it('still inserts at the top when sorted by time, newest first', async () => {
+    const store = await loadPage([taskEvent('a')], { total: 1 })
+    store.paginationParams.sort_by = 'timestamp'
+    store.paginationParams.sort_order = 'desc'
+    store.handleLiveEvent(taskEvent('new'))
+    expect(ids(store)).toEqual(['new', 'a'])
   })
 })
