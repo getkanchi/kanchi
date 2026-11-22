@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type {
-  TaskStats,
   TaskEventResponse,
   TaskProgressSnapshotResponse,
   TaskProgressEventResponse,
@@ -39,7 +38,6 @@ export interface PaginationInfo {
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
 
-  const stats = ref<TaskStats | null>(null)
   const events = ref<TaskEventResponse[]>([])
   const activeTasks = ref<TaskEventResponse[]>([])
   const progressSnapshots = ref<Record<string, TaskProgressSnapshotResponse>>({})
@@ -71,19 +69,6 @@ export const useTasksStore = defineStore('tasks', () => {
   const currentPage = computed(() => pagination.value.page)
 
   const paginatedEvents = computed(() => events.value)
-
-  async function fetchStats() {
-    try {
-      isLoading.value = true
-      error.value = null
-      stats.value = await apiService.getTaskStats()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch stats'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
 
   let recentEventsRequest = 0
 
@@ -338,7 +323,6 @@ export const useTasksStore = defineStore('tasks', () => {
   }
 
   return {
-    stats,
     events,
     activeTasks,
     progressSnapshots,
@@ -356,7 +340,6 @@ export const useTasksStore = defineStore('tasks', () => {
     currentPage,
     paginatedEvents,
 
-    fetchStats,
     fetchRecentEvents,
     fetchActiveTasks,
     rerunTask,

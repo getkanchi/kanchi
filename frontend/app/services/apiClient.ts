@@ -17,16 +17,6 @@ import { useBackendUrls } from '~/composables/useBackendUrls'
 
 export type AuthProvider = 'google' | 'github'
 
-// The stats endpoint was removed from the backend; getTaskStats() returns zeros in this shape.
-export interface TaskStats {
-  total_tasks: number
-  succeeded: number
-  failed: number
-  pending: number
-  retried: number
-  active: number
-}
-
 export type TaskEventResponse = TaskEvent & {
   submitted_rerun_args?: any[] | null
   submitted_rerun_kwargs?: Record<string, any> | null
@@ -407,18 +397,6 @@ class ApiService {
   }
 
   // Task-related endpoints
-  async getTaskStats(): Promise<TaskStats> {
-    // Stats endpoint removed - return empty stats
-    return {
-      total_tasks: 0,
-      succeeded: 0,
-      failed: 0,
-      pending: 0,
-      retried: 0,
-      active: 0,
-    } as TaskStats
-  }
-
   async getRecentEvents(params?: {
     limit?: number
     page?: number

@@ -49,6 +49,31 @@ async function loadPage(events: TaskEventResponse[], { page = 0, limit = 3, tota
 
 const ids = (store: ReturnType<typeof useTasksStore>) => store.events.map(e => e.task_id)
 
+describe('tasks store: loading', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('stays loading until the events request answers, and refreshes nothing else on the way', async () => {
+    const store = useTasksStore()
+    let answer: (value: unknown) => void = () => {}
+    api.getRecentEvents.mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve
+    }))
+
+    const request = store.fetchRecentEvents()
+    expect(store.isLoading).toBe(true)
+    await Promise.resolve()
+    expect(store.isLoading).toBe(true)
+
+    answer({ data: [], pagination: { page: 0, limit: 10, total: 0, total_pages: 0, has_next: false, has_prev: false } })
+    await request
+    expect(store.isLoading).toBe(false)
+    expect(Object.keys(store)).not.toContain('fetchStats')
+  })
+})
+
 describe('tasks store: live events', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

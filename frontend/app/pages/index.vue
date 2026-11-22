@@ -514,7 +514,6 @@ let isRestoringFromUrl = false
 
 function refreshSupportingData() {
   return Promise.all([
-    tasksStore.fetchStats(),
     workersStore.fetchWorkers(),
     orphanTasksStore.fetchOrphanedTasks(),
     failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }),
