@@ -22,8 +22,17 @@
       />
     </div>
 
+    <!-- A new install: what has to be true before anything shows, instead of a green zero. -->
+    <FirstRunChecklist
+      v-if="isFirstRun"
+      class="mb-6"
+    />
+
     <!-- Failure & Orphaned Tasks Overview -->
-    <div class="mb-6 flex flex-col gap-4 failure-insights-section">
+    <div
+      v-else
+      class="mb-6 flex flex-col gap-4 failure-insights-section"
+    >
       <TaskIssueSummary
         :tasks="failedTasksStore.failedTasks"
         :count-is-lower-bound="failedTasksStore.isTruncated"
@@ -232,6 +241,7 @@ import { getTaskColumns } from '~/config/tableColumns'
 import DataTable from '~/components/data-table.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
+import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
 import CommandPalette from '~/components/CommandPalette.vue'
 import TaskIssueSummary from '~/components/TaskIssueSummary.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
@@ -325,6 +335,19 @@ const uniqueOrphanedTasks = computed<TaskEventResponse[]>(() => {
   })
 
   return Array.from(taskMap.values())
+})
+
+/**
+ * No task has ever been recorded: the table loaded with nothing in it and no
+ * filter narrowing it, and no failure is known either.
+ */
+const isFirstRun = computed(() => {
+  const f = tasksStore.filters
+  const narrowed = Boolean(f.search || f.filters || f.start_time || f.end_time)
+  return Boolean(tasksStore.loadedAt) && !tasksStore.listError && !narrowed
+    && (tasksStore.pagination.total ?? 0) === 0
+    && Boolean(failedTasksStore.lastFetchedAt) && failedTasksStore.failedTasks.length === 0
+    && uniqueOrphanedTasks.value.length === 0
 })
 
 const failedCardStatus = computed(() => failedTasksStore.failedTasks.length > 0 ? 'error' : 'success')
