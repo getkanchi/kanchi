@@ -417,6 +417,42 @@ class TaskActionListResponse(BaseModel):
     max_selection_size: int
 
 
+class TaskActionConfigResponse(BaseModel):
+    """Limits the UI needs before it builds a task action."""
+
+    max_selection_size: int
+
+
+class LegacyTaskRetryResponse(BaseModel):
+    """Response of the deprecated POST /api/tasks/{task_id}/retry."""
+
+    status: Literal["success"] = "success"
+    message: str
+    original_task_id: str
+    new_task_id: str
+    task_name: str
+    was_orphaned: bool
+    timestamp: str
+    # The task action that recorded this rerun.
+    action_id: str
+
+
+class TaskListPagination(BaseModel):
+    page: int
+    limit: int
+    total: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+
+
+class TaskListResponse(BaseModel):
+    """One page of the task list (GET /api/events/recent)."""
+
+    data: list[TaskEvent]
+    pagination: TaskListPagination
+
+
 class TaskActionWebSocketEvent(TaskActionDetail):
     """WebSocket message for task action updates."""
 
