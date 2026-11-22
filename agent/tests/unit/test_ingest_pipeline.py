@@ -147,9 +147,13 @@ def test_a_stall_longer_than_max_block_drops_and_counts():
     writer = Writer()
     writer.gate.clear()
     p = pipeline(writer, queue_size=5, batch_size=5, max_block_seconds=0.2)
-    for n in range(10):  # 5 held by the writer, 5 queued
+    for n in range(5):
         p.submit(task(n))
+    deadline = time.monotonic() + 2
+    while p.depth and time.monotonic() < deadline:  # the writer holds these 5
         time.sleep(0.01)
+    for n in range(5, 10):  # and 5 fill the queue
+        assert p.submit(task(n))
     started = time.monotonic()
     assert not p.submit(task(10))  # waited max_block, then dropped
     assert time.monotonic() - started >= 0.2
