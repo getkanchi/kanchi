@@ -10,7 +10,7 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors; `no-explicit-any` only warns (about 170 warnings). `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (163); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
@@ -22,10 +22,8 @@ the WebSocket or anything that needs the real backend. Browsers for Playwright:
 `npx playwright install chromium`. Times are from a recent laptop; first runs
 after `npm ci` are slower.
 
-Tests marked `it.fails(...)` with `TODO(overhaul step 2)` describe known bugs.
-When you fix one, change it to `it(...)`. `// @ts-expect-error` and
-`<!-- @vue-expect-error -->` comments with the same TODO mark known type
-errors that are real bugs.
+A test marked `it.fails(...)` describes a known bug; when you fix it, change it
+to `it(...)`. None are left.
 
 ## Writing tests
 
@@ -35,9 +33,12 @@ errors that are real bugs.
 - Mock the API client with `vi.mock('~/services/apiClient', ...)` returning a
   fake `useApiService`. Include `getAuthConfig` in the fake, because the auth
   plugin calls it when the test app starts. See `tests/unit/tasks-store.spec.ts`.
-- Mocked browser specs answer `/api` with `page.route` and use the `baseURL`
-  fixture. Register the catch-all `${baseURL}/api/**` route first; later routes
-  take precedence.
+- Mocked browser specs use `tests/e2e-mocked/support/kanchi.ts`: `mockKanchi()`
+  answers every `/api` route the dashboard reads as an empty install (override
+  one path with a JSON value or a route handler, or change it later with
+  `set()`), and `mockSocket()` scripts `/ws` (send events, drop the socket,
+  refuse new ones). Pass `exact: true` to `getByRole` names that are substrings
+  of others ("Resolve" is in "1 unresolved").
 
 ## Running the app
 
@@ -81,9 +82,23 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
   page's own origin and the WebSocket is `/ws`. FastAPI injects
   `window.__KANCHI_BACKEND_URLS__` when it serves the build; the sandbox
   injects it through `nuxt.config.ts`.
-- `stores/websocket.ts` connects to `/ws` and routes `task-*` and `worker-*`
-  messages to the tasks and workers stores. It retries 5 times with
-  exponential backoff, then gives up until the page reloads.
+- `stores/websocket.ts` routes `task-*`, `worker-*` and progress messages to
+  the stores. The connection itself is `utils/liveConnection.ts` (no Vue,
+  unit-tested with a fake socket): unlimited retries with capped, jittered
+  backoff, a reconnect when the browser comes back online or the tab becomes
+  visible, and `onConnected` hooks that pages use to refetch after a gap. With
+  sign-in on, the token goes in the first message (`{"type": "auth"}`), not
+  the URL; it falls back to the URL token for an older backend. The socket
+  always stays in the server's live mode; pausing the task table is only
+  `tasksStore.isLiveMode`.
+- Every status the UI shows has three values: known good, known bad and not
+  known. Not known is never drawn as good. `stores/health.ts` reads
+  `GET /api/health` (a missing field is not known), `composables/useSystemStatus.ts`
+  combines it with the socket state, and stores record `loadedAt` and a
+  classified error (`utils/requestError.ts`: unreachable, rejected, failed) so
+  pages can show loading, failure and stale data where the data would be.
+- Errors nothing handles become notifications (`stores/notifications.ts`,
+  `plugins/error-handler.client.ts`); failed reads are shown in place instead.
 - Regenerate the API types after a backend schema change, with the backend
   running: `npm run generate:api:local` (or `./generate-api-types.sh <url>`).
   The script uses swagger-typescript-api's axios template.
