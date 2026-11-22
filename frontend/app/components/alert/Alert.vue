@@ -27,6 +27,7 @@ const iconMap = {
   success: CheckCircle,
   warning: AlertTriangle,
   error: XCircle,
+  destructive: XCircle,
   info: Info,
 }
 
@@ -46,6 +47,12 @@ const variantClasses = computed(() => {
       content: 'text-status-warning',
     },
     error: {
+      container: 'bg-status-error-bg border-status-error-border',
+      icon: 'text-status-error',
+      title: 'text-status-error',
+      content: 'text-status-error',
+    },
+    destructive: {
       container: 'bg-status-error-bg border-status-error-border',
       icon: 'text-status-error',
       title: 'text-status-error',

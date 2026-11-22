@@ -11,6 +11,8 @@ export const alertVariants = cva('', {
       success: '',
       warning: '',
       error: '',
+      // Same look as 'error'; the name matches the Button and Badge variants.
+      destructive: '',
       info: '',
     },
     size: {
