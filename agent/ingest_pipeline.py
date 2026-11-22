@@ -7,10 +7,13 @@ arrived within ``batch_wait`` of the first) and passes each batch to
 broadcasts it and hands it to the workflow engine.
 
 When the queue is full the receiver waits (``block``, the default): Kanchi stops reading
-from the broker, so events wait in Kanchi's queue on the broker instead (RabbitMQ keeps
-them for the queue's message TTL; Redis keeps them in a list). If it has waited
-``max_block`` seconds, or the policy is ``drop``, it drops events until there is room.
-Every event lost on Kanchi's side is counted, by reason.
+from the broker, so events wait there instead. RabbitMQ keeps them in Kanchi's queue for
+the queue's message TTL. Redis delivers events by pub/sub and keeps only what fits in
+the subscriber's output buffer (``client-output-buffer-limit pubsub``, by default 32 MB,
+or 8 MB for 60 s); past that it closes the connection, the buffered events are lost and
+Kanchi reconnects (counted as a receiver reconnect, not as dropped events). If the
+receiver has waited ``max_block`` seconds, or the policy is ``drop``, it drops events
+until there is room. Every event lost on Kanchi's side is counted, by reason.
 
 A batch that fails with a database outage (connection lost, database locked) is retried
 until it is written or Kanchi shuts down. A batch that fails for any other reason is
@@ -26,7 +29,7 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -79,7 +82,9 @@ class IngestSettings:
     batch_size: int = 500
     batch_wait_seconds: float = 0.2
     when_full: str = WHEN_FULL_BLOCK
-    max_block_seconds: float = 300.0
+    # How long a receiver waits for room before dropping; None: by broker, see
+    # for_broker().
+    max_block_seconds: float | None = None
     # Message TTL of Kanchi's event queue on the broker (Celery's default is 5 s).
     event_queue_ttl_seconds: float = 300.0
     # RabbitMQ: keep Kanchi's event queue this long after Kanchi disconnects, under a
@@ -110,7 +115,11 @@ class IngestSettings:
             )
             / 1000,
             when_full=when_full,
-            max_block_seconds=_env_float("KANCHI_INGEST_MAX_BLOCK_SECONDS", cls.max_block_seconds),
+            max_block_seconds=(
+                _env_float("KANCHI_INGEST_MAX_BLOCK_SECONDS", 0.0)
+                if os.getenv("KANCHI_INGEST_MAX_BLOCK_SECONDS", "").strip()
+                else None
+            ),
             event_queue_ttl_seconds=_env_float(
                 "KANCHI_EVENT_QUEUE_TTL_SECONDS", cls.event_queue_ttl_seconds, minimum=1.0
             ),
@@ -124,6 +133,28 @@ class IngestSettings:
                 "KANCHI_HEALTH_MAX_LAG_SECONDS", cls.health_max_lag_seconds, minimum=1.0
             ),
         )
+
+    def for_broker(self, broker_url: str | None) -> IngestSettings:
+        """Fill in the defaults that depend on the broker.
+
+        How long the receiver may wait for room: on RabbitMQ, events wait in Kanchi's
+        queue for its message TTL, so up to that long. Redis delivers events by pub/sub
+        and closes a subscriber whose output buffer passes its limit (by default 32 MB,
+        a few seconds of a heavy burst: measured, under 8 s at 10,000 events/s), losing
+        everything buffered without Kanchi being able to count it; there the receiver
+        waits 2 s, then keeps reading and drops (and counts) what does not fit. The
+        in-memory queue is the real buffer on Redis: raise KANCHI_INGEST_QUEUE_SIZE.
+        """
+        if self.max_block_seconds is not None:
+            return self
+        scheme = (broker_url or "").split("://", 1)[0].split("+", 1)[0].lower()
+        if scheme in ("amqp", "amqps", "pyamqp"):
+            return replace(self, max_block_seconds=self.event_queue_ttl_seconds)
+        return replace(self, max_block_seconds=2.0)
+
+    @property
+    def max_block(self) -> float:
+        return 2.0 if self.max_block_seconds is None else self.max_block_seconds
 
 
 @dataclass(frozen=True)
@@ -270,14 +301,14 @@ class IngestPipeline:
                         return False
                     if self._events < settings.queue_size:
                         return self._append(envelope)
-                    remaining = started + settings.max_block_seconds - time.monotonic()
+                    remaining = started + settings.max_block - time.monotonic()
                     if remaining <= 0:
                         self._overflowing = True
                         self._drop("queue_full")
                         logger.error(
                             "Ingest queue still full after %.0fs; dropping events until "
                             "the database catches up",
-                            settings.max_block_seconds,
+                            settings.max_block,
                         )
                         return False
                     self._cond.wait(min(remaining, _WAIT_TICK_SECONDS))
@@ -463,7 +494,7 @@ class IngestPipeline:
         """Why ingest is behind, or None when it keeps up."""
         if self._thread is not None and not self.is_alive() and not self._stopping:
             return "writer_stopped"
-        if self.receiver_blocked():
+        if self.receiver_blocked() or self._overflowing:
             return "queue_full"
         if self.oldest_wait_seconds() > self.settings.health_max_lag_seconds:
             return "lagging"

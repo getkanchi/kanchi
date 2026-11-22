@@ -161,6 +161,7 @@ def test_a_stall_longer_than_max_block_drops_and_counts():
     started = time.monotonic()
     assert not p.submit(task(11))
     assert time.monotonic() - started < 0.1
+    assert p.falling_behind() == "queue_full"
 
     writer.gate.set()
     assert p.wait_idle(5)
@@ -268,3 +269,14 @@ def test_settings_from_env(monkeypatch, env, expected):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     assert IngestSettings.from_env() == expected
+
+
+def test_how_long_the_receiver_waits_depends_on_the_broker(monkeypatch):
+    monkeypatch.delenv("KANCHI_INGEST_MAX_BLOCK_SECONDS", raising=False)
+    settings = IngestSettings.from_env()
+    # RabbitMQ keeps events in Kanchi's queue for its message TTL.
+    assert settings.for_broker("amqp://guest@rabbit//").max_block == 300.0
+    # Redis closes a pub/sub subscriber that falls a few MB behind.
+    assert settings.for_broker("redis://localhost:6379/0").max_block == 2.0
+    monkeypatch.setenv("KANCHI_INGEST_MAX_BLOCK_SECONDS", "42")
+    assert IngestSettings.from_env().for_broker("redis://x").max_block == 42.0

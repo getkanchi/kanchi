@@ -441,7 +441,7 @@ def start_monitor(config: Config):
         return
 
     logger.info(f"Starting Celery monitor with broker: {mask_sensitive_url(config.broker_url)}")
-    settings = IngestSettings.from_env()
+    settings = IngestSettings.from_env().for_broker(config.broker_url)
     monitor = CeleryEventMonitor(
         broker_url=config.broker_url,
         settings=settings,
@@ -460,11 +460,13 @@ def start_monitor(config: Config):
     app_state.ingest.start()
     app_state.monitor_thread = app_state.ingest.monitor_thread
     logger.info(
-        "Ingest: queue %d events, batches of %d or %d ms, when full: %s; event queue %s",
+        "Ingest: queue %d events, batches of %d or %d ms, when full: %s (at most %.0fs); "
+        "event queue %s",
         settings.queue_size,
         settings.batch_size,
         int(settings.batch_wait_seconds * 1000),
         settings.when_full,
+        settings.max_block,
         monitor.stable_queue_name() or "auto-delete per connection",
     )
 

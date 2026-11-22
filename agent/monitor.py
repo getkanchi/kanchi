@@ -352,8 +352,9 @@ class CeleryEventMonitor:
         the queue arguments, so separate Kanchi installations never share a queue (two
         consumers of one queue would each get half the events) and changed arguments
         never meet an existing queue declared with others. Other transports keep a new
-        auto-delete queue per connection: Redis cannot expire a list nobody consumes
-        any more, and it would grow for ever.
+        auto-delete queue per connection: Redis delivers Celery events by pub/sub,
+        which keeps nothing for a subscriber that is not connected, so a stable name
+        would gain nothing there.
         """
         options: dict[str, Any] = {"queue_ttl": self.settings.event_queue_ttl_seconds}
         name = self.queue_name()
