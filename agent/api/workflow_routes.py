@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from api.task_routes import cap_limit
 from config import Config
 from models import (
     WorkflowCreateRequest,
@@ -67,7 +68,10 @@ def create_router(app_state) -> APIRouter:
         """List all workflows with optional filtering."""
         workflow_service = WorkflowService(session)
         workflows = workflow_service.list_workflows(
-            enabled_only=enabled_only, trigger_type=trigger_type, limit=limit, offset=offset
+            enabled_only=enabled_only,
+            trigger_type=trigger_type,
+            limit=cap_limit(limit),
+            offset=offset,
         )
         return workflows
 
@@ -125,7 +129,7 @@ def create_router(app_state) -> APIRouter:
             raise HTTPException(status_code=404, detail="Workflow not found")
 
         executions = workflow_service.get_workflow_executions(
-            workflow_id=workflow_id, limit=limit, offset=offset
+            workflow_id=workflow_id, limit=cap_limit(limit), offset=offset
         )
 
         return executions
@@ -140,7 +144,7 @@ def create_router(app_state) -> APIRouter:
         """Get recent workflow executions across all workflows."""
         workflow_service = WorkflowService(session)
         executions = workflow_service.get_workflow_executions(
-            status=status, limit=limit, offset=offset
+            status=status, limit=cap_limit(limit), offset=offset
         )
         return executions
 

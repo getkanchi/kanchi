@@ -21,8 +21,17 @@ from services import (
     SessionService,
     TaskService,
 )
+from services.task_service import SORTABLE_TASK_COLUMNS
 
 logger = logging.getLogger(__name__)
+
+
+# Largest page any list endpoint returns; larger requested limits are capped to it.
+MAX_PAGE_SIZE = 1000
+
+
+def cap_limit(limit: int) -> int:
+    return max(1, min(limit, MAX_PAGE_SIZE))
 
 
 class ResolveTaskRequest(BaseModel):
@@ -92,10 +101,16 @@ def create_router(app_state) -> APIRouter:
             f"API /events/recent called with session env={active_env.name if active_env else 'None'}"
         )
 
+        if sort_by and sort_by not in SORTABLE_TASK_COLUMNS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"sort_by must be one of: {', '.join(sorted(SORTABLE_TASK_COLUMNS))}",
+            )
+
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_recent_events(
-            limit=limit,
-            page=page,
+            limit=cap_limit(limit),
+            page=max(page, 0),
             aggregate=aggregate,
             sort_by=sort_by,
             sort_order=sort_order,
@@ -136,10 +151,14 @@ def create_router(app_state) -> APIRouter:
         )
 
     @router.get("/tasks/active", response_model=list[TaskEvent])
-    def get_active_tasks(session: Session = Depends(get_db), active_env=Depends(get_active_env)):
-        """Get currently active tasks."""
+    def get_active_tasks(
+        limit: int = MAX_PAGE_SIZE,
+        session: Session = Depends(get_db),
+        active_env=Depends(get_active_env),
+    ):
+        """Get currently active tasks, newest first (at most ``limit``, capped at 1000)."""
         task_service = TaskService(session, active_env=active_env)
-        active_events = task_service.get_active_tasks()
+        active_events = task_service.get_active_tasks(limit=cap_limit(limit))
         return active_events
 
     @router.get("/tasks/orphaned", response_model=list[TaskEvent])
@@ -168,7 +187,7 @@ def create_router(app_state) -> APIRouter:
             hours if hours is not None else config_service.get_task_issue_lookback_hours()
         )
         failed_tasks = task_service.get_recent_failed_tasks(
-            hours=lookback_hours, limit=limit, exclude_retried=not include_retried
+            hours=lookback_hours, limit=cap_limit(limit), exclude_retried=not include_retried
         )
         return failed_tasks
 

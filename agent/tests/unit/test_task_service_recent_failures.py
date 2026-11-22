@@ -7,6 +7,8 @@ from tests.base import DatabaseTestCase
 
 
 class TestTaskServiceRecentFailedTasks(DatabaseTestCase):
+    maintain_task_latest = True
+
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)

@@ -46,6 +46,30 @@ def is_placeholder_task_name(name: str | None) -> bool:
     return not name or name in PLACEHOLDER_TASK_NAMES
 
 
+# Columns the task list may be sorted by. sort_by comes from the query string; anything
+# else is rejected instead of being looked up on the model.
+SORTABLE_TASK_COLUMNS = frozenset(
+    {
+        "task_id",
+        "task_name",
+        "event_type",
+        "timestamp",
+        "hostname",
+        "worker_name",
+        "queue",
+        "routing_key",
+        "exchange",
+        "root_id",
+        "parent_id",
+        "runtime",
+        "retries",
+        "retry_count",
+        "is_orphan",
+        "orphaned_at",
+    }
+)
+
+
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
@@ -248,38 +272,22 @@ class TaskService:
             },
         }
 
-    def get_active_tasks(self) -> list[TaskEvent]:
+    def get_active_tasks(self, limit: int = 1000) -> list[TaskEvent]:
         """
-        Get currently active tasks.
+        Get currently active tasks, newest first.
+
+        Reads the task_latest snapshot (one row per task) instead of grouping the whole
+        task_events table. Orphaned tasks are not active: their worker is gone.
 
         Returns:
-            List of tasks with latest event being started/received/sent
+            Up to ``limit`` tasks whose latest event is sent, received or started
         """
-        latest_events_query = self.session.query(
-            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
+        query = self.session.query(TaskLatestDB).filter(
+            TaskLatestDB.event_type.in_([et.value for et in ACTIVE_EVENT_TYPES]),
+            or_(TaskLatestDB.is_orphan.is_(False), TaskLatestDB.is_orphan.is_(None)),
         )
-
-        env_filtered_query = self.session.query(TaskEventDB.task_id)
-        env_filtered_query = EnvironmentFilter.apply(env_filtered_query, self.active_env)
-        env_conditions = env_filtered_query.whereclause
-
-        if env_conditions is not None:
-            latest_events_query = latest_events_query.filter(env_conditions)
-
-        latest_events = latest_events_query.group_by(TaskEventDB.task_id).subquery()
-
-        active_events_db = (
-            self.session.query(TaskEventDB)
-            .join(
-                latest_events,
-                and_(
-                    TaskEventDB.task_id == latest_events.c.task_id,
-                    TaskEventDB.timestamp == latest_events.c.max_timestamp,
-                ),
-            )
-            .filter(TaskEventDB.event_type.in_([et.value for et in ACTIVE_EVENT_TYPES]))
-            .all()
-        )
+        query = EnvironmentFilter.apply(query, self.active_env, model=TaskLatestDB)
+        active_events_db = query.order_by(TaskLatestDB.timestamp.desc()).limit(limit).all()
 
         events = [self._db_to_task_event(event_db) for event_db in active_events_db]
         self._bulk_enrich_with_retry_info(events)
@@ -389,42 +397,29 @@ class TaskService:
         """
         since = datetime.now(UTC) - timedelta(hours=hours)
 
-        latest_subquery = self.session.query(
-            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
-        ).filter(TaskEventDB.timestamp >= since)
-
-        env_filtered_query = self.session.query(TaskEventDB.task_id)
-        env_filtered_query = EnvironmentFilter.apply(env_filtered_query, self.active_env)
-        env_conditions = env_filtered_query.whereclause
-
-        if env_conditions is not None:
-            latest_subquery = latest_subquery.filter(env_conditions)
-
-        latest_subquery = latest_subquery.group_by(TaskEventDB.task_id).subquery()
-
-        query = (
-            self.session.query(TaskEventDB)
-            .join(
-                latest_subquery,
-                and_(
-                    TaskEventDB.task_id == latest_subquery.c.task_id,
-                    TaskEventDB.timestamp == latest_subquery.c.max_timestamp,
-                ),
-            )
-            .filter(
-                TaskEventDB.event_type == EventType.TASK_FAILED.value,
-                TaskEventDB.timestamp >= since,
-            )
+        # task_latest holds one row per task, so "latest event is a failure" is a plain
+        # filter served by idx_task_latest_event_type_ts, not a GROUP BY over every
+        # event of the window. Each open dashboard polls this once a minute.
+        query = self.session.query(TaskLatestDB).filter(
+            TaskLatestDB.event_type == EventType.TASK_FAILED.value,
+            TaskLatestDB.timestamp >= since,
         )
+        query = EnvironmentFilter.apply(query, self.active_env, model=TaskLatestDB)
 
         if exclude_retried:
             rerun_original_ids = select(TaskRerunRelationshipDB.original_task_id)
+            # Also read retry_relationships: snapshots written before retries were
+            # mirrored into task_latest may still say has_retries = false.
+            retried_original_ids = select(RetryRelationshipDB.original_id).where(
+                RetryRelationshipDB.task_id != RetryRelationshipDB.original_id
+            )
             query = query.filter(
-                or_(TaskEventDB.has_retries.is_(False), TaskEventDB.has_retries.is_(None)),
-                TaskEventDB.task_id.not_in(rerun_original_ids),
+                or_(TaskLatestDB.has_retries.is_(False), TaskLatestDB.has_retries.is_(None)),
+                TaskLatestDB.task_id.not_in(rerun_original_ids),
+                TaskLatestDB.task_id.not_in(retried_original_ids),
             )
 
-        query = query.order_by(TaskEventDB.timestamp.desc())
+        query = query.order_by(TaskLatestDB.timestamp.desc())
 
         if limit and limit > 0:
             query = query.limit(limit)
@@ -1630,6 +1625,8 @@ class TaskService:
     def _apply_sorting(self, query, sort_by: str | None, sort_order: str, model=TaskEventDB):
         """Apply sorting to a query."""
         if sort_by:
+            if sort_by not in SORTABLE_TASK_COLUMNS:
+                raise ValueError(f"Cannot sort by {sort_by!r}")
             sort_column = getattr(model, sort_by, None)
             if sort_column is not None:
                 if sort_order == "desc":
