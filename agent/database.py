@@ -22,6 +22,8 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    text,
+    true,
 )
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -98,20 +100,21 @@ class TaskEventColumns:
     """The event columns that ``task_events`` and its per-task snapshot ``task_latest`` share.
 
     Declarative places a class's own columns before the ones it inherits, so each table keeps
-    its column order: its keys first, then these.
+    its column order: its keys first, then these. Indexes differ per table, so each table
+    declares its own.
     """
 
-    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
-    event_type: Mapped[str] = mapped_column(String(50), index=True)
-    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    task_name: Mapped[str | None] = mapped_column(String(255))
+    event_type: Mapped[str] = mapped_column(String(50))
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime())
     hostname: Mapped[str | None] = mapped_column(String(255))
     worker_name: Mapped[str | None] = mapped_column(String(255))
     queue: Mapped[str | None] = mapped_column(String(255))
     exchange: Mapped[str | None] = mapped_column(String(255))
     routing_key: Mapped[str | None] = mapped_column(String(255))
 
-    root_id: Mapped[str | None] = mapped_column(String(255), index=True)
-    parent_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    root_id: Mapped[str | None] = mapped_column(String(255))
+    parent_id: Mapped[str | None] = mapped_column(String(255))
 
     args: Mapped[Any | None] = mapped_column(JSON)
     kwargs: Mapped[Any | None] = mapped_column(JSON)
@@ -124,13 +127,13 @@ class TaskEventColumns:
     exception: Mapped[str | None] = mapped_column(Text)
     traceback: Mapped[str | None] = mapped_column(Text)
 
-    retry_of: Mapped[str | None] = mapped_column(String(255), index=True)
+    retry_of: Mapped[str | None] = mapped_column(String(255))
     retried_by: Mapped[str | None] = mapped_column(Text)  # JSON-serialised list of task IDs
     is_retry: Mapped[bool | None] = mapped_column(Boolean, default=False)
     has_retries: Mapped[bool | None] = mapped_column(Boolean, default=False)
     retry_count: Mapped[int | None] = mapped_column(Integer, default=0)
 
-    is_orphan: Mapped[bool | None] = mapped_column(Boolean, default=False, index=True)
+    is_orphan: Mapped[bool | None] = mapped_column(Boolean, default=False)
     orphaned_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
@@ -143,6 +146,13 @@ class TaskEventDB(TaskEventColumns, Base):
     task_id: Mapped[str] = mapped_column(String(255), index=True)
 
     __table_args__ = (
+        Index("ix_task_events_task_name", "task_name"),
+        Index("ix_task_events_event_type", "event_type"),
+        Index("ix_task_events_timestamp", "timestamp"),
+        Index("ix_task_events_root_id", "root_id"),
+        Index("ix_task_events_parent_id", "parent_id"),
+        Index("ix_task_events_retry_of", "retry_of"),
+        Index("ix_task_events_is_orphan", "is_orphan"),
         Index("idx_task_timestamp", "task_id", "timestamp"),
         Index("idx_event_type_timestamp", "event_type", "timestamp"),
         Index("idx_recent_events_optimized", "timestamp", "event_type", "task_id"),
@@ -153,6 +163,8 @@ class TaskEventDB(TaskEventColumns, Base):
         Index("idx_retry_tracking", "task_id", "is_retry", "retry_of"),
         Index("idx_active_tasks", "event_type", "timestamp"),
         Index("idx_routing_key_timestamp", "routing_key", "timestamp"),
+        # Created by migration 1c2f3e4d5a67 for the latest-event-per-task lookup.
+        Index("idx_task_latest_lookup", "task_id", "timestamp", "id"),
     )
 
     def to_dict(self) -> dict[str, Any]:
@@ -194,13 +206,13 @@ class TaskProgressDB(Base):
     __tablename__ = "task_progress_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[str] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(String(255))
     task_name: Mapped[str | None] = mapped_column(String(255), index=True)
     progress: Mapped[float] = mapped_column(Float)
     step_key: Mapped[str | None] = mapped_column(String(255))
     message: Mapped[str | None] = mapped_column(Text)
     meta: Mapped[Any | None] = mapped_column(JSON)
-    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True, default=utc_now)
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
     __table_args__ = (Index("idx_progress_task_ts", "task_id", "timestamp"),)
 
@@ -318,13 +330,13 @@ class TaskActionDB(Base):
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
     original_task_ids: Mapped[Any] = mapped_column(JSON, nullable=False)
-    selection_size: Mapped[int] = mapped_column(Integer, default=0)
-    item_total: Mapped[int] = mapped_column(Integer, default=0)
-    item_changed: Mapped[int] = mapped_column(Integer, default=0)
-    item_noop: Mapped[int] = mapped_column(Integer, default=0)
-    item_created: Mapped[int] = mapped_column(Integer, default=0)
-    item_skipped: Mapped[int] = mapped_column(Integer, default=0)
-    item_failed: Mapped[int] = mapped_column(Integer, default=0)
+    selection_size: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_changed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_noop: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_created: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_skipped: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    item_failed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     summary: Mapped[Any | None] = mapped_column(JSON)
 
     items: Mapped[list["TaskActionItemDB"]] = relationship(
@@ -376,14 +388,17 @@ class TaskRerunRelationshipDB(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     original_task_id: Mapped[str] = mapped_column(String(255), index=True)
-    rerun_task_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    rerun_task_id: Mapped[str] = mapped_column(String(255), unique=True)
     action_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
     created_by: Mapped[str | None] = mapped_column(String(255))
 
-    __table_args__ = (Index("idx_task_rerun_original_created", "original_task_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_task_rerun_relationships_rerun_task_id", "rerun_task_id"),
+        Index("idx_task_rerun_original_created", "original_task_id", "created_at"),
+    )
 
 
 class WorkerEventDB(Base):
@@ -546,7 +561,7 @@ class EnvironmentDB(Base):
     )  # e.g., ["worker-*.prod.com", "celery@prod-*"]
 
     # State
-    is_active: Mapped[bool | None] = mapped_column(Boolean, default=False, index=True)
+    is_active: Mapped[bool | None] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
     # Metadata
@@ -581,10 +596,10 @@ class UserDB(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     name: Mapped[str | None] = mapped_column(String(255))
-    provider: Mapped[str] = mapped_column(String(50), index=True)
-    provider_account_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    provider: Mapped[str] = mapped_column(String(50))
+    provider_account_id: Mapped[str | None] = mapped_column(String(255))
     avatar_url: Mapped[str | None] = mapped_column(String(512))
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -622,9 +637,9 @@ class UserSessionDB(Base):
     session_id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
 
     user_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL"), index=True
+        String(36), ForeignKey("users.id", ondelete="SET NULL")
     )
-    auth_provider: Mapped[str | None] = mapped_column(String(50), index=True)
+    auth_provider: Mapped[str | None] = mapped_column(String(50))
 
     access_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
     refresh_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
@@ -642,9 +657,7 @@ class UserSessionDB(Base):
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
-    last_active: Mapped[datetime] = mapped_column(
-        UTCDateTime(), default=utc_now, onupdate=utc_now, index=True
-    )
+    last_active: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
     user: Mapped["UserDB | None"] = relationship(back_populates="sessions")
 
@@ -691,7 +704,7 @@ class WorkflowDB(Base):
     circuit_breaker_config: Mapped[Any | None] = mapped_column(JSON)
 
     # Execution settings
-    priority: Mapped[int | None] = mapped_column(Integer, default=100, index=True)
+    priority: Mapped[int | None] = mapped_column(Integer, default=100)
     max_executions_per_hour: Mapped[int | None] = mapped_column(Integer)
     cooldown_seconds: Mapped[int | None] = mapped_column(Integer, default=0)
 
@@ -743,7 +756,7 @@ class WorkflowExecutionDB(Base):
     __tablename__ = "workflow_executions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    workflow_id: Mapped[str] = mapped_column(String(36), index=True)
+    workflow_id: Mapped[str] = mapped_column(String(36))
 
     # Trigger context
     triggered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
@@ -752,7 +765,7 @@ class WorkflowExecutionDB(Base):
 
     # Execution status
     status: Mapped[str] = mapped_column(
-        String(20), index=True
+        String(20)
     )  # "pending", "running", "completed", "failed", "rate_limited"
 
     # Results
@@ -764,7 +777,7 @@ class WorkflowExecutionDB(Base):
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     duration_ms: Mapped[int | None] = mapped_column(Integer)
-    circuit_breaker_key: Mapped[str | None] = mapped_column(String(255), index=True)
+    circuit_breaker_key: Mapped[str | None] = mapped_column(String(255))
 
     # Context for debugging
     workflow_snapshot: Mapped[Any | None] = mapped_column(JSON)
@@ -804,11 +817,11 @@ class ActionConfigDB(Base):
     __tablename__ = "action_configs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
-    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
 
     # Action type
-    action_type: Mapped[str] = mapped_column(String(50), index=True)
+    action_type: Mapped[str] = mapped_column(String(50))
 
     # Configuration (encrypted sensitive fields)
     config: Mapped[Any] = mapped_column(JSON, nullable=False)
@@ -850,12 +863,16 @@ class AppSettingDB(Base):
 
     key: Mapped[str] = mapped_column(String(255), primary_key=True)
     value: Mapped[Any] = mapped_column(JSON, nullable=False)
-    value_type: Mapped[str] = mapped_column(String(50), default="string")
+    value_type: Mapped[str] = mapped_column(String(50), default="string", server_default="string")
     label: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), default=utc_now, onupdate=utc_now, server_default=text("CURRENT_TIMESTAMP")
+    )
 
     __table_args__ = (
         Index("idx_app_settings_category", "category"),
