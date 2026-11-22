@@ -6,6 +6,13 @@ import type { TaskActionDetailDTO, TaskEventResponse } from '../services/apiClie
 const DEFAULT_LOOKBACK_HOURS = 24
 const MIN_LOOKBACK_HOURS = 1
 const LOOKBACK_HOURS_FALLBACK = DEFAULT_LOOKBACK_HOURS
+/**
+ * The most failed tasks the panel holds. The fetch asks the server for this many
+ * and live inserts keep the list at this size, so the count does not jump when
+ * failures arrive live and snap back at the next poll. A full list means "at
+ * least this many".
+ */
+export const FAILED_TASKS_LIMIT = 200
 
 function parseTimestamp(timestamp?: string | null): number | null {
   if (!timestamp) {
@@ -26,6 +33,8 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
   const lookbackWindowMs = computed(() => lookbackHours.value * 60 * 60 * 1000)
 
   const totalFailedTasks = computed(() => failedTasks.value.length)
+  /** The list is full, so there may be more failures than it holds. */
+  const isTruncated = computed(() => failedTasks.value.length >= FAILED_TASKS_LIMIT)
   const latestFailedTask = computed(() => failedTasks.value[0] || null)
 
   function sortTasks(tasks: TaskEventResponse[]): TaskEventResponse[] {
@@ -37,7 +46,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
   }
 
   function setTasks(tasks: TaskEventResponse[]) {
-    failedTasks.value = sortTasks(tasks)
+    failedTasks.value = sortTasks(tasks).slice(0, FAILED_TASKS_LIMIT)
   }
 
   function pruneExpired(referenceTime = Date.now()) {
@@ -58,7 +67,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
       ? failedTasks.value.map((existing, idx) => (idx === existingIndex ? task : existing))
       : [...failedTasks.value, task]
 
-    failedTasks.value = sortTasks(next)
+    failedTasks.value = sortTasks(next).slice(0, FAILED_TASKS_LIMIT)
   }
 
   function removeFailedTask(taskId?: string | null) {
@@ -115,7 +124,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
       const response = await apiService.getRecentFailedTasks({
         hours: effectiveHours,
-        limit: options?.limit,
+        limit: options?.limit ?? FAILED_TASKS_LIMIT,
         include_retried: options?.includeRetried ?? false,
       })
 
@@ -215,6 +224,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     lookbackHours,
 
     totalFailedTasks,
+    isTruncated,
     latestFailedTask,
 
     fetchFailedTasks,

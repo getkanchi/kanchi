@@ -22,7 +22,7 @@
           <span class="font-medium text-sm text-text-primary truncate">{{ title }}</span>
           <div class="flex items-center gap-2 text-xs text-text-secondary">
             <span class="flex items-center gap-1">
-              <span class="font-mono">{{ unresolvedCount }}</span>
+              <span class="font-mono">{{ unresolvedCount }}{{ countIsLowerBound ? '+' : '' }}</span>
               <span>{{ primaryLabel }}</span>
             </span>
             <span
@@ -469,6 +469,8 @@ const props = withDefaults(defineProps<{
   itemActionDisabledIds?: string[]
   hideWhenEmpty?: boolean
   ignoreResolved?: boolean
+  /** The list holds only the newest failures, so counts are "at least". */
+  countIsLowerBound?: boolean
 }>(), {
   status: 'info',
   isLoading: false,
@@ -485,6 +487,7 @@ const props = withDefaults(defineProps<{
   itemActionDisabledIds: () => [],
   hideWhenEmpty: false,
   ignoreResolved: false,
+  countIsLowerBound: false,
   showLookbackSelector: false,
   lookbackHours: null,
 })

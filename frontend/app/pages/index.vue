@@ -18,6 +18,7 @@
     <div class="mb-6 flex flex-col gap-4 failure-insights-section">
       <TaskIssueSummary
         :tasks="failedTasksStore.failedTasks"
+        :count-is-lower-bound="failedTasksStore.isTruncated"
         :is-loading="failedTasksStore.isLoading"
         :status="failedCardStatus"
         :summary-variant="failedSummaryVariant"
