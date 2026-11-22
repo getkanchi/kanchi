@@ -23,8 +23,9 @@ Run these from the repository root before you commit. Times are for a warm machi
 | Types (informational) | `cd agent && .venv/bin/mypy .` | ~5 s |
 
 - `make` uses `agent/.venv` when it exists, otherwise `poetry run`.
-- **mypy does not gate anything yet.** Baseline: **478 errors in 45 files** (1 December 2026),
-  most from the old-style SQLAlchemy `Column` declarations. Do not add new errors in code you touch.
+- **mypy does not gate anything yet.** Baseline: **131 errors in 40 files** (1 December 2026).
+  The models are typed (`Mapped[...]`), so most of what remains is real: nullable columns used
+  without a `None` check, and untyped helpers. Do not add new errors in code you touch.
 - CI (`.github/workflows/ci.yml`) runs the backend checks on Python 3.11 and 3.12, the frontend
   checks, migrations plus a boot on SQLite, PostgreSQL (psycopg2 and psycopg 3) and MySQL
   (PyMySQL), a Docker build when Docker inputs change, and `make test-e2e` on pushes to `main`.
@@ -75,7 +76,7 @@ agent/                     backend (a flat set of modules, not a package; pytest
   app.py                   create_app(), lifespan startup, /api/health; `python app.py` starts uvicorn
   main.py                  legacy entry point; its --broker/--host/--port flags do not reach the app
   config.py                Config dataclass, every environment variable (table below)
-  database.py              SQLAlchemy models (declarative Column style) and DatabaseManager
+  database.py              SQLAlchemy models (typed Mapped style) and DatabaseManager
   models.py                Pydantic models for the API and events
   monitor.py               CeleryEventMonitor: event receiver thread with reconnects
   event_handler.py         turns Celery events into rows and WebSocket broadcasts
@@ -103,8 +104,13 @@ ruff.toml                  lint and format settings for all Python in the repo
   that FastAPI runs in a thread pool. SQLite uses `NullPool`, a new connection per session.
 - **Three databases must keep working:** SQLite (default), PostgreSQL and MySQL. Avoid
   dialect-specific SQL, or branch on the dialect for all three. Every schema change needs an Alembic
-  migration; `alembic check` currently reports drift between models and migrations (known, to be
-  reconciled), so autogenerate output needs reading before you keep it.
+  migration in the same commit as the model change: `tests/integration/test_migrations.py` migrates
+  a fresh SQLite file and fails on any difference from the models (types, nullability, server
+  defaults, indexes, constraints), and `alembic check` reports none. SQLite cannot see one
+  difference: on PostgreSQL, `task_events.timestamp`, `task_events.orphaned_at`,
+  `worker_events.timestamp` and `retry_relationships.created_at`/`updated_at` are
+  `timestamp without time zone`, while the models declare every timestamp with a time zone, so
+  autogenerate against PostgreSQL proposes altering them; do not keep that by accident.
 - **Configuration is read when `config` is first imported.** Most `Config` fields are frozen at
   import; `Config.from_env()` does not re-read them. In tests, construct `Config(...)` explicitly
   (see `tests/integration/test_api_smoke.py`), and run migrations in a subprocess with
