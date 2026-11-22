@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import type { TaskActionDetailDTO, TaskEventResponse } from '../services/apiClient'
 
 const DEFAULT_LOOKBACK_HOURS = 24
@@ -28,7 +29,10 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
   const failedTasks = ref<TaskEventResponse[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** When the list last came from the backend; null until the first success. */
   const lastFetchedAt = ref<Date | null>(null)
+  /** Why the last fetch failed; null after a successful fetch. */
+  const fetchError = ref<RequestErrorInfo | null>(null)
   const lookbackHours = ref(DEFAULT_LOOKBACK_HOURS)
   const lookbackWindowMs = computed(() => lookbackHours.value * 60 * 60 * 1000)
 
@@ -132,7 +136,9 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
       setTasks(filtered)
       pruneExpired()
       lastFetchedAt.value = new Date()
+      fetchError.value = null
     } catch (err) {
+      fetchError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch failed tasks'
       throw err
     } finally {
@@ -221,6 +227,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     isLoading,
     error,
     lastFetchedAt,
+    fetchError,
     lookbackHours,
 
     totalFailedTasks,

@@ -179,7 +179,9 @@ const toggleRowExpansion = (taskId: string | undefined) => {
     expandedRows.value.add(taskId)
     // Fetch progress/steps snapshot lazily when expanding
     if (!tasksStore.getProgressSnapshot(taskId)) {
-      tasksStore.getTaskProgress(taskId).catch(() => null)
+      tasksStore.getTaskProgress(taskId).catch(() => {
+        // Most tasks report no progress; the row simply shows none.
+      })
     }
   }
 }

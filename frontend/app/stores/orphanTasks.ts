@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type { TaskEventResponse } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 
 export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const apiService = useApiService()
@@ -9,6 +10,10 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const orphanedTasks = ref<TaskEventResponse[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch failed; null after a successful fetch. */
+  const fetchError = ref<RequestErrorInfo | null>(null)
+  /** When the list last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
 
   const orphanedTasksCount = computed(() => orphanedTasks.value.length)
 
@@ -39,7 +44,10 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
       isLoading.value = true
       error.value = null
       orphanedTasks.value = await apiService.getOrphanedTasks()
+      loadedAt.value = new Date()
+      fetchError.value = null
     } catch (err) {
+      fetchError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch orphaned tasks'
       throw err
     } finally {
@@ -131,6 +139,8 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     orphanedTasks,
     isLoading,
     error,
+    fetchError,
+    loadedAt,
 
     orphanedTasksCount,
     recentOrphanedTasks,

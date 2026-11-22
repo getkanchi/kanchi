@@ -233,8 +233,15 @@ import { useUrlQuerySync } from '~/composables/useUrlQuerySync'
 import type { UrlQueryState } from '~/composables/useUrlQuerySync'
 import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
 import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
+import { describeRequestError } from '~/utils/requestError'
 
 const tasksStore = useTasksStore()
+const notifications = useNotificationsStore()
+
+function notifyFailure(title: string, error: unknown) {
+  const info = describeRequestError(error)
+  notifications.notify({ kind: 'error', title, message: info.summary })
+}
 const workersStore = useWorkersStore()
 const orphanTasksStore = useOrphanTasksStore()
 const failedTasksStore = useFailedTasksStore()
@@ -389,7 +396,9 @@ function handleToggleLiveMode() {
 function handleLookbackChange(hours: number) {
   const normalized = normalizeLookback(hours)
   failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {})
+  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
+    // Recorded in failedTasksStore.fetchError and shown on the panel.
+  })
 }
 
 function handleSetSorting(sorting: { id: string, desc: boolean }[]) {
@@ -426,7 +435,7 @@ async function handleRerunTask(taskId: string) {
       openRetryDialog(task, 'failed')
     }
   } catch (error) {
-    console.error('Failed to rerun task:', error)
+    notifyFailure('Could not load the task to rerun', error)
   }
 }
 
@@ -479,7 +488,7 @@ async function handleResolveAction(task: TaskEventResponse, source: 'failed' | '
       }
     }
   } catch (error) {
-    console.error('Failed to toggle resolution state:', error)
+    notifyFailure('Could not change the resolution state', error)
   } finally {
     setResolutionLoading(task.task_id, false)
   }
@@ -601,7 +610,9 @@ watch(() => configStore.taskIssueLookbackHours, (hours) => {
     return
   }
   failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {})
+  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
+    // Recorded in failedTasksStore.fetchError and shown on the panel.
+  })
 })
 
 // Events that arrive while the socket is down are lost; after every

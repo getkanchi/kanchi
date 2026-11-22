@@ -73,6 +73,7 @@ export async function mockKanchi(page: Page, baseURL: string, overrides: Record<
     '/api/sessions/me': { session_id: 'session-1', active_environment_id: null, preferences: {}, created_at: NOW, last_active: NOW },
     '/api/environments': [],
     '/api/config': {},
+    '/api/config/settings': [],
     '/api/events/recent': emptyPage(),
     '/api/tasks/failed/recent': [],
     '/api/tasks/orphaned': [],

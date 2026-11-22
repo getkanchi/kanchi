@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import type {
   TaskEventResponse,
   TaskProgressSnapshotResponse,
@@ -55,6 +56,10 @@ export const useTasksStore = defineStore('tasks', () => {
 
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch of the table failed; null after a successful fetch. */
+  const listError = ref<RequestErrorInfo | null>(null)
+  /** When the table data last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
   const isLiveMode = ref(false)
 
   const lastRefreshTime = ref<Date | null>(null)
@@ -107,9 +112,12 @@ export const useTasksStore = defineStore('tasks', () => {
       }
 
       lastRefreshTime.value = new Date()
+      loadedAt.value = lastRefreshTime.value
+      listError.value = null
       pendingTaskIds.value = new Set()
     } catch (err) {
       if (request !== recentEventsRequest) return
+      listError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch recent events'
       if (!silent) throw err
     } finally {
@@ -357,6 +365,8 @@ export const useTasksStore = defineStore('tasks', () => {
     pagination,
     isLoading,
     error,
+    listError,
+    loadedAt,
     filters,
     paginationParams,
     isLiveMode,

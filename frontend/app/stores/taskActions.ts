@@ -155,7 +155,9 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     if (options.detail) {
       focusedAction.value = options.detail
     } else {
-      fetchAction(actionId).catch(() => {})
+      fetchAction(actionId).catch(() => {
+        // Recorded in this store's error; the drawer shows the action once it loads.
+      })
     }
     if (options.autoOpen) {
       isDrawerOpen.value = true

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type { TaskEventResponse, WorkerInfo } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 
 /** A worker event as the backend broadcasts it (agent/models.py WorkerEvent). */
 export interface WorkerEventMessage {
@@ -37,6 +38,10 @@ export const useWorkersStore = defineStore('workers', () => {
   const recentWorkerEvents = ref<any[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch of the list failed; null after a successful fetch. */
+  const fetchError = ref<RequestErrorInfo | null>(null)
+  /** When the list last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
 
   const activeWorkers = computed(() =>
     workers.value.filter(worker => worker.status === 'online'),
@@ -63,7 +68,10 @@ export const useWorkersStore = defineStore('workers', () => {
       isLoading.value = true
       error.value = null
       workers.value = await apiService.getWorkers()
+      loadedAt.value = new Date()
+      fetchError.value = null
     } catch (err) {
+      fetchError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch workers'
       throw err
     } finally {
@@ -169,6 +177,8 @@ export const useWorkersStore = defineStore('workers', () => {
     recentWorkerEvents,
     isLoading,
     error,
+    fetchError,
+    loadedAt,
 
     activeWorkers,
     offlineWorkers,
