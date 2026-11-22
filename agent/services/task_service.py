@@ -31,6 +31,7 @@ from database import (
     TaskResolutionDB,
 )
 from models import TaskEvent
+from services.task_lineage import LineageKind, LineageLink, TaskLineage
 from services.utils import EnvironmentFilter, GenericFilter, parse_filter_string
 from utils.payload_sanitizer import find_placeholder_paths
 from utils.task_payload import decode_args, decode_kwargs
@@ -448,54 +449,9 @@ class TaskService:
             Exception: If database operation fails
         """
         try:
-            new_retry_rel = RetryRelationshipDB(
-                task_id=new_task_id, original_id=original_task_id, retry_chain=[], total_retries=0
+            TaskLineage(self.session).record(
+                LineageLink(original_task_id, new_task_id, LineageKind.RETRY)
             )
-            self.session.add(new_retry_rel)
-
-            parent_rel = (
-                self.session.query(RetryRelationshipDB).filter_by(task_id=original_task_id).first()
-            )
-
-            if parent_rel:
-                # Assign a new list: retry_chain is a plain JSON column, so SQLAlchemy does
-                # not see an in-place append and the UPDATE would never be written.
-                parent_rel.retry_chain = [*(parent_rel.retry_chain or []), new_task_id]
-                parent_rel.total_retries = (parent_rel.total_retries or 0) + 1
-            else:
-                parent_rel = RetryRelationshipDB(
-                    task_id=original_task_id,
-                    original_id=original_task_id,
-                    retry_chain=[new_task_id],
-                    total_retries=1,
-                )
-                self.session.add(parent_rel)
-
-            original_events = (
-                self.session.query(TaskEventDB).filter_by(task_id=original_task_id).all()
-            )
-
-            for event in original_events:
-                existing_retries = json.loads(event.retried_by) if event.retried_by else []
-                existing_retries.append(new_task_id)
-
-                event.retried_by = json.dumps(existing_retries)
-                event.has_retries = True
-                event.retry_count = len(existing_retries)
-
-            # The task list and the failed-tasks view read the task_latest snapshot.
-            latest = (
-                self.session.query(TaskLatestDB)
-                .filter(TaskLatestDB.task_id == original_task_id)
-                .one_or_none()
-            )
-            if latest is not None:
-                existing_retries = json.loads(latest.retried_by) if latest.retried_by else []
-                existing_retries.append(new_task_id)
-                latest.retried_by = json.dumps(existing_retries)
-                latest.has_retries = True
-                latest.retry_count = len(existing_retries)
-
             self.session.commit()
 
         except Exception as e:
