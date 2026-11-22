@@ -1,11 +1,20 @@
 """Alembic migrations build the schema the models expect on a fresh database."""
 
+import importlib.util
+import os
+import subprocess
+import sys
+
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 
 from database import Base
-from tests.integration.conftest import alembic_upgrade_head
+from tests.integration.conftest import AGENT_DIR, alembic_upgrade_head
+
+DROP_REDUNDANT_INDEXES = (
+    AGENT_DIR / "alembic" / "versions" / "7e3b9c1d4f20_drop_redundant_indexes.py"
+)
 
 
 def test_upgrade_head_creates_every_model_table(migrated_sqlite_url):
@@ -42,3 +51,51 @@ def test_upgrade_head_is_idempotent(migrated_sqlite_url):
     # Every start runs migrations against an existing database.
     result = alembic_upgrade_head(migrated_sqlite_url)
     assert result.returncode == 0, result.stderr
+
+
+def _alembic(database_url: str, *args: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", *args],
+        cwd=AGENT_DIR,
+        env={**os.environ, "DATABASE_URL": database_url},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def _index_names(database_url: str) -> set[str | None]:
+    engine = create_engine(database_url)
+    try:
+        inspector = inspect(engine)
+        return {
+            index["name"]
+            for table in inspector.get_table_names()
+            for index in inspector.get_indexes(table)
+        }
+    finally:
+        engine.dispose()
+
+
+def test_redundant_indexes_migration_downgrades_and_upgrades(tmp_path):
+    spec = importlib.util.spec_from_file_location("drop_redundant", DROP_REDUNDANT_INDEXES)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    redundant = {name for name, _, _ in migration.REDUNDANT_INDEXES}
+    url = f"sqlite:///{tmp_path / 'kanchi.db'}"
+
+    _alembic(url, "upgrade", "head")
+    assert _index_names(url) & redundant == set()
+
+    _alembic(url, "downgrade", migration.down_revision)
+    assert redundant <= _index_names(url)
+
+    # A database that already lacks one of the indexes still upgrades.
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(text("DROP INDEX idx_active_tasks"))
+    engine.dispose()
+    _alembic(url, "upgrade", "head")
+    assert _index_names(url) & redundant == set()

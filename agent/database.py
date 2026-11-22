@@ -143,17 +143,12 @@ class TaskEventDB(TaskEventColumns, Base):
     __tablename__ = "task_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[str] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(String(255))
 
     __table_args__ = (
-        Index("ix_task_events_task_name", "task_name"),
-        Index("ix_task_events_event_type", "event_type"),
-        Index("ix_task_events_timestamp", "timestamp"),
         Index("ix_task_events_root_id", "root_id"),
         Index("ix_task_events_parent_id", "parent_id"),
         Index("ix_task_events_retry_of", "retry_of"),
-        Index("ix_task_events_is_orphan", "is_orphan"),
-        Index("idx_task_timestamp", "task_id", "timestamp"),
         Index("idx_event_type_timestamp", "event_type", "timestamp"),
         Index("idx_recent_events_optimized", "timestamp", "event_type", "task_id"),
         Index("idx_aggregation_optimized", "task_id", "timestamp", "event_type"),
@@ -161,9 +156,8 @@ class TaskEventDB(TaskEventColumns, Base):
         Index("idx_hostname_routing", "hostname", "routing_key", "timestamp"),
         Index("idx_task_name_search", "task_name", "timestamp"),
         Index("idx_retry_tracking", "task_id", "is_retry", "retry_of"),
-        Index("idx_active_tasks", "event_type", "timestamp"),
         Index("idx_routing_key_timestamp", "routing_key", "timestamp"),
-        # Created by migration 1c2f3e4d5a67 for the latest-event-per-task lookup.
+        # Created by migration 1c2f3e4d5a67; serves every lookup by task_id.
         Index("idx_task_latest_lookup", "task_id", "timestamp", "id"),
     )
 
@@ -321,11 +315,11 @@ class TaskActionDB(Base):
     __tablename__ = "task_actions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    action_type: Mapped[str] = mapped_column(String(50), index=True)
-    status: Mapped[str] = mapped_column(String(50), index=True)
+    action_type: Mapped[str] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(50))
     initiated_by_user_id: Mapped[str | None] = mapped_column(String(36), index=True)
     initiated_by: Mapped[str | None] = mapped_column(String(255))
-    initiated_session_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    initiated_session_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
@@ -387,7 +381,7 @@ class TaskRerunRelationshipDB(Base):
     __tablename__ = "task_rerun_relationships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    original_task_id: Mapped[str] = mapped_column(String(255), index=True)
+    original_task_id: Mapped[str] = mapped_column(String(255))
     rerun_task_id: Mapped[str] = mapped_column(String(255), unique=True)
     action_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True
@@ -395,10 +389,7 @@ class TaskRerunRelationshipDB(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
     created_by: Mapped[str | None] = mapped_column(String(255))
 
-    __table_args__ = (
-        Index("ix_task_rerun_relationships_rerun_task_id", "rerun_task_id"),
-        Index("idx_task_rerun_original_created", "original_task_id", "created_at"),
-    )
+    __table_args__ = (Index("idx_task_rerun_original_created", "original_task_id", "created_at"),)
 
 
 class WorkerEventDB(Base):
@@ -407,7 +398,7 @@ class WorkerEventDB(Base):
     __tablename__ = "worker_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    hostname: Mapped[str] = mapped_column(String(255), index=True)
+    hostname: Mapped[str] = mapped_column(String(255))
     event_type: Mapped[str] = mapped_column(String(50))
     timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
     status: Mapped[str | None] = mapped_column(String(50))
@@ -464,10 +455,7 @@ class TaskRegistryDB(Base):
     first_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
-    __table_args__ = (
-        Index("idx_task_name_lookup", "name"),
-        Index("idx_last_seen", "last_seen"),
-    )
+    __table_args__ = (Index("idx_last_seen", "last_seen"),)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
@@ -490,7 +478,7 @@ class TaskDailyStatsDB(Base):
     __tablename__ = "task_daily_stats"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_name: Mapped[str] = mapped_column(String(255), index=True)
+    task_name: Mapped[str] = mapped_column(String(255))
     date: Mapped[dt.date] = mapped_column(Date, index=True)
 
     # Execution counts
@@ -519,11 +507,7 @@ class TaskDailyStatsDB(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
-    __table_args__ = (
-        Index("idx_unique_task_date", "task_name", "date", unique=True),
-        Index("idx_task_name_date_range", "task_name", "date"),
-        Index("idx_date_lookup", "date"),
-    )
+    __table_args__ = (Index("idx_unique_task_date", "task_name", "date", unique=True),)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
@@ -720,7 +704,6 @@ class WorkflowDB(Base):
     failure_count: Mapped[int | None] = mapped_column(Integer, default=0)
 
     __table_args__ = (
-        Index("idx_workflows_enabled", "enabled"),
         Index("idx_workflows_enabled_trigger", "enabled", "trigger_type"),
         Index("idx_workflows_priority", "priority"),
     )
@@ -783,7 +766,6 @@ class WorkflowExecutionDB(Base):
     workflow_snapshot: Mapped[Any | None] = mapped_column(JSON)
 
     __table_args__ = (
-        Index("idx_workflow_exec_workflow_id", "workflow_id"),
         Index("idx_workflow_exec_workflow_time", "workflow_id", "triggered_at"),
         Index("idx_workflow_exec_status", "status", "triggered_at"),
         Index(
@@ -835,10 +817,7 @@ class ActionConfigDB(Base):
     usage_count: Mapped[int | None] = mapped_column(Integer, default=0)
     last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
-    __table_args__ = (
-        Index("idx_action_configs_action_type", "action_type"),
-        Index("idx_action_configs_name", "name"),
-    )
+    __table_args__ = (Index("idx_action_configs_action_type", "action_type"),)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API responses."""
