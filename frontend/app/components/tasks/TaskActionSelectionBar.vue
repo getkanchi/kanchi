@@ -29,6 +29,7 @@ const executeLabel = computed(() => {
 
 <template>
   <div
+    v-if="selectedCount > 0"
     class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-background-raised/95 px-4 py-3 backdrop-blur"
   >
     <div class="flex min-w-0 items-center gap-3">
