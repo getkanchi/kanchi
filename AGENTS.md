@@ -19,6 +19,7 @@ Run these from the repository root before you commit. Times are for a warm machi
 | UI behaviour | `make e2e` (Playwright against a mocked API, starts its own dev server, no Docker) | ~1 min |
 | Ingest, auth, anything end to end | `make test-e2e` (real Redis, worker, backend and UI; needs Docker) | ~1–3 min |
 | Migrations or SQL | `scripts/ci/smoke-database.sh "sqlite:////tmp/k.db"`, and the same with a PostgreSQL and a MySQL URL if you have them | ~10 s each |
+| SQL in a service | `cd agent && KANCHI_TEST_DATABASE_URL=postgresql+psycopg://... .venv/bin/pytest` runs the unit tests on that database (an empty scratch one) instead of in-memory SQLite | ~25 s |
 | Types (informational) | `cd agent && .venv/bin/mypy .` | ~5 s |
 
 - `make` uses `agent/.venv` when it exists, otherwise `poetry run`.
@@ -37,11 +38,11 @@ Python 3.11+ (3.12 recommended, see `.python-version`) and Node 26 (`.nvmrc`).
 # Backend, with uv (no Poetry needed)
 cd agent
 uv venv --python 3.12 .venv
-uvx --from poetry==2.1.3 --with poetry-plugin-export==1.9.0 poetry export --with dev --without-hashes -o /tmp/kanchi-req.txt
+uvx --from poetry==2.1.3 --with poetry-plugin-export==1.9.0 poetry export --with dev --extras db-postgres --extras db-mysql --without-hashes -o /tmp/kanchi-req.txt
 uv pip sync --python .venv/bin/python /tmp/kanchi-req.txt
 
 # Backend, with Poetry (uses agent/.venv if it exists)
-cd agent && poetry install
+cd agent && poetry install --extras "db-postgres db-mysql"
 
 # Frontend
 cd frontend && npm ci

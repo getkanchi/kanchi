@@ -87,7 +87,7 @@ jobs:
 
   migrations:
     # The owner supports SQLite, PostgreSQL and MySQL; every migration must run on all three.
-    name: Migrations and boot (SQLite, PostgreSQL, MySQL)
+    name: Migrations and boot (SQLite, PostgreSQL, MySQL), unit tests on PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -126,7 +126,7 @@ jobs:
         working-directory: agent
         run: |
           poetry env use "${{ steps.python.outputs.python-path }}"
-          poetry install --no-interaction --without dev
+          poetry install --no-interaction --extras "db-postgres db-mysql"
       - name: SQLite
         run: scripts/ci/smoke-database.sh "sqlite:///${RUNNER_TEMP}/kanchi.db"
       - name: PostgreSQL with psycopg2 (postgresql://)
@@ -137,6 +137,14 @@ jobs:
           scripts/ci/smoke-database.sh "postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_psycopg"
       - name: MySQL with PyMySQL (mysql+pymysql://)
         run: scripts/ci/smoke-database.sh "mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi"
+      # The unit tests build their schema per test, so they get databases of their own.
+      - name: Unit tests on PostgreSQL
+        working-directory: agent
+        run: |
+          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi -c "CREATE DATABASE kanchi_tests"
+          KANCHI_TEST_DATABASE_URL="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_tests" poetry run pytest -q
+      # The unit tests do not run on MySQL yet: its DATETIME rounds to the second and its
+      # upsert skips columns, which three of them catch. They join once that is fixed.
 
   docker-changes:
     name: Detect Docker-relevant changes
