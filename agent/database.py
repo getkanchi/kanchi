@@ -939,7 +939,9 @@ class DatabaseManager:
         current_dir = os.path.dirname(os.path.abspath(__file__))
         alembic_ini_path = os.path.join(current_dir, "alembic.ini")
         alembic_cfg = AlembicConfig(alembic_ini_path)
-        alembic_cfg.set_main_option("sqlalchemy.url", self.database_url)
+        # Passed as an attribute, not an ini option: options go through configparser
+        # interpolation, which fails on a "%" in the URL. env.py reads it from here.
+        alembic_cfg.attributes["database_url"] = self.database_url
         command.upgrade(alembic_cfg, "head")
 
     @contextmanager

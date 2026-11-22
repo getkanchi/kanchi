@@ -2,7 +2,7 @@ import os
 import sys
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, pool
 
 # Add parent directory to path to import our models
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
@@ -15,9 +15,11 @@ from database import Base, UTCDateTime
 # access to the values within the .ini file in use.
 config = context.config
 
-# Get database URL from environment variable (supports BYOD)
-app_config = Config.from_env()
-config.set_main_option("sqlalchemy.url", app_config.database_url)
+# The URL comes from DatabaseManager.run_migrations when the app migrates its own
+# database, else (the alembic command line) from DATABASE_URL via Config. It is kept out
+# of the ini options on purpose: those go through configparser interpolation, which
+# rejects a "%" (a percent-encoded password) with a ValueError.
+database_url = config.attributes.get("database_url") or Config.from_env().database_url
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -54,9 +56,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -74,11 +75,7 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_engine(database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         context.configure(
