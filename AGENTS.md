@@ -17,7 +17,7 @@ Run these from the repository root before you commit. Times are for a warm machi
 | Backend only | `make test-backend` and `make check-backend` | ~5 s |
 | A single backend test | `cd agent && .venv/bin/pytest tests/unit/test_retry_chain.py -k chain` | ~2 s |
 | UI behaviour | `make e2e` (Playwright against a mocked API, starts its own dev server, no Docker) | ~1 min |
-| Ingest, auth, anything end to end | `make test-e2e` (real Redis, worker, backend and UI; needs Docker) | ~1–3 min |
+| Ingest, auth, anything end to end | `make test-e2e` (real Redis, worker, backend and UI; needs Docker or a local `redis-server`) | ~1–3 min |
 | Migrations or SQL | `scripts/ci/smoke-database.sh "sqlite:////tmp/k.db"`, and the same with a PostgreSQL and a MySQL URL if you have them | ~10 s each |
 | SQL in a service | `cd agent && KANCHI_TEST_DATABASE_URL=postgresql+psycopg://... .venv/bin/pytest` runs the unit tests on that database (an empty scratch one) instead of in-memory SQLite | ~25 s |
 | Types (informational) | `cd agent && .venv/bin/mypy .` | ~5 s |
@@ -55,7 +55,7 @@ Dependencies are locked in `agent/poetry.lock` (written by Poetry 2.1.3) and
 
 | Command | What you get |
 |---|---|
-| `make local` | Isolated sandbox: Redis in Docker, a Celery worker, backend and frontend with hot reload, a local OAuth provider, sample tasks. UI `http://127.0.0.1:13000/ui/`, API port 18765, data and logs in `.local/dev/`. Needs uv, Node and Docker. |
+| `make local` | Isolated sandbox: Redis in Docker, a Celery worker, backend and frontend with hot reload, a local OAuth provider, sample tasks. UI `http://127.0.0.1:13000/ui/`, API port 18765, data and logs in `.local/dev/`. Needs uv, Node, and Redis from Docker or a local `redis-server` (used when Docker is not installed, or when `KANCHI_LOCAL_REDIS_SERVER` names the binary). |
 | `make local-tasks` | Submit more sample tasks to the running sandbox. |
 | `make dev` | Backend and frontend with hot reload against your own broker (`CELERY_BROKER_URL`). UI `http://127.0.0.1:3000/ui/`, API `:8765`. Override with `API_PORT=` and `UI_PORT=`. Uses `agent/kanchi.db` unless you set `DATABASE_URL`. |
 | `make backend` / `make frontend` | One half of `make dev`. |
