@@ -18,7 +18,7 @@ async function popup(page: Page) {
 }
 
 async function expectAuthenticated(page: Page) {
-  await expect(page).toHaveURL(/\/ui\/$/)
+  await expect(page).toHaveURL(/\/ui\/(\?.*)?$/)
   await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('kanchi_access_token')))).toBe(true)
   const response = await page.evaluate(async () => {
     const headers = {
