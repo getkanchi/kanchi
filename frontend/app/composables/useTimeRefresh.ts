@@ -1,60 +1,68 @@
-import { ref, onMounted, onUnmounted } from 'vue'
+import { onScopeDispose, readonly, ref, getCurrentScope } from 'vue'
 
 /**
- * Auto-refresh composable with Page Visibility API integration
- *
- * Pauses auto-refresh when page is hidden to save resources
- * Resumes when page becomes visible again
- *
- * Usage:
- * const { currentTime } = useTimeRefresh(10000)
+ * One clock for the whole page. Every relative time ("3m ago") reads the same
+ * `now`, which one interval updates while at least one component uses it. The
+ * interval stops while the tab is hidden and the clock jumps forward when the
+ * tab becomes visible again.
  */
-export function useTimeRefresh(intervalMs: number = 10000) {
-  const currentTime = ref(new Date())
-  let intervalId: ReturnType<typeof setInterval> | null = null
-  let isPageVisible = true
+const TICK_MS = 10_000
 
-  const updateTime = () => {
-    currentTime.value = new Date()
+const now = ref(new Date())
+let subscribers = 0
+let intervalId: ReturnType<typeof setInterval> | null = null
+
+function tick() {
+  now.value = new Date()
+}
+
+function start() {
+  if (intervalId === null) intervalId = setInterval(tick, TICK_MS)
+}
+
+function stop() {
+  if (intervalId !== null) {
+    clearInterval(intervalId)
+    intervalId = null
   }
+}
 
-  // Start interval
-  const startInterval = () => {
-    if (intervalId) return
-    intervalId = setInterval(updateTime, intervalMs)
+function onVisibilityChange() {
+  if (document.hidden) {
+    stop()
+  } else {
+    tick()
+    start()
   }
+}
 
-  // Stop interval
-  const stopInterval = () => {
-    if (intervalId) {
-      clearInterval(intervalId)
-      intervalId = null
-    }
+function subscribe() {
+  subscribers++
+  if (subscribers === 1) {
+    tick()
+    if (typeof document === 'undefined' || !document.hidden) start()
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
   }
+}
 
-  const handleVisibilityChange = () => {
-    if (document.hidden) {
-      isPageVisible = false
-      stopInterval()
-    } else {
-      isPageVisible = true
-      updateTime() // Immediately update when page becomes visible
-      startInterval()
-    }
+function unsubscribe() {
+  subscribers = Math.max(0, subscribers - 1)
+  if (subscribers === 0) {
+    stop()
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange)
   }
+}
 
-  onMounted(() => {
-    startInterval()
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-  })
-
-  onUnmounted(() => {
-    stopInterval()
-    document.removeEventListener('visibilitychange', handleVisibilityChange)
-  })
-
-  return {
-    currentTime,
-    isPageVisible,
+/** The shared clock; it ticks every ten seconds while the caller's scope is alive. */
+export function useTimeRefresh() {
+  if (getCurrentScope()) {
+    subscribe()
+    onScopeDispose(unsubscribe)
   }
+  return { currentTime: readonly(now) }
+}
+
+/** For tests: how many scopes use the clock and whether its interval runs. */
+export function sharedClockState() {
+  return { subscribers, running: intervalId !== null }
 }
