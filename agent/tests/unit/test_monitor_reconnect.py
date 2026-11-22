@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 from monitor import (
+    _BROKER_HEARTBEAT_SECONDS,
     _RECONNECT_BASE_DELAY,
     _RECONNECT_MAX_DELAY,
     CeleryEventMonitor,
@@ -228,3 +229,36 @@ class TestKeyboardInterrupt:
 
         assert call_count["n"] == 1
         mock_sleep.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Broker heartbeats
+# ---------------------------------------------------------------------------
+
+
+class TestBrokerHeartbeat:
+    def test_event_connection_sets_a_heartbeat(self):
+        monitor = _make_monitor("amqp://guest@localhost//")
+        monitor._run_once()
+
+        kwargs = monitor.app.connection.call_args.kwargs
+        assert kwargs["heartbeat"] == _BROKER_HEARTBEAT_SECONDS > 0
+
+    def test_heartbeats_are_checked_while_events_keep_arriving(self):
+        monitor = _make_monitor("amqp://guest@localhost//")
+        receiver = monitor.app.events.Receiver.return_value
+        connection = MagicMock()
+
+        def capture(**_kwargs):
+            # What kombu's consume loop does: on_consume_ready once, then on_iteration
+            # before every drain_events call, which here never times out.
+            receiver.on_consume_ready(connection, MagicMock(), [])
+            for _ in range(5):
+                receiver.on_iteration()
+
+        receiver.capture.side_effect = capture
+        clock = iter([100.0, 100.2, 101.3, 101.4, 102.5])
+        with patch("monitor.time.monotonic", lambda: next(clock)):
+            monitor._run_once()
+
+        assert connection.heartbeat_check.call_count == 3

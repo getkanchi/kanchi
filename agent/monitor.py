@@ -17,6 +17,37 @@ logger = logging.getLogger(__name__)
 _RECONNECT_BASE_DELAY = 1  # seconds
 _RECONNECT_MAX_DELAY = 60  # seconds
 _RECONNECT_MULTIPLIER = 2
+# AMQP heartbeat for the event connection. Without one a half-open TCP connection (a
+# broker that vanished without a FIN) is never noticed and the monitor waits forever.
+# Detection takes about two intervals. Transports without heartbeats ignore it.
+_BROKER_HEARTBEAT_SECONDS = 60
+_HEARTBEAT_CHECK_INTERVAL = 1.0  # seconds
+
+
+def _check_heartbeats_while_consuming(receiver) -> None:
+    """Call ``heartbeat_check`` about once a second for as long as ``receiver`` consumes.
+
+    kombu's consume loop only checks heartbeats when no message arrived for a second.
+    Under a steady event stream that never happens, so no heartbeat would be sent and
+    the broker would drop the connection after two intervals.
+    """
+    state: dict[str, Any] = {"connection": None, "checked_at": 0.0}
+    on_consume_ready = receiver.on_consume_ready
+
+    def remember_connection(connection, channel, consumers, **kwargs):
+        state["connection"] = connection
+        return on_consume_ready(connection, channel, consumers, **kwargs)
+
+    def check(*_args, **_kwargs):
+        now = time.monotonic()
+        if state["connection"] is not None and now - state["checked_at"] >= (
+            _HEARTBEAT_CHECK_INTERVAL
+        ):
+            state["checked_at"] = now
+            state["connection"].heartbeat_check()
+
+    receiver.on_consume_ready = remember_connection
+    receiver.on_iteration = check
 
 
 class CeleryEventMonitor:
@@ -185,7 +216,7 @@ class CeleryEventMonitor:
 
     def _run_once(self):
         """Open one broker connection and capture events until it closes."""
-        with self.app.connection() as connection:
+        with self.app.connection(heartbeat=_BROKER_HEARTBEAT_SECONDS) as connection:
             handlers = {
                 EventType.TASK_SENT.value: self._handle_task_event,
                 EventType.TASK_RECEIVED.value: self._handle_task_event,
@@ -207,6 +238,7 @@ class CeleryEventMonitor:
                 EventType.TASK_STEPS.value: self._handle_steps_event,
             }
             recv = self.app.events.Receiver(connection, handlers=handlers)
+            _check_heartbeats_while_consuming(recv)
             logger.info("Monitoring Celery events...")
             recv.capture(limit=None, timeout=None, wakeup=True)
 
