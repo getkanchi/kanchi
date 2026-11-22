@@ -27,6 +27,10 @@ class WorkerHealthMonitor:
         self.orphan_grace_period = 2
         # Offline workers are dropped from the worker list and the metrics after this long.
         self.offline_worker_retention = timedelta(hours=1)
+        # When Kanchi itself stopped consuming events: None while it consumes.
+        self._blind_since: datetime | None = None
+        # Workers are not judged until this moment, so they can send a heartbeat first.
+        self._judge_after: datetime | None = None
 
     def start(self):
         """Start the health monitor in a background thread."""
@@ -62,6 +66,8 @@ class WorkerHealthMonitor:
     def _check_worker_health(self):
         """Check all workers for staleness and mark offline workers."""
         current_time = datetime.now(UTC)
+        if not self._can_judge_workers(current_time):
+            return
         timeout_threshold = current_time - timedelta(seconds=self.worker_timeout)
 
         workers = self.monitor_instance.get_workers_info()
@@ -83,6 +89,28 @@ class WorkerHealthMonitor:
             logger.info(f"Marked {len(offline_workers)} workers as offline: {offline_workers}")
 
         self._prune_gone_workers(current_time)
+
+    def _can_judge_workers(self, current_time: datetime) -> bool:
+        """Whether missing heartbeats say something about the workers.
+
+        While Kanchi is not consuming events (broker down, reconnecting), every worker looks
+        silent. Declaring them offline then would orphan running tasks and fire workflows for an
+        outage that is Kanchi's own. After consumption resumes, workers get one timeout to be heard.
+        """
+        if not self.monitor_instance.is_consuming():
+            if self._blind_since is None:
+                self._blind_since = current_time
+                logger.warning("Not consuming broker events; worker health checks are paused")
+            return False
+        if self._blind_since is not None:
+            self._blind_since = None
+            self._judge_after = current_time + timedelta(seconds=self.worker_timeout)
+            logger.info("Consuming broker events again; worker health checks resume shortly")
+        if self._judge_after is not None:
+            if current_time < self._judge_after:
+                return False
+            self._judge_after = None
+        return True
 
     def _prune_gone_workers(self, current_time: datetime):
         removed = self.monitor_instance.prune_offline_workers(
