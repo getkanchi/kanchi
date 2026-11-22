@@ -1,5 +1,3 @@
-import ast
-import json
 from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any, Literal, Optional
@@ -7,6 +5,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from utils.payload_sanitizer import sanitize_payload
+from utils.task_payload import decode_args, decode_kwargs
 
 
 class TaskEvent(BaseModel):
@@ -83,61 +82,14 @@ class TaskEvent(BaseModel):
     @field_validator("args", mode="before")
     @classmethod
     def validate_args(cls, v):
-        if v is None:
-            return []
-        if isinstance(v, list):
-            sanitized, _ = sanitize_payload(v)
-            if isinstance(sanitized, list):
-                return sanitized
-            return [] if sanitized is None else [sanitized]
-        if isinstance(v, tuple):
-            sanitized, _ = sanitize_payload(list(v))
-            if isinstance(sanitized, list):
-                return sanitized
-            return [] if sanitized is None else [sanitized]
-        if isinstance(v, str):
-            try:
-                if not v or v == "()":
-                    parsed = []
-                else:
-                    try:
-                        parsed = json.loads(v)
-                    except (json.JSONDecodeError, ValueError):
-                        parsed = ast.literal_eval(v)
-                if isinstance(parsed, tuple):
-                    parsed = list(parsed)
-                elif not isinstance(parsed, list):
-                    parsed = []
-                sanitized, _ = sanitize_payload(parsed)
-                return sanitized if isinstance(sanitized, list) else []
-            except (TypeError, ValueError, SyntaxError):
-                return []
-        sanitized, _ = sanitize_payload(v)
-        return sanitized if isinstance(sanitized, list) else []
+        # Celery's argsrepr text, or a stored list; see utils.task_payload for the contract.
+        return decode_args(v).value
 
     @field_validator("kwargs", mode="before")
     @classmethod
     def validate_kwargs(cls, v):
-        if v is None:
-            return {}
-        if isinstance(v, dict):
-            sanitized, _ = sanitize_payload(v)
-            return sanitized if isinstance(sanitized, dict) else {}
-        if isinstance(v, str):
-            try:
-                if not v or v == "{}":
-                    parsed = {}
-                else:
-                    try:
-                        parsed = json.loads(v)
-                    except (json.JSONDecodeError, ValueError):
-                        parsed = ast.literal_eval(v)
-                sanitized, _ = sanitize_payload(parsed if isinstance(parsed, dict) else {})
-                return sanitized if isinstance(sanitized, dict) else {}
-            except (TypeError, ValueError, SyntaxError):
-                return {}
-        sanitized, _ = sanitize_payload(v)
-        return sanitized if isinstance(sanitized, dict) else {}
+        # A kwargs text that cannot be read becomes one marker object keeping the text.
+        return decode_kwargs(v).value
 
     @field_validator("timestamp", "orphaned_at", "resolved_at", mode="before")
     @classmethod

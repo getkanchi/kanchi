@@ -1,6 +1,5 @@
 """Service layer for task-related operations."""
 
-import ast
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -34,6 +33,7 @@ from database import (
 from models import TaskEvent
 from services.utils import EnvironmentFilter, GenericFilter, parse_filter_string
 from utils.payload_sanitizer import find_placeholder_paths
+from utils.task_payload import decode_args, decode_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -592,8 +592,8 @@ class TaskService:
         Returns:
             Tuple of (args, kwargs) as Python objects
         """
-        args = self._parse_json_field(task_event.args, default=[])
-        kwargs = self._parse_json_field(task_event.kwargs, default={})
+        args = decode_args(task_event.args).value
+        kwargs = decode_kwargs(task_event.kwargs).value
 
         args_empty = self._args_are_empty(args)
         kwargs_empty = self._kwargs_are_empty(kwargs)
@@ -607,31 +607,6 @@ class TaskService:
                 kwargs = existing_kwargs
 
         return args, kwargs
-
-    def _parse_json_field(self, field_value: Any, default: Any) -> Any:
-        """
-        Parse a JSON field that might be a string or already a Python object.
-
-        Args:
-            field_value: Value to parse
-            default: Default value if parsing fails
-
-        Returns:
-            Parsed Python object
-        """
-        if isinstance(field_value, (list, dict)):
-            return field_value
-
-        if isinstance(field_value, str):
-            try:
-                return json.loads(field_value)
-            except (json.JSONDecodeError, ValueError):
-                try:
-                    return ast.literal_eval(field_value)
-                except (ValueError, SyntaxError):
-                    return field_value
-
-        return field_value if field_value is not None else default
 
     def _args_are_empty(self, value: Any) -> bool:
         """Return True only when a stored positional-args payload has no values."""
@@ -679,12 +654,12 @@ class TaskService:
         kwargs = None
         for row in rows:
             if args is None:
-                candidate_args = self._parse_json_field(row.args, default=[])
+                candidate_args = decode_args(row.args).value
                 if not self._args_are_empty(candidate_args):
                     args = candidate_args
 
             if kwargs is None:
-                candidate_kwargs = self._parse_json_field(row.kwargs, default={})
+                candidate_kwargs = decode_kwargs(row.kwargs).value
                 if not self._kwargs_are_empty(candidate_kwargs):
                     kwargs = candidate_kwargs
 
@@ -954,9 +929,6 @@ class TaskService:
         Returns:
             TaskEvent object
         """
-        args_str = json.dumps(event_db.args) if event_db.args is not None else "()"
-        kwargs_str = json.dumps(event_db.kwargs) if event_db.kwargs is not None else "{}"
-
         task_event = TaskEvent(
             task_id=event_db.task_id,
             task_name=event_db.task_name,
@@ -969,8 +941,8 @@ class TaskService:
             routing_key=event_db.routing_key or "",
             root_id=event_db.root_id,
             parent_id=event_db.parent_id,
-            args=args_str,
-            kwargs=kwargs_str,
+            args=event_db.args,
+            kwargs=event_db.kwargs,
             retries=event_db.retries,
             eta=event_db.eta,
             expires=event_db.expires,
