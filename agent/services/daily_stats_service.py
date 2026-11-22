@@ -2,7 +2,9 @@
 
 import logging
 from datetime import UTC, date, datetime
+from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import TaskDailyStatsDB
@@ -43,10 +45,17 @@ class DailyStatsService:
         """Count one task orphaned on ``orphaned_at``'s UTC day. The caller commits."""
         orphaned_at = orphaned_at.astimezone(UTC) if orphaned_at.tzinfo else orphaned_at
         stats = self._get_or_create(task_name, orphaned_at.date(), orphaned_at)
-        stats.orphaned = (stats.orphaned or 0) + 1
-        stats.updated_at = datetime.now(UTC)
-        # Visible to the next query in this session before the commit.
         self.session.flush()
+        # An increment in SQL: the health monitor's thread and the event consumer can both
+        # write this row, and the consumer never writes the orphaned column.
+        changes: dict[Any, Any] = {
+            TaskDailyStatsDB.orphaned: func.coalesce(TaskDailyStatsDB.orphaned, 0) + 1,
+            TaskDailyStatsDB.updated_at: datetime.now(UTC),
+        }
+        self.session.query(TaskDailyStatsDB).filter(TaskDailyStatsDB.id == stats.id).update(
+            changes, synchronize_session=False
+        )
+        self.session.expire(stats)
 
     def update_daily_stats(self, task_event: TaskEvent):
         event_date = task_event.timestamp.date()
