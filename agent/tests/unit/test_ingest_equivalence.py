@@ -23,7 +23,7 @@ from ingest_pipeline import IngestPipeline, IngestSettings
 from monitor import CeleryEventMonitor
 from services.task_registry_service import TaskRegistryService
 from services.task_service import TaskService
-from tests.ingest_scenario import Recorder, in_order_stream, snapshot_database
+from tests.ingest_scenario import T0, Recorder, in_order_stream, snapshot_database
 from tests.scratch_database import scratch_database
 
 GOLDEN = Path(__file__).resolve().parent.parent / "fixtures" / "ingest_in_order_golden.json"
@@ -50,6 +50,8 @@ def ingest(tmp_path, monkeypatch):
     handler = EventHandler(db, recorder, recorder)
     monitor = CeleryEventMonitor(broker_url="memory://")
     monitor.state = monitor.app.events.State()
+    # The recording is dated; without this, events over a day old get the receive time.
+    monitor.clock = lambda: T0 + 600
     monitor.set_task_callback(handler.handle_task_event)
     monitor.set_worker_callback(handler.handle_worker_event)
     monitor.set_progress_callback(handler.handle_progress_event)

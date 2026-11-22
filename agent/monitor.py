@@ -133,6 +133,14 @@ class CeleryEventMonitor:
         elif callback is not None:
             callback(item)
 
+    def clock(self) -> float:
+        """When an event reached Kanchi, in seconds since the epoch.
+
+        A test that replays a recorded stream replaces this on its monitor, so the stream's
+        own times stay believable however old the recording is (see ingest_rules.event_time).
+        """
+        return time.time()
+
     def _event_time(self, event: dict[str, Any], received_at: float) -> datetime:
         when, fallback = event_time(
             event,
@@ -158,7 +166,7 @@ class CeleryEventMonitor:
 
     def _handle_task_event(self, event: dict[str, Any]):
         """Handle task events."""
-        received_at = time.time()
+        received_at = self.clock()
         self.last_event_at = received_at
         try:
             if self.state:
@@ -188,7 +196,7 @@ class CeleryEventMonitor:
 
     def _handle_progress_event(self, event: dict[str, Any]):
         """Handle custom task progress events."""
-        received_at = time.time()
+        received_at = self.clock()
         self.last_event_at = received_at
         try:
             progress_event = TaskProgressEvent.from_celery_event(event)
@@ -200,7 +208,7 @@ class CeleryEventMonitor:
 
     def _handle_steps_event(self, event: dict[str, Any]):
         """Handle custom task steps events."""
-        received_at = time.time()
+        received_at = self.clock()
         self.last_event_at = received_at
         try:
             steps = event.get("steps") or []
@@ -222,7 +230,7 @@ class CeleryEventMonitor:
         received the event: the health monitor judges workers by when their heartbeats
         arrived, not by when they are written.
         """
-        received_at = time.time()
+        received_at = self.clock()
         self.last_event_at = received_at
         try:
             hostname = event.get("hostname", "unknown")
