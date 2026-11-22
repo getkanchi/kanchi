@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { AlertTriangle, ChevronRight } from 'lucide-vue-next'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { getPlaceholderMessage, isPayloadPlaceholder } from '~/utils/payload'
+import { COLLAPSE_COLLECTIONS_OVER, RENDER_CHILDREN_LIMIT, getPlaceholderMessage, isPayloadPlaceholder } from '~/utils/payload'
 
 interface Props {
   value: any
@@ -18,8 +18,6 @@ const props = withDefaults(defineProps<Props>(), {
   isArrayItem: false,
   index: 0,
 })
-
-const isOpen = ref(true) // Expand by default
 
 // Determine the type of the value
 const valueType = computed(() => {
@@ -72,6 +70,16 @@ const itemCount = computed(() => {
   if (valueType.value === 'list') return props.value.length
   return 0
 })
+
+// Small collections start open; large ones start closed and show their length,
+// so one big argument cannot make the page thousands of pixels tall.
+const isOpen = ref(itemCount.value <= COLLAPSE_COLLECTIONS_OVER)
+const showAllChildren = ref(false)
+const visibleChildren = computed(() =>
+  showAllChildren.value ? children.value : children.value.slice(0, RENDER_CHILDREN_LIMIT),
+)
+const hiddenChildCount = computed(() => children.value.length - visibleChildren.value.length)
+const itemLabel = computed(() => `${itemCount.value} ${itemCount.value === 1 ? 'item' : 'items'}`)
 
 // Value color based on type - minimal colors
 const valueColor = computed(() => {
@@ -185,19 +193,18 @@ const valueColor = computed(() => {
 
         <!-- Type indicator -->
         <span class="text-text-muted text-xs font-mono">
-          {{ valueType === 'dict' ? '{' : '[' }}
-          <span
+          {{ valueType === 'dict' ? '{' : '[' }}<span
             v-if="!isOpen"
             class="text-text-muted"
-          >{{ itemCount }}</span>
-          {{ valueType === 'dict' ? '}' : ']' }}
+          >…</span>{{ valueType === 'dict' ? '}' : ']' }}
         </span>
+        <span class="text-text-muted text-xs">{{ itemLabel }}</span>
       </CollapsibleTrigger>
 
       <CollapsibleContent>
         <div class="ml-4 border-l border-border-subtle pl-3">
           <PythonValueNode
-            v-for="(child, idx) in children"
+            v-for="(child, idx) in visibleChildren"
             :key="idx"
             :value="child.value"
             :key-name="child.key"
@@ -205,6 +212,14 @@ const valueColor = computed(() => {
             :is-array-item="valueType === 'list'"
             :index="idx"
           />
+          <button
+            v-if="hiddenChildCount > 0"
+            type="button"
+            class="py-1.5 text-xs text-text-secondary hover:text-text-primary underline-offset-2 hover:underline"
+            @click="showAllChildren = true"
+          >
+            Show {{ hiddenChildCount }} more
+          </button>
         </div>
       </CollapsibleContent>
     </Collapsible>
