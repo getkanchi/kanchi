@@ -204,7 +204,7 @@ export interface TaskActionSummaryDTO {
   status: TaskActionStatus
   initiated_by_user_id?: string | null
   initiated_by?: string | null
-  initiated_session_id?: string | null
+  initiated_by_current_session?: boolean
   created_at: string
   started_at?: string | null
   completed_at?: string | null

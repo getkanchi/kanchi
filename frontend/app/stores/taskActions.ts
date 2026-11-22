@@ -192,8 +192,8 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
       focusedAction.value = event
     }
 
-    const currentSessionId = apiService.getSessionId()
-    if (currentSessionId && event.initiated_session_id === currentSessionId) {
+    // The server marks, per recipient, the actions this client's session started.
+    if (event.initiated_by_current_session) {
       focusAction(event.id, { detail: event, autoOpen: true })
     }
   }
