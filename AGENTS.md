@@ -181,6 +181,9 @@ by hand.
 | `METRICS_AUTH_TOKEN` | unset, meaning `/metrics` is public | When set, `/metrics` requires `Authorization: Bearer <token>`. |
 | `TASK_ACTION_MAX_SELECTION` | `100` | Most tasks one bulk action may select. |
 | `MAX_WS_CLIENTS` | `100` | Most WebSocket connections; more are closed with code 1013. |
+| `WS_BATCH_INTERVAL_MS` | `100` | How long messages for a protocol 2 WebSocket client are collected into one frame (`docs/websocket-protocol.md`). |
+| `WS_CLIENT_QUEUE_SIZE` | `2000` | Messages that may wait for one WebSocket client; beyond that they are coalesced, then dropped with a resync. |
+| `WS_SEND_TIMEOUT_SECONDS` | `10` | A WebSocket send slower than this closes that client with code 4408. |
 | `EVENT_BUFFER_SIZE` | `1000` | Read but not used. |
 
 Frontend build-time variables (`NUXT_APP_BASE_URL`, `NUXT_PUBLIC_KANCHI_VERSION`) and the
