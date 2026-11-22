@@ -76,6 +76,18 @@ onUnmounted(() => {
 
 // Use task action store for manual rerun functionality
 const tasksStore = useTasksStore()
+const wsStore = useWebSocketStore()
+
+/** live: following events; interrupted: wants to follow but the socket is down; off: paused by the user. */
+const liveState = computed(() => {
+  if (!props.isLiveMode) return 'off'
+  return wsStore.isConnected ? 'live' : 'interrupted'
+})
+const liveTitle = computed(() => ({
+  live: 'Following new events. Click to pause the table.',
+  interrupted: 'The live connection is down; reconnecting. Rows may be out of date. Click to pause the table.',
+  off: 'The table is paused. Click to follow new events.',
+})[liveState.value])
 const taskActionsStore = useTaskActionsStore()
 const currentRetryTaskId = ref<string | null>(null)
 const singleRerunDialogOpen = ref(false)
@@ -310,30 +322,50 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
         </Button>
         <TaskActionActivityButton />
 
-        <!-- Live mode indicator badge -->
-        <Badge
-          v-if="isLiveMode"
-          variant="success"
+        <!-- Live mode: the table follows events only while the socket is really open. -->
+        <button
+          type="button"
+          class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          data-testid="live-toggle"
+          :data-state="liveState"
+          :title="liveTitle"
           @click="emit('toggleLiveMode')"
         >
-          <StatusDot
-            status="success"
-            :pulse="true"
-            class="mr-1.5"
-          />
-          Live
-        </Badge>
-        <Badge
-          v-else
-          variant="outline"
-          @click="emit('toggleLiveMode')"
-        >
-          <StatusDot
-            status="muted"
-            class="mr-1.5"
-          />
-          Start Live Mode
-        </Badge>
+          <Badge
+            v-if="liveState === 'live'"
+            variant="success"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="success"
+              :pulse="true"
+              class="mr-1.5"
+            />
+            Live
+          </Badge>
+          <Badge
+            v-else-if="liveState === 'interrupted'"
+            variant="pending"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="warning"
+              class="mr-1.5"
+            />
+            Live paused: reconnecting
+          </Badge>
+          <Badge
+            v-else
+            variant="outline"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="muted"
+              class="mr-1.5"
+            />
+            Start Live Mode
+          </Badge>
+        </button>
       </div>
     </div>
 

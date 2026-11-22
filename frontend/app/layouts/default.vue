@@ -13,14 +13,25 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import AppNavbar from '~/components/AppNavbar.vue'
 import AppNotifications from '~/components/AppNotifications.vue'
 import { useEnvironmentStore } from '~/stores/environment'
 
 const environmentStore = useEnvironmentStore()
+const healthStore = useHealthStore()
+const wsStore = useWebSocketStore()
+
+// The connection status in the navbar needs the backend's view as well as the socket's.
+const stopHealthOnConnect = wsStore.onConnected(() => healthStore.refresh())
 
 onMounted(async () => {
+  healthStore.startPolling()
   await environmentStore.initialize()
+})
+
+onUnmounted(() => {
+  stopHealthOnConnect()
+  healthStore.stopPolling()
 })
 </script>
