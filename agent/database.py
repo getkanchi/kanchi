@@ -25,6 +25,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -870,6 +871,53 @@ class AppSettingDB(Base):
             "created_at": ensure_utc_isoformat(self.created_at),
             "updated_at": ensure_utc_isoformat(self.updated_at),
         }
+
+
+# Every Kanchi process runs the migrations at start-up. Two processes that start together
+# (replicas, a rolling deploy) would otherwise both see the old revision and both run it.
+MIGRATION_LOCK_KEY = 7_406_206_516_243_810_105  # PostgreSQL advisory lock key (bigint)
+MIGRATION_LOCK_NAME = "kanchi_migrations"  # MySQL user-level lock name
+MIGRATION_LOCK_TIMEOUT_SECONDS = 3600
+
+
+@contextmanager
+def migration_lock(connection: Connection) -> Iterator[None]:
+    """Hold a database-wide lock while the migrations run on ``connection``.
+
+    PostgreSQL takes a session-level advisory lock and MySQL a ``GET_LOCK`` named lock; a
+    second process waits until the first has finished and then finds nothing left to do.
+    Both locks belong to the session, survive the commits that end each statement's
+    implicit transaction, and are released if the process dies. SQLite needs nothing
+    more: a writer already locks the whole file.
+    """
+    dialect = connection.dialect.name
+    if dialect == "postgresql":
+        acquire = text("SELECT pg_advisory_lock(:key)").bindparams(key=MIGRATION_LOCK_KEY)
+        release = text("SELECT pg_advisory_unlock(:key)").bindparams(key=MIGRATION_LOCK_KEY)
+    elif dialect in ("mysql", "mariadb"):
+        acquire = text("SELECT GET_LOCK(:name, :timeout)").bindparams(
+            name=MIGRATION_LOCK_NAME, timeout=MIGRATION_LOCK_TIMEOUT_SECONDS
+        )
+        release = text("SELECT RELEASE_LOCK(:name)").bindparams(name=MIGRATION_LOCK_NAME)
+    else:
+        yield
+        return
+
+    acquired = connection.execute(acquire).scalar()
+    # End the implicit transaction so the migrations start their own.
+    connection.commit()
+    if dialect != "postgresql" and acquired != 1:
+        raise RuntimeError(
+            f"Could not take the migration lock {MIGRATION_LOCK_NAME!r} within "
+            f"{MIGRATION_LOCK_TIMEOUT_SECONDS} s; another Kanchi process may be migrating."
+        )
+    try:
+        yield
+    finally:
+        if connection.in_transaction():
+            connection.rollback()
+        connection.execute(release)
+        connection.commit()
 
 
 def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
