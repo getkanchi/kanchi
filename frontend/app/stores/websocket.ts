@@ -2,7 +2,7 @@ import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useAuthStore } from './auth'
 import { useTasksStore } from './tasks'
-import { useWorkersStore } from './workers'
+import { useWorkersStore, type WorkerEventMessage } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
@@ -162,7 +162,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       taskActionsStore.handleLiveEvent(action)
       failedTasksStore.updateFromTaskAction(action)
     } else if (eventType.startsWith('worker-')) {
-      workersStore.updateFromLiveEvent(message)
+      workersStore.updateFromLiveEvent(message as unknown as WorkerEventMessage)
     }
   }
 

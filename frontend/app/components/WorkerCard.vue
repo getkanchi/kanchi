@@ -1,211 +1,109 @@
 <template>
   <div
-    class="border border-border-subtle rounded-lg overflow-hidden transition-all duration-300"
-    :class="cardClasses"
+    class="border border-border-subtle rounded-lg overflow-hidden transition-all duration-300 bg-background-surface"
+    :class="{ 'opacity-75': worker.status === 'offline' }"
   >
-    <!-- Compact View -->
-    <div
-      class="p-4 cursor-pointer hover:bg-background-surface/10 transition-colors"
-      @click="toggleExpand"
+    <button
+      type="button"
+      class="block w-full p-4 text-left hover:bg-background-surface/10 transition-colors"
+      :aria-expanded="isExpanded"
+      @click="isExpanded = !isExpanded"
     >
-      <!-- Header Row -->
       <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 min-w-0">
           <StatusDot
             :status="getWorkerStatusType(worker.status)"
             :pulse="worker.status === 'online'"
           />
-          <span class="font-mono text-xs">{{ worker.hostname }}</span>
+          <span class="font-mono text-xs truncate">{{ worker.hostname }}</span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-xs text-text-muted">{{ formatTimestamp(worker.timestamp) }}</span>
-          <svg
+          <span
+            class="text-xs text-text-muted"
+            :title="`Last event from this worker: ${worker.timestamp}`"
+          >{{ formatTimestamp(worker.timestamp) }}</span>
+          <ChevronDown
             class="w-4 h-4 text-text-muted transition-transform"
             :class="{ 'rotate-180': isExpanded }"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
+          />
         </div>
       </div>
 
-      <!-- Key Metrics Grid -->
       <div class="grid grid-cols-2 gap-4 text-xs">
         <div>
           <div class="text-text-muted mb-0.5">
             Active
           </div>
           <div class="font-mono font-medium">
-            {{ worker.active_tasks || 0 }}
+            {{ worker.active_tasks ?? 0 }}
           </div>
         </div>
         <div>
           <div class="text-text-muted mb-0.5">
-            Rate
+            Processed
           </div>
           <div class="font-mono">
-            {{ worker.tasks_per_minute || 0 }}/min
+            {{ worker.processed_tasks ?? 0 }}
           </div>
         </div>
       </div>
+    </button>
 
-      <!-- Error Indicator (if errors exist) -->
-      <div
-        v-if="worker.error_count && worker.error_count > 0"
-        class="mt-2 pt-2 border-t border-border"
-      >
-        <div class="flex items-center gap-2 text-xs text-status-error">
-          <span>⚠</span>
-          <span>{{ worker.error_count }} {{ worker.error_count === 1 ? 'error' : 'errors' }} in last 5 min</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Expanded Details -->
+    <!-- Only what the backend reports for a worker (WorkerInfo); rows without a value are left out. -->
     <div
       v-if="isExpanded"
-      class="border-t border-border"
+      class="border-t border-border p-4"
     >
-      <div class="p-4 space-y-4">
-        <!-- System Information -->
-        <div>
-          <h4 class="text-xs font-medium text-text-secondary mb-2">
-            SYSTEM INFO
-          </h4>
-          <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-xs">
-            <div class="flex justify-between">
-              <span class="text-text-muted">Software</span>
-              <span class="font-mono">{{ worker.sw_ident || 'N/A' }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">Version</span>
-              <span class="font-mono">{{ worker.sw_ver || 'N/A' }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">System</span>
-              <span class="font-mono">{{ worker.sw_sys || 'N/A' }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">Load Avg</span>
-              <span class="font-mono">{{ formatLoadAvg(worker.loadavg) }}</span>
-            </div>
-          </div>
+      <dl
+        v-if="details.length"
+        class="grid grid-cols-2 gap-x-8 gap-y-2 text-xs"
+      >
+        <div
+          v-for="row in details"
+          :key="row.label"
+          class="flex justify-between gap-2"
+        >
+          <dt class="text-text-muted">
+            {{ row.label }}
+          </dt>
+          <dd class="font-mono truncate">
+            {{ row.value }}
+          </dd>
         </div>
-
-        <!-- Performance Metrics -->
-        <div>
-          <h4 class="text-xs font-medium text-text-secondary mb-2">
-            PERFORMANCE
-          </h4>
-          <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-xs">
-            <div class="flex justify-between">
-              <span class="text-text-muted">Total Processed</span>
-              <span class="font-mono">{{ worker.processed_tasks || 0 }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">Queue Depth</span>
-              <span class="font-mono">{{ worker.queue_depth || 0 }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">Frequency</span>
-              <span class="font-mono">{{ worker.freq ? `${worker.freq} Hz` : 'N/A' }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-text-muted">Tasks/Min</span>
-              <span class="font-mono">{{ worker.tasks_per_minute || 0 }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Recent Errors (if any) -->
-        <div v-if="worker.recent_errors && worker.recent_errors.length > 0">
-          <h4 class="text-xs font-medium text-text-secondary mb-2">
-            RECENT ERRORS
-          </h4>
-          <div class="space-y-2">
-            <div
-              v-for="(error, idx) in worker.recent_errors.slice(0, 3)"
-              :key="idx"
-              class="text-xs p-2 bg-background-surface rounded border border-status-error/20"
-            >
-              <div class="flex justify-between mb-1">
-                <span class="font-mono text-status-error">{{ error.task }}</span>
-                <span class="text-text-muted">{{ formatTimestamp(error.time) }}</span>
-              </div>
-              <div
-                v-if="error.error"
-                class="text-text-secondary"
-              >
-                {{ error.error }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Active Tasks (if any) -->
-        <div v-if="worker.active_task_details && worker.active_task_details.length > 0">
-          <h4 class="text-xs font-medium text-text-secondary mb-2">
-            ACTIVE TASKS
-          </h4>
-          <div class="space-y-1">
-            <div
-              v-for="(task, idx) in worker.active_task_details.slice(0, 5)"
-              :key="task.task_id || idx"
-              class="flex justify-between text-xs"
-            >
-              <span class="font-mono truncate flex-1 mr-2">{{ task.name }}</span>
-              <span class="text-text-muted">{{ formatDuration(task.duration) }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      </dl>
+      <p
+        v-else
+        class="text-xs text-text-muted"
+      >
+        This worker has not reported its software or load yet.
+      </p>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { ChevronDown } from 'lucide-vue-next'
 import StatusDot from '~/components/StatusDot.vue'
-import { formatTimestamp, formatDuration } from '~/composables/useDateTimeFormatters'
-import type { WorkerCardInfo } from '~/types/worker'
+import { formatTimestamp } from '~/composables/useDateTimeFormatters'
+import type { WorkerInfo } from '~/services/apiClient'
 
 const { getWorkerStatusType } = useWorkerStatus()
 
 const props = defineProps<{
-  worker: WorkerCardInfo
+  worker: WorkerInfo
 }>()
 
 const isExpanded = ref(false)
 
-const toggleExpand = () => {
-  isExpanded.value = !isExpanded.value
-}
-
-const cardClasses = computed(() => {
-  const classes = ['bg-background-surface']
-
-  // Only highlight actual problems (errors, high load)
-  if (props.worker.error_count && props.worker.error_count > 0) {
-    classes.push('bg-gradient-to-br from-card-base to-status-warning/5', 'border-status-warning/20')
-  } else if (props.worker.loadavg && props.worker.loadavg[0]! > 4) {
-    classes.push('bg-gradient-to-br from-card-base to-status-warning/3', 'border-status-warning/10')
-  } else if (props.worker.status === 'offline') {
-    // Offline workers get subtle muted styling (not alarming)
-    classes.push('opacity-75')
-  }
-
-  return classes.join(' ')
+const details = computed(() => {
+  const w = props.worker
+  const rows: Array<{ label: string, value: string }> = []
+  if (w.sw_ident) rows.push({ label: 'Software', value: w.sw_ident })
+  if (w.sw_ver) rows.push({ label: 'Version', value: w.sw_ver })
+  if (w.sw_sys) rows.push({ label: 'System', value: w.sw_sys })
+  if (w.loadavg?.length) rows.push({ label: 'Load avg', value: w.loadavg.map(l => l.toFixed(2)).join(', ') })
+  if (typeof w.freq === 'number') rows.push({ label: 'Heartbeat', value: `every ${w.freq}s` })
+  return rows
 })
-
-const formatLoadAvg = (loadavg?: number[] | null): string => {
-  if (!loadavg || loadavg.length === 0) return 'N/A'
-  return loadavg.map(l => l.toFixed(2)).join(', ')
-}
 </script>

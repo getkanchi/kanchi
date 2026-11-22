@@ -11,7 +11,6 @@
     <div class="mb-6 workers-section">
       <WorkerStatusSummary
         :workers="workersStore.workers"
-        @update="workersStore.updateWorker"
       />
     </div>
 
@@ -629,12 +628,12 @@ onMounted(async () => {
       // recorded in failedTasksStore.error
     })
   }, 60_000)
+  // Worker status also arrives live, but a poll catches workers that went away
+  // without an event and anything missed while the socket was down.
   workerInterval = setInterval(() => {
-    if (!wsStore.isConnected) {
-      workersStore.fetchWorkers().catch(() => {
-        // recorded in workersStore.error
-      })
-    }
+    workersStore.fetchWorkers().catch(() => {
+      // recorded in workersStore.error
+    })
   }, 30_000)
 
   await configStore.fetchConfig().catch(() => {

@@ -35,13 +35,6 @@
             <span class="font-mono">{{ totalActiveTasks }}</span>
             <span>active tasks</span>
           </span>
-          <span
-            v-if="totalErrors > 0"
-            class="flex items-center gap-1 text-status-error"
-          >
-            <span class="font-mono">{{ totalErrors }}</span>
-            <span>errors</span>
-          </span>
         </div>
       </div>
 
@@ -57,13 +50,6 @@
         <span class="flex items-center gap-1">
           <span class="font-mono">{{ totalActiveTasks }}</span>
           <span>tasks</span>
-        </span>
-        <span
-          v-if="totalErrors > 0"
-          class="flex items-center gap-1 text-status-error"
-        >
-          <span class="font-mono">{{ totalErrors }}</span>
-          <span>errors</span>
         </span>
       </div>
     </div>
@@ -187,14 +173,10 @@ import { ChevronRight } from 'lucide-vue-next'
 import StatusDot from '~/components/StatusDot.vue'
 import WorkerCard from '~/components/WorkerCard.vue'
 import Alert from '~/components/alert/Alert.vue'
-import type { WorkerCardInfo } from '~/types/worker'
+import type { WorkerInfo } from '~/services/apiClient'
 
 const props = defineProps<{
-  workers: WorkerCardInfo[]
-}>()
-
-defineEmits<{
-  update: [hostname: string, updates: Partial<WorkerCardInfo>]
+  workers: WorkerInfo[]
 }>()
 
 const isExpanded = ref(false)
@@ -229,18 +211,11 @@ const totalActiveTasks = computed(() => {
   return props.workers.reduce((sum, w) => sum + (w.active_tasks || 0), 0)
 })
 
-const totalErrors = computed(() => {
-  return props.workers.reduce((sum, w) => sum + (w.error_count || 0), 0)
-})
-
 const overallStatus = computed((): 'online' | 'warning' | 'error' | 'muted' => {
   if (props.workers.length === 0) return 'muted'
 
   // Critical: ALL workers offline (system down)
   if (activeWorkersCount.value === 0) return 'error'
-
-  // Warning: High error rate
-  if (totalErrors.value > 0) return 'warning'
 
   // All good - some workers online (offline workers are normal)
   if (activeWorkersCount.value > 0) return 'online'
@@ -276,11 +251,8 @@ const summaryClasses = computed(() => {
   const classes = ['bg-background-surface']
 
   // Critical: ALL workers offline
-  if (activeWorkersCount.value === 0) {
+  if (props.workers.length > 0 && activeWorkersCount.value === 0) {
     classes.push('bg-gradient-to-r from-card-base to-status-error/5')
-  } else if (totalErrors.value > 0) {
-    // Warning: High error rate
-    classes.push('bg-gradient-to-r from-card-base to-status-warning/5')
   }
 
   return classes.join(' ')
