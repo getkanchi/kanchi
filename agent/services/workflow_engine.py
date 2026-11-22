@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 import threading
 from typing import Any
 
@@ -10,7 +9,11 @@ from database import WorkflowDB
 from models import Condition, ConditionOperator, TaskEvent, WorkerEvent, WorkflowDefinition
 from services.workflow_catalog import EVENT_TRIGGER_MAP
 from services.workflow_executor import WorkflowExecutor
-from services.workflow_service import WorkflowService
+from services.workflow_service import (
+    MAX_MATCH_INPUT_LENGTH,
+    WorkflowService,
+    compile_match_pattern,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -185,8 +188,10 @@ class WorkflowEngine:
                 return field_value not in expected_value
 
             elif operator == ConditionOperator.MATCHES:
-                pattern = re.compile(expected_value)
-                return bool(pattern.search(str(field_value)))
+                # Length caps bound the work; workflows saved before the caps existed
+                # fail here (logged, condition false) instead of running unbounded.
+                pattern = compile_match_pattern(expected_value)
+                return bool(pattern.search(str(field_value)[:MAX_MATCH_INPUT_LENGTH]))
 
             elif operator == ConditionOperator.GREATER_THAN:
                 return float(field_value) > float(expected_value)

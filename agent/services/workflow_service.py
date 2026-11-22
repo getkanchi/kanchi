@@ -1,6 +1,7 @@
 """Service for managing workflows."""
 
 import logging
+import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
@@ -15,6 +16,7 @@ from models import (
     CircuitBreakerConfig,
     CircuitBreakerState,
     ConditionGroup,
+    ConditionOperator,
     TriggerConfig,
     WorkflowCreateRequest,
     WorkflowDefinition,
@@ -26,6 +28,25 @@ from services.action_executor import ActionExecutor
 from services.workflow_catalog import TRIGGER_METADATA
 
 logger = logging.getLogger(__name__)
+
+# Limits for the "matches" condition operator, whose regular expression comes from the
+# workflow author and runs against task data on every matching event.
+MAX_MATCH_PATTERN_LENGTH = 256
+MAX_MATCH_INPUT_LENGTH = 4096
+
+
+def compile_match_pattern(pattern: Any) -> re.Pattern:
+    """Compile a "matches" pattern, or raise ValueError if it is unusable or too long."""
+    if not isinstance(pattern, str):
+        raise ValueError("A 'matches' condition needs a regular expression string")
+    if len(pattern) > MAX_MATCH_PATTERN_LENGTH:
+        raise ValueError(
+            f"A 'matches' pattern may be at most {MAX_MATCH_PATTERN_LENGTH} characters"
+        )
+    try:
+        return re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"Invalid regular expression {pattern!r}: {exc}") from exc
 
 
 class WorkflowService:
@@ -184,10 +205,19 @@ class WorkflowService:
         self.session.add(execution_db)
         self.session.commit()
 
-    def _validate_workflow_definition(self, trigger: TriggerConfig, actions: list[ActionConfig]):
+    def _validate_workflow_definition(
+        self,
+        trigger: TriggerConfig,
+        actions: list[ActionConfig],
+        conditions: ConditionGroup | None = None,
+    ):
         valid_triggers = {meta["type"] for meta in TRIGGER_METADATA}
         if trigger.type not in valid_triggers:
             raise ValueError(f"Unsupported trigger type: {trigger.type}")
+
+        for condition in conditions.conditions if conditions else []:
+            if condition.operator == ConditionOperator.MATCHES:
+                compile_match_pattern(condition.value)
 
         supported_actions = set(ActionExecutor.get_supported_actions())
         config_service = ActionConfigService(self.session)
@@ -221,7 +251,7 @@ class WorkflowService:
         workflow_id = str(uuid.uuid4())
 
         actions = self._coerce_actions(workflow_data.actions)
-        self._validate_workflow_definition(workflow_data.trigger, actions)
+        self._validate_workflow_definition(workflow_data.trigger, actions, workflow_data.conditions)
 
         workflow_db = WorkflowDB(
             id=workflow_id,
@@ -310,7 +340,8 @@ class WorkflowService:
             type=workflow_db.trigger_type, config=workflow_db.trigger_config or {}
         )
         actions_payload = self._coerce_actions(workflow_db.actions or [])
-        self._validate_workflow_definition(trigger, actions_payload)
+        conditions = ConditionGroup(**workflow_db.conditions) if workflow_db.conditions else None
+        self._validate_workflow_definition(trigger, actions_payload, conditions)
 
         workflow_db.updated_at = datetime.now(UTC)
         self.session.commit()
