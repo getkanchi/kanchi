@@ -139,6 +139,13 @@ class Config:
     event_buffer_size: int = int(os.getenv("EVENT_BUFFER_SIZE", 1000))
     task_action_max_selection: int = int(os.getenv("TASK_ACTION_MAX_SELECTION", 100))
 
+    # WebSocket delivery (docs/websocket-protocol.md): how long a protocol 2 client's messages
+    # are collected into one frame, how many messages may wait for one client before they are
+    # coalesced or dropped, and how long one send may take before that client is closed.
+    ws_batch_interval_ms: int = int(os.getenv("WS_BATCH_INTERVAL_MS", 100))
+    ws_client_queue_size: int = int(os.getenv("WS_CLIENT_QUEUE_SIZE", 2000))
+    ws_send_timeout_seconds: float = float(os.getenv("WS_SEND_TIMEOUT_SECONDS", 10))
+
     # CORS / Hosts
     allowed_origins: list[str] = field(
         default_factory=lambda: _split_csv(os.getenv("ALLOWED_ORIGINS"))

@@ -60,7 +60,11 @@ def test_broadcast_tells_each_client_only_whether_the_action_is_its_own():
         manager.register(own, session_id=SESSION)
         manager.register(other, session_id="another-session")
         manager.register(anonymous)
-        await manager._broadcast_task_action_event(event)
+        manager.queue_task_action_broadcast(event)
+        for _ in range(200):
+            if all(socket.sent for socket in (own, other, anonymous)):
+                break
+            await asyncio.sleep(0.01)
         await manager.stop_background_broadcaster()
 
     asyncio.run(scenario())

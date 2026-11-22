@@ -25,6 +25,15 @@ from models import (
 from security.auth import AuthenticatedUser, AuthError
 from security.tokens import TokenError
 from services.auth_service import AuthService
+from ws_protocol import (
+    PROTOCOL_V1,
+    SUPPORTED_PROTOCOLS,
+    EnvironmentMatcher,
+    InvalidEnvironment,
+    error_message,
+    negotiate,
+    pong_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -146,49 +155,108 @@ def create_router(app_state) -> APIRouter:
             status="connected",
             timestamp=datetime.now(UTC),
             message="Connected to Celery Event Monitor",
-            total_connections=len(app_state.connection_manager.active_connections),
+            total_connections=len(manager.active_connections),
         )
-        await app_state.connection_manager.send_personal_message(
-            welcome.model_dump_json(), websocket
-        )
+        manager.send_control(websocket, welcome.model_dump_json())
 
         try:
             while True:
                 data = await websocket.receive_text()
-
                 try:
                     message = json.loads(data)
-
-                    if message.get("type") == "ping":
-                        pong_response = PongResponse(timestamp=datetime.now(UTC))
-                        await app_state.connection_manager.send_personal_message(
-                            pong_response.model_dump_json(), websocket
-                        )
-
-                    elif message.get("type") == "subscribe":
-                        filters = message.get("filters", {})
-                        app_state.connection_manager.set_client_filters(websocket, filters)
-
-                        response = SubscriptionResponse(
-                            status="acknowledged", filters=filters, timestamp=datetime.now(UTC)
-                        )
-                        await app_state.connection_manager.send_personal_message(
-                            response.model_dump_json(), websocket
-                        )
-
-                    elif message.get("type") == "set_mode":
-                        await handle_set_mode(websocket, message)
-
-                    elif message.get("type") == "get_stored":
-                        await handle_get_stored(websocket, message)
-
-                    # Any other type, including a late or unneeded "auth", is ignored.
-
                 except json.JSONDecodeError:
-                    logger.error(f"Invalid JSON received: {data}")
+                    logger.error(f"Invalid JSON received: {data[:200]!r}")
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                client = manager.client(websocket)
+                if client is None:
+                    break  # closed by the server (too slow)
+                if client.protocol == PROTOCOL_V1:
+                    await handle_v1_message(websocket, message)
+                else:
+                    handle_v2_message(websocket, message)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            manager.disconnect(websocket)
 
-        except WebSocketDisconnect:
-            app_state.connection_manager.disconnect(websocket)
+    async def handle_v1_message(websocket: WebSocket, message: dict[str, Any]):
+        manager = app_state.connection_manager
+        message_type = message.get("type")
+        if message_type == "ping":
+            manager.send_control(
+                websocket, PongResponse(timestamp=datetime.now(UTC)).model_dump_json()
+            )
+        elif message_type == "hello":
+            handle_hello(websocket, message)
+        elif message_type == "subscribe":
+            filters = message.get("filters", {})
+            manager.set_client_filters(websocket, filters)
+            response = SubscriptionResponse(
+                status="acknowledged", filters=filters, timestamp=datetime.now(UTC)
+            )
+            manager.send_control(websocket, response.model_dump_json())
+        elif message_type == "set_mode":
+            await handle_set_mode(websocket, message)
+        elif message_type == "get_stored":
+            await handle_get_stored(websocket, message)
+        # Any other type, including a late or unneeded "auth", is ignored.
+
+    def handle_hello(websocket: WebSocket, message: dict[str, Any]):
+        manager = app_state.connection_manager
+        protocol = negotiate(message.get("protocol"))
+        if protocol is None:
+            manager.send_control(
+                websocket,
+                error_message(
+                    "unsupported_protocol",
+                    "hello.protocol must be an integer of at least 2",
+                    supported_protocols=list(SUPPORTED_PROTOCOLS),
+                ),
+            )
+            return
+        try:
+            environment = EnvironmentMatcher.from_message(message.get("environment"))
+        except InvalidEnvironment as exc:
+            manager.send_control(websocket, error_message("invalid_environment", str(exc)))
+            return
+        manager.start_protocol(websocket, protocol, environment)
+
+    def handle_v2_message(websocket: WebSocket, message: dict[str, Any]):
+        manager = app_state.connection_manager
+        message_type = message.get("type")
+        if message_type == "ping":
+            manager.send_control(websocket, pong_message())
+        elif message_type == "set_environment":
+            if "environment" not in message:
+                manager.send_control(
+                    websocket,
+                    error_message("invalid_environment", "set_environment needs environment"),
+                )
+                return
+            try:
+                environment = EnvironmentMatcher.from_message(message["environment"])
+            except InvalidEnvironment as exc:
+                manager.send_control(websocket, error_message("invalid_environment", str(exc)))
+                return
+            manager.set_environment(websocket, environment)
+        elif message_type == "auth":
+            pass  # a late or unneeded auth message is ignored, as in version 1
+        elif message_type == "hello":
+            manager.send_control(
+                websocket,
+                error_message("already_negotiated", "hello may be sent once per connection"),
+            )
+        else:
+            manager.send_control(
+                websocket,
+                error_message(
+                    "unsupported_message",
+                    "not a protocol 2 message",
+                    message_type=message_type if isinstance(message_type, str) else None,
+                ),
+            )
 
     async def authenticate(token: str) -> AuthenticatedUser | None:
         def check() -> AuthenticatedUser:
@@ -211,14 +279,14 @@ def create_router(app_state) -> APIRouter:
             return list(task_service.get_recent_events(limit=limit, page=0)["data"])
 
     async def send_recent_events(websocket: WebSocket, limit: int) -> int:
+        manager = app_state.connection_manager
         events = await run_in_threadpool(load_recent_events, limit)
-        filters = app_state.connection_manager.client_filters.get(websocket, {})
+        client = manager.client(websocket)
+        filters = client.filters if client is not None else {}
         sent = 0
         for event_data in events:
             if _matches_filters(event_data, filters):
-                await app_state.connection_manager.send_personal_message(
-                    event_data.model_dump_json(), websocket
-                )
+                manager.send_event(websocket, event_data.model_dump_json())
                 sent += 1
         return sent
 
@@ -236,9 +304,7 @@ def create_router(app_state) -> APIRouter:
             timestamp=datetime.now(UTC),
             events_count=events_sent if mode == "static" else None,
         )
-        await app_state.connection_manager.send_personal_message(
-            mode_response.model_dump_json(), websocket
-        )
+        app_state.connection_manager.send_control(websocket, mode_response.model_dump_json())
 
     async def handle_get_stored(websocket: WebSocket, message: dict[str, Any]):
         """Handle get_stored WebSocket message."""
@@ -248,9 +314,7 @@ def create_router(app_state) -> APIRouter:
             events_sent = await send_recent_events(websocket, limit)
 
         stored_response = StoredEventsResponse(count=events_sent, timestamp=datetime.now(UTC))
-        await app_state.connection_manager.send_personal_message(
-            stored_response.model_dump_json(), websocket
-        )
+        app_state.connection_manager.send_control(websocket, stored_response.model_dump_json())
 
     @router.get("/api/websocket/message-types")
     async def get_websocket_message_types():
