@@ -6,14 +6,12 @@ import threading
 from typing import Any
 
 from database import WorkflowDB
-from models import Condition, ConditionOperator, TaskEvent, WorkerEvent, WorkflowDefinition
+from models import TaskEvent, WorkerEvent, WorkflowDefinition
 from services.workflow_catalog import EVENT_TRIGGER_MAP
+from services.workflow_conditions import evaluate_conditions
+from services.workflow_context import build_event_context, fill_from_earlier_events, task_url
 from services.workflow_executor import WorkflowExecutor
-from services.workflow_service import (
-    MAX_MATCH_INPUT_LENGTH,
-    WorkflowService,
-    compile_match_pattern,
-)
+from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +64,7 @@ class WorkflowEngine:
             if not trigger_type or not self.has_workflows_for(trigger_type):
                 return
 
-            context = event.model_dump()
+            context = build_event_context(event, trigger_type)
 
             thread = threading.Thread(
                 target=self._run_async_workflow_evaluation,
@@ -98,6 +96,9 @@ class WorkflowEngine:
 
             if not workflows:
                 return
+            if context.get("task_id"):
+                fill_from_earlier_events(context, session)
+                context["task_url"] = task_url(context["task_id"])
 
             logger.debug(f"Found {len(workflows)} workflows for trigger {trigger_type}")
 
@@ -144,80 +145,8 @@ class WorkflowEngine:
                 except Exception as e:
                     logger.error(f"Error evaluating workflow {workflow.name}: {e}", exc_info=True)
 
-    def _evaluate_conditions(self, workflow: WorkflowDefinition, context: dict[str, Any]) -> bool:
-        if not workflow.conditions:
-            return True
+    @staticmethod
+    def evaluate_conditions(workflow: WorkflowDefinition, context: dict[str, Any]) -> bool:
+        return evaluate_conditions(workflow.conditions, context)
 
-        return self._evaluate_condition_group(workflow.conditions, context)
-
-    def _evaluate_condition_group(self, condition_group, context: dict[str, Any]) -> bool:
-        """Evaluate a group of conditions with AND/OR logic."""
-        if not condition_group.conditions:
-            return True
-
-        results = [
-            self._evaluate_single_condition(cond, context) for cond in condition_group.conditions
-        ]
-
-        if condition_group.operator == "AND":
-            return all(results)
-        else:  # OR
-            return any(results)
-
-    def _evaluate_single_condition(self, condition: Condition, context: dict[str, Any]) -> bool:
-        """Evaluate a single condition."""
-        field_value = context.get(condition.field)
-
-        if field_value is None:
-            return condition.operator == ConditionOperator.NOT_EQUALS
-
-        operator = condition.operator
-        expected_value = condition.value
-
-        try:
-            if operator == ConditionOperator.EQUALS:
-                return field_value == expected_value
-
-            elif operator == ConditionOperator.NOT_EQUALS:
-                return field_value != expected_value
-
-            elif operator == ConditionOperator.IN:
-                return field_value in expected_value
-
-            elif operator == ConditionOperator.NOT_IN:
-                return field_value not in expected_value
-
-            elif operator == ConditionOperator.MATCHES:
-                # Length caps bound the work; workflows saved before the caps existed
-                # fail here (logged, condition false) instead of running unbounded.
-                pattern = compile_match_pattern(expected_value)
-                return bool(pattern.search(str(field_value)[:MAX_MATCH_INPUT_LENGTH]))
-
-            elif operator == ConditionOperator.GREATER_THAN:
-                return float(field_value) > float(expected_value)
-
-            elif operator == ConditionOperator.LESS_THAN:
-                return float(field_value) < float(expected_value)
-
-            elif operator == ConditionOperator.GREATER_EQUAL:
-                return float(field_value) >= float(expected_value)
-
-            elif operator == ConditionOperator.LESS_EQUAL:
-                return float(field_value) <= float(expected_value)
-
-            elif operator == ConditionOperator.CONTAINS:
-                return expected_value in str(field_value)
-
-            elif operator == ConditionOperator.STARTS_WITH:
-                return str(field_value).startswith(expected_value)
-
-            elif operator == ConditionOperator.ENDS_WITH:
-                return str(field_value).endswith(expected_value)
-
-            else:
-                logger.warning(f"Unknown operator: {operator}")
-                return False
-
-        except Exception as e:
-            logger.error(f"Error evaluating condition: {e}", exc_info=True)
-            return False
+    _evaluate_conditions = evaluate_conditions

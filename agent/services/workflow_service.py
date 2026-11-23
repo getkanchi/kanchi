@@ -1,7 +1,6 @@
 """Service for managing workflows."""
 
 import logging
-import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
@@ -16,7 +15,6 @@ from models import (
     CircuitBreakerConfig,
     CircuitBreakerState,
     ConditionGroup,
-    ConditionOperator,
     TriggerConfig,
     WorkflowCreateRequest,
     WorkflowDefinition,
@@ -26,27 +24,14 @@ from models import (
 from services.action_config_service import ActionConfigService
 from services.action_executor import ActionExecutor
 from services.workflow_catalog import TRIGGER_METADATA
+from services.workflow_conditions import (  # noqa: F401 (re-exported for callers and tests)
+    MAX_MATCH_INPUT_LENGTH,
+    MAX_MATCH_PATTERN_LENGTH,
+    compile_match_pattern,
+    validate_condition_group,
+)
 
 logger = logging.getLogger(__name__)
-
-# Limits for the "matches" condition operator, whose regular expression comes from the
-# workflow author and runs against task data on every matching event.
-MAX_MATCH_PATTERN_LENGTH = 256
-MAX_MATCH_INPUT_LENGTH = 4096
-
-
-def compile_match_pattern(pattern: Any) -> re.Pattern:
-    """Compile a "matches" pattern, or raise ValueError if it is unusable or too long."""
-    if not isinstance(pattern, str):
-        raise ValueError("A 'matches' condition needs a regular expression string")
-    if len(pattern) > MAX_MATCH_PATTERN_LENGTH:
-        raise ValueError(
-            f"A 'matches' pattern may be at most {MAX_MATCH_PATTERN_LENGTH} characters"
-        )
-    try:
-        return re.compile(pattern)
-    except re.error as exc:
-        raise ValueError(f"Invalid regular expression {pattern!r}: {exc}") from exc
 
 
 class WorkflowService:
@@ -215,9 +200,7 @@ class WorkflowService:
         if trigger.type not in valid_triggers:
             raise ValueError(f"Unsupported trigger type: {trigger.type}")
 
-        for condition in conditions.conditions if conditions else []:
-            if condition.operator == ConditionOperator.MATCHES:
-                compile_match_pattern(condition.value)
+        validate_condition_group(conditions, trigger.type)
 
         supported_actions = set(ActionExecutor.get_supported_actions())
         config_service = ActionConfigService(self.session)
