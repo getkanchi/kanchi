@@ -1,9 +1,11 @@
 """Start-up migrations hold a database-wide lock, so two processes cannot run them at once.
 
-PostgreSQL and MySQL are not available in the unit tests, so the connection is a fake
-that records the statements; the SQL itself is untested against a real server.
+Here the connection is a fake that records the statements. The locks themselves are
+exercised on real servers by tests/integration/test_migrations.py, which starts two
+migration runs at once (run it with KANCHI_TEST_DATABASE_URL for PostgreSQL or MySQL).
 """
 
+import fcntl
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -20,8 +22,9 @@ from database import (
 
 
 class FakeConnection:
-    def __init__(self, dialect: str, lock_result=1):
+    def __init__(self, dialect: str, lock_result=1, database: str | None = None):
         self.dialect = SimpleNamespace(name=dialect)
+        self.engine = SimpleNamespace(url=SimpleNamespace(database=database))
         self.lock_result = lock_result
         self.calls: list[tuple] = []
         self._in_transaction = False
@@ -114,11 +117,37 @@ def test_lock_is_released_when_a_migration_fails(dialect):
     ]
 
 
-def test_sqlite_takes_no_extra_lock():
-    connection = FakeConnection("sqlite")
+def _lock_is_free(path) -> bool:
+    with open(path, "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return True
+
+
+def test_sqlite_holds_a_file_lock_beside_the_database(tmp_path):
+    # Alembic's DDL commits statement by statement on SQLite, so the database's own locks
+    # do not keep a second process out of a migration run; a file lock does.
+    database_file = tmp_path / "kanchi.db"
+    lock_file = tmp_path / "kanchi.db.migration-lock"
+    connection = FakeConnection("sqlite", database=str(database_file))
+    with migration_lock(connection):
+        held = not _lock_is_free(lock_file)
+
+    assert held
+    assert _lock_is_free(lock_file)
+    assert connection.calls == []
+
+
+def test_sqlite_in_memory_takes_no_lock(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    connection = FakeConnection("sqlite", database=":memory:")
     with migration_lock(connection):
         pass
 
+    assert list(tmp_path.iterdir()) == []
     assert connection.calls == []
 
 

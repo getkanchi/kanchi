@@ -922,10 +922,18 @@ def migration_lock(connection: Connection) -> Iterator[None]:
     PostgreSQL takes a session-level advisory lock and MySQL a ``GET_LOCK`` named lock; a
     second process waits until the first has finished and then finds nothing left to do.
     Both locks belong to the session, survive the commits that end each statement's
-    implicit transaction, and are released if the process dies. SQLite needs nothing
-    more: a writer already locks the whole file.
+    implicit transaction, and are released if the process dies.
+
+    SQLite's own locking does not cover a migration run: Alembic's DDL commits statement
+    by statement there, so two processes both found no alembic_version table and the
+    second failed creating it. A file lock on ``<database>.migration-lock`` serialises
+    them instead (POSIX only; on Windows SQLite migrations run unlocked, as before).
     """
     dialect = connection.dialect.name
+    if dialect == "sqlite":
+        with _sqlite_file_lock(connection.engine.url.database):
+            yield
+        return
     if dialect == "postgresql":
         acquire = text("SELECT pg_advisory_lock(:key)").bindparams(key=MIGRATION_LOCK_KEY)
         release = text("SELECT pg_advisory_unlock(:key)").bindparams(key=MIGRATION_LOCK_KEY)
@@ -953,6 +961,24 @@ def migration_lock(connection: Connection) -> Iterator[None]:
             connection.rollback()
         connection.execute(release)
         connection.commit()
+
+
+@contextmanager
+def _sqlite_file_lock(database: str | None) -> Iterator[None]:
+    """Hold an exclusive advisory lock on a file next to a SQLite database file."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        fcntl = None  # type: ignore[assignment]
+    if fcntl is None or not database or database == ":memory:" or database.startswith("file:"):
+        yield
+        return
+    with open(f"{database}.migration-lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def compare_server_default(

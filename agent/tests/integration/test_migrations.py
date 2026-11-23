@@ -4,6 +4,9 @@ Runs on SQLite, or on the database KANCHI_TEST_DATABASE_URL names (see conftest.
 """
 
 import importlib.util
+import os
+import subprocess
+import sys
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -98,3 +101,34 @@ def test_redundant_indexes_migration_downgrades_and_upgrades(tmp_path):
     engine.dispose()
     _alembic(url, "upgrade", "head")
     assert _index_names(url) & redundant == set()
+
+
+def test_concurrent_upgrades_both_reach_head(tmp_path):
+    # Replicas, or a rolling deploy, start several Kanchi processes at once, and each runs
+    # the migrations. The migration lock makes the second wait for the first; without it
+    # both would create the same tables and one would fail.
+    url = fresh_database_url(tmp_path)
+    env = {**os.environ, "DATABASE_URL": url}
+    runs = [
+        subprocess.Popen(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=AGENT_DIR,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    outcomes = [(run.wait(timeout=300), run.communicate()[1]) for run in runs]
+
+    assert [code for code, _ in outcomes] == [0, 0], [err for _, err in outcomes]
+    engine = create_database_engine(url)
+    try:
+        with engine.connect() as connection:
+            versions = connection.execute(text("SELECT version_num FROM alembic_version")).all()
+        tables = set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+    assert len(versions) == 1
+    assert set(Base.metadata.tables) - tables == set()
