@@ -15,16 +15,16 @@ FAILOVER_BROKER = "amqp://kanchi:first-secret@rabbit1//;amqp://kanchi:second-sec
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path, migrated_sqlite_url):
+def client(monkeypatch, tmp_path, migrated_database_url):
     config = Config(
-        database_url=migrated_sqlite_url,
+        database_url=migrated_database_url,
         broker_url=FAILOVER_BROKER,
         auth_enabled=False,
         allowed_hosts=[],
         allowed_origins=[],
         frontend_dist_dir=str(tmp_path / "no-ui"),
     )
-    db_manager = DatabaseManager(migrated_sqlite_url)
+    db_manager = DatabaseManager(migrated_database_url)
 
     class FixedConfig:
         @staticmethod

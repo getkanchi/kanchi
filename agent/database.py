@@ -920,6 +920,32 @@ def migration_lock(connection: Connection) -> Iterator[None]:
         connection.commit()
 
 
+def compare_server_default(
+    context,
+    inspected_column,
+    metadata_column,
+    inspected_default: str | None,
+    metadata_default,
+    rendered_metadata_default: str | None,
+) -> bool | None:
+    """Alembic ``compare_server_default`` hook: ignore MySQL's spelling of a boolean default.
+
+    MySQL stores ``DEFAULT true`` as ``'1'`` in a ``TINYINT(1)`` column, which Alembic
+    reports as a changed default. Everything else is left to Alembic (``None``).
+    """
+    if context.dialect.name not in ("mysql", "mariadb") or not isinstance(
+        metadata_column.type, Boolean
+    ):
+        return None
+    booleans = {"'1'": "true", "1": "true", "'0'": "false", "0": "false"}
+    inspected = booleans.get((inspected_default or "").lower())
+    rendered = (rendered_metadata_default or "").strip("'").lower()
+    rendered = booleans.get(rendered, rendered)
+    if inspected is not None and inspected == rendered:
+        return False
+    return None
+
+
 def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
     """Put every new SQLite connection in write-ahead-log mode.
 

@@ -18,17 +18,17 @@ from services import TaskService
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path, migrated_sqlite_url):
+def client(monkeypatch, tmp_path, migrated_database_url):
     # Explicit values, so the developer's environment (AUTH_ENABLED, ALLOWED_HOSTS, ...)
     # cannot change what is tested. Config freezes most environment values at import.
     config = Config(
-        database_url=migrated_sqlite_url,
+        database_url=migrated_database_url,
         auth_enabled=False,
         allowed_hosts=[],
         allowed_origins=[],
         frontend_dist_dir=str(tmp_path / "no-ui"),
     )
-    db_manager = DatabaseManager(migrated_sqlite_url)
+    db_manager = DatabaseManager(migrated_database_url)
 
     class FixedConfig:
         @staticmethod

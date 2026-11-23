@@ -16,7 +16,7 @@ class DatabaseTestCase(unittest.TestCase):
     def setUp(self):
         # KANCHI_TEST_DATABASE_URL runs the same tests on PostgreSQL or MySQL (an empty scratch
         # database; every test creates and drops all tables).
-        url = os.environ.get("KANCHI_TEST_DATABASE_URL", "sqlite:///:memory:")
+        url = os.environ.get("KANCHI_TEST_DATABASE_URL") or "sqlite:///:memory:"
         self.engine = create_engine(url, echo=False)
         Base.metadata.create_all(self.engine)
         SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)

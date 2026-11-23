@@ -1,17 +1,48 @@
-"""Fixtures shared by the integration tests."""
+"""Fixtures shared by the integration tests.
+
+The tests that need a migrated database get a fresh SQLite file, or, when
+KANCHI_TEST_DATABASE_URL names a PostgreSQL or MySQL database, that database emptied
+first. That database must be a scratch one: every module drops all of its tables.
+"""
 
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 AGENT_DIR = Path(__file__).resolve().parents[2]
 
+# A PostgreSQL or MySQL URL runs the database-facing integration tests on that server.
+TEST_DATABASE_URL = os.environ.get("KANCHI_TEST_DATABASE_URL", "")
+EXTERNAL_DATABASE = bool(TEST_DATABASE_URL) and not TEST_DATABASE_URL.startswith("sqlite")
 
-def alembic_upgrade_head(database_url: str) -> subprocess.CompletedProcess:
-    """Run `alembic upgrade head` the way production does: DATABASE_URL in a fresh process.
+
+def empty_database(database_url: str) -> None:
+    """Drop every table, alembic_version included, so the migrations start from nothing."""
+    from sqlalchemy import MetaData, create_engine
+
+    engine = create_engine(database_url)
+    try:
+        metadata = MetaData()
+        metadata.reflect(engine)
+        metadata.drop_all(engine)
+    finally:
+        engine.dispose()
+
+
+def fresh_database_url(directory: Path) -> str:
+    """An empty database: the external test database emptied, else a new SQLite file."""
+    if EXTERNAL_DATABASE:
+        empty_database(TEST_DATABASE_URL)
+        return TEST_DATABASE_URL
+    return f"sqlite:///{directory / 'kanchi.db'}"
+
+
+def alembic(database_url: str, *args: str) -> subprocess.CompletedProcess:
+    """Run an alembic command the way production does: DATABASE_URL in a fresh process.
 
     It must be a subprocess: config.Config reads DATABASE_URL when the module is first
     imported, and alembic/env.py takes its URL from Config, so an in-process run would
@@ -19,28 +50,40 @@ def alembic_upgrade_head(database_url: str) -> subprocess.CompletedProcess:
     """
     env = {**os.environ, "DATABASE_URL": database_url}
     return subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        [sys.executable, "-m", "alembic", *args],
         cwd=AGENT_DIR,
         env=env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=300,
         check=False,
     )
 
 
+def alembic_upgrade_head(database_url: str) -> subprocess.CompletedProcess:
+    """Run `alembic upgrade head` in a fresh process (see alembic())."""
+    return alembic(database_url, "upgrade", "head")
+
+
 @pytest.fixture(scope="module")
-def migrated_sqlite_url(tmp_path_factory) -> str:
-    """A fresh SQLite file migrated to head; one per test module."""
-    path = tmp_path_factory.mktemp("db") / "kanchi.db"
-    url = f"sqlite:///{path}"
+def migrated_database_url(tmp_path_factory) -> Iterator[str]:
+    """A fresh database migrated to head; one per test module."""
+    url = fresh_database_url(tmp_path_factory.mktemp("db"))
     result = alembic_upgrade_head(url)
     assert result.returncode == 0, result.stderr
-    return url
+    yield url
+    if EXTERNAL_DATABASE:
+        empty_database(url)
+
+
+@pytest.fixture(scope="module")
+def migrated_sqlite_url(migrated_database_url: str) -> str:
+    """The older name of migrated_database_url; it is PostgreSQL or MySQL when asked for."""
+    return migrated_database_url
 
 
 @pytest.fixture
-def make_client(monkeypatch, tmp_path, migrated_sqlite_url):
+def make_client(monkeypatch, tmp_path, migrated_database_url):
     """Build a TestClient for create_app() with explicit Config values.
 
     Explicit values keep the developer's environment (AUTH_ENABLED, ALLOWED_HOSTS, ...)
@@ -59,7 +102,7 @@ def make_client(monkeypatch, tmp_path, migrated_sqlite_url):
 
     def factory(base_url: str = "http://testserver", **overrides):
         values = {
-            "database_url": migrated_sqlite_url,
+            "database_url": migrated_database_url,
             "auth_enabled": False,
             "allowed_hosts": [],
             "allowed_origins": [],

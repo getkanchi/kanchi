@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # Import our models and config
 from config import Config
-from database import Base, UTCDateTime, migration_lock
+from database import Base, UTCDateTime, compare_server_default, migration_lock
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -79,7 +79,10 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection, migration_lock(connection):
         context.configure(
-            connection=connection, target_metadata=target_metadata, render_item=render_item
+            connection=connection,
+            target_metadata=target_metadata,
+            render_item=render_item,
+            compare_server_default=compare_server_default,
         )
 
         with context.begin_transaction():
