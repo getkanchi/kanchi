@@ -89,6 +89,9 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(app_state.ingest.stop)
     elif app_state.monitor_instance:
         app_state.monitor_instance.stop()
+    # After ingest: the last batch's events are already queued for workflows.
+    if app_state.workflow_engine:
+        await asyncio.to_thread(app_state.workflow_engine.stop)
     if app_state.connection_manager:
         await app_state.connection_manager.stop_background_broadcaster()
     logger.info("Shutdown finished in %.1fs", time.monotonic() - started)
@@ -429,6 +432,9 @@ async def initialize_application():
 
     # Set monitor instance on workflow engine after it's created
     app_state.workflow_engine.monitor_instance = app_state.monitor_instance
+    # The worker also reloads the enabled triggers every minute and fails executions that a
+    # crashed process left running.
+    app_state.workflow_engine.start()
 
     start_health_monitor()
     start_retention_scheduler()
