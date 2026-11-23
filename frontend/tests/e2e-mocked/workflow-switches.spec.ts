@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import workflowMetadata from './fixtures/workflow-metadata.json' with { type: 'json' }
 
 for (const mode of ['new', 'edit']) {
   test(`${mode}: workflow and action switches update the saved payload`, async ({ page, baseURL }) => {
@@ -11,10 +12,7 @@ for (const mode of ['new', 'edit']) {
       trigger: { type: 'task.failed' }, actions,
     }
     await page.route(`${baseURL}/api/**`, route => route.fulfill({ json: [] }))
-    await page.route('**/api/workflows/metadata', route => route.fulfill({ json: {
-      triggers: [{ type: 'task.failed', label: 'Task Failed', category: 'task', description: '' }],
-      actions: [{ type: 'task.retry', label: 'Retry Task' }],
-    } }))
+    await page.route('**/api/workflows/metadata', route => route.fulfill({ json: workflowMetadata }))
     await page.route('**/api/action-configs*', route => route.fulfill({ json: [
       { id: 'slack', name: 'Test Slack', action_type: 'slack.notify' },
     ] }))
@@ -27,17 +25,16 @@ for (const mode of ['new', 'edit']) {
     if (mode === 'new') {
       await page.getByPlaceholder('e.g., Alert on Critical Failures').fill(workflow.name)
       await page.getByText('Select a trigger event', { exact: true }).click()
-      await page.getByRole('button', { name: 'Task Failed', exact: true }).click()
+      await page.getByRole('button', { name: /^Task Failed/ }).click()
       await page.getByRole('button', { name: 'Add Action', exact: true }).click()
-      await page.getByRole('button', { name: 'Retry Task', exact: true }).click()
+      await page.getByRole('button', { name: /^Retry Task/ }).click()
       await page.keyboard.press('Escape')
     } else {
       for (let index = 0; index < actions.length; index++) {
-        // The action settings buttons currently have no accessible names.
-        await page.locator('button').filter({ has: page.locator('svg.lucide-settings-icon') }).nth(index).click()
+        await page.getByRole('button', { name: `Configure action ${index + 1}`, exact: true }).click()
         const dialog = page.getByRole('dialog')
-        if (index === 1) await dialog.getByText('Advanced Options', { exact: true }).click()
-        const toggle = dialog.getByRole('switch')
+        await dialog.getByText('Advanced Options', { exact: true }).click()
+        const toggle = dialog.getByRole('switch', { name: 'Continue on Failure' })
         await expect(toggle).toBeChecked()
         await toggle.click()
         await expect(toggle).not.toBeChecked()

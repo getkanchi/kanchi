@@ -122,6 +122,7 @@
             <div class="ml-9">
               <WorkflowConditionBuilder
                 :conditions="workflow.conditions"
+                :trigger-type="workflow.trigger?.type"
                 @update:conditions="workflow.conditions = $event"
               />
             </div>
@@ -138,6 +139,7 @@
             <div class="ml-9">
               <WorkflowActionsList
                 :actions="workflow.actions"
+                :trigger-type="workflow.trigger?.type"
                 @update:actions="workflow.actions = $event"
               />
             </div>

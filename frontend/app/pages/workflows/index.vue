@@ -386,8 +386,6 @@ function formatActionType(type: string): string {
   const map: Record<string, string> = {
     'slack.notify': 'Slack',
     'task.retry': 'Retry',
-    'email.send': 'Email',
-    'webhook.call': 'Webhook',
   }
   return map[type] || type
 }

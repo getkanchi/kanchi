@@ -2,6 +2,7 @@
  * Centralized API service using auto-generated types
  */
 import { Api } from '../src/types/api'
+import type { ActionResult, ActionTestRequest } from '~/types/workflow'
 import type {
   AppConfigSnapshot,
   DataRetentionConfig,
@@ -832,11 +833,21 @@ class ApiService {
     return response.data
   }
 
-  async testWorkflow(workflowId: string, testContext: any): Promise<any> {
+  async testWorkflow(workflowId: string, testContext: any, runActions = false): Promise<any> {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}/test`,
       method: 'POST',
       body: testContext,
+      query: runActions ? { run_actions: true } : undefined,
+    })
+    return response.data
+  }
+
+  async testWorkflowAction(data: ActionTestRequest): Promise<ActionResult> {
+    const response = await this.api.request({
+      path: '/api/workflows/actions/test',
+      method: 'POST',
+      body: data,
     })
     return response.data
   }

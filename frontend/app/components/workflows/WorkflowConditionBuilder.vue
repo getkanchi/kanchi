@@ -6,11 +6,12 @@
     >
       <Filter class="h-8 w-8 text-text-muted mx-auto mb-2" />
       <p class="text-sm text-text-secondary mb-3">
-        No conditions (workflow will always execute)
+        {{ triggerType ? 'No conditions (workflow will always execute)' : 'Choose a trigger to filter its events' }}
       </p>
       <Button
         size="sm"
         variant="outline"
+        :disabled="!availableFields.length"
         @click="addCondition"
       >
         <Plus class="h-3.5 w-3.5 mr-1.5" />
@@ -53,54 +54,70 @@
               <!-- Field -->
               <Select
                 :model-value="condition.field"
+                aria-label="Condition field"
                 class="h-8 text-xs"
                 size="sm"
                 @update:model-value="updateConditionField(index, String($event))"
               >
                 <option
                   v-for="field in availableFields"
-                  :key="field.value"
-                  :value="field.value"
+                  :key="field.field"
+                  :value="field.field"
                 >
                   {{ field.label }}
+                </option>
+                <option
+                  v-if="!fieldInfo(condition.field)"
+                  :value="condition.field"
+                  disabled
+                >
+                  {{ condition.field }} (not available for this trigger)
                 </option>
               </Select>
 
               <!-- Operator -->
               <Select
                 :model-value="condition.operator"
+                aria-label="Condition operator"
                 class="h-8 text-xs w-32"
                 size="sm"
                 @update:model-value="updateConditionOperator(index, String($event))"
               >
                 <option
-                  v-for="op in operators"
-                  :key="op.value"
-                  :value="op.value"
+                  v-for="op in operatorsFor(condition.field)"
+                  :key="op"
+                  :value="op"
                 >
-                  {{ op.label }}
+                  {{ OPERATOR_LABELS[op] || op }}
                 </option>
               </Select>
 
               <!-- Value -->
               <Input
-                :value="condition.value"
-                placeholder="Value"
+                :value="Array.isArray(condition.value) ? condition.value.join(', ') : condition.value"
+                :placeholder="valuePlaceholder(condition)"
+                :aria-label="`Value for ${fieldInfo(condition.field)?.label || condition.field}`"
                 class="h-8 text-xs"
                 @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
               />
             </div>
-
             <!-- Remove Button -->
             <Button
               variant="ghost"
               size="sm"
               class="h-8 w-8 p-0"
+              aria-label="Remove condition"
               @click="removeCondition(index)"
             >
               <X class="h-3.5 w-3.5 text-status-error" />
             </Button>
           </div>
+          <p
+            v-if="fieldInfo(condition.field)?.note"
+            class="mt-2 text-[11px] text-text-muted"
+          >
+            {{ fieldInfo(condition.field)?.note }}
+          </p>
         </div>
       </div>
 
@@ -119,56 +136,66 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Plus, X, Filter } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import Select from '~/components/common/Select.vue'
-import type { ConditionGroup, Condition } from '~/types/workflow'
+import type { ConditionGroup, Condition, ConditionFieldMetadata, ConditionOperator } from '~/types/workflow'
+import { useWorkflowsStore } from '~/stores/workflows'
 
 const props = defineProps<{
   conditions?: ConditionGroup | null
+  /** The workflow's trigger; the builder offers only the fields its events provide. */
+  triggerType?: string
 }>()
 
 const emit = defineEmits<{
   'update:conditions': [conditions: ConditionGroup | null]
 }>()
 
-// Available fields (from WORKFLOW_SYSTEM_PLAN.md context fields)
-const availableFields = [
-  { value: 'task_name', label: 'Task Name' },
-  { value: 'task_id', label: 'Task ID' },
-  { value: 'root_id', label: 'Root ID (Task Chain)' },
-  { value: 'parent_id', label: 'Parent ID' },
-  { value: 'queue', label: 'Queue' },
-  { value: 'routing_key', label: 'Routing Key' },
-  { value: 'retry_count', label: 'Retry Count' },
-  { value: 'exception', label: 'Exception' },
-  { value: 'runtime', label: 'Runtime (seconds)' },
-  { value: 'hostname', label: 'Hostname' },
-  { value: 'worker_name', label: 'Worker Name' },
-  { value: 'event_type', label: 'Event Type' },
-  { value: 'state', label: 'State' },
-]
+const workflowStore = useWorkflowsStore()
 
-// Available operators
-const operators = [
-  { value: 'equals', label: 'equals' },
-  { value: 'not_equals', label: 'not equals' },
-  { value: 'contains', label: 'contains' },
-  { value: 'matches', label: 'matches (regex)' },
-  { value: 'starts_with', label: 'starts with' },
-  { value: 'ends_with', label: 'ends with' },
-  { value: 'gt', label: '>' },
-  { value: 'gte', label: '>=' },
-  { value: 'lt', label: '<' },
-  { value: 'lte', label: '<=' },
-  { value: 'in', label: 'in list' },
-  { value: 'not_in', label: 'not in list' },
-]
+// Only the fields the selected trigger's events provide (from GET /api/workflows/metadata).
+const availableFields = computed(() => workflowStore.conditionFieldsFor(props.triggerType))
+
+const OPERATOR_LABELS: Record<string, string> = {
+  equals: 'equals',
+  not_equals: 'not equals',
+  contains: 'contains',
+  matches: 'matches (regex)',
+  starts_with: 'starts with',
+  ends_with: 'ends with',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
+  in: 'is one of',
+  not_in: 'is not one of',
+}
+const NUMERIC_OPERATORS = ['gt', 'gte', 'lt', 'lte']
+
+function fieldInfo(field: string): ConditionFieldMetadata | undefined {
+  return availableFields.value.find(candidate => candidate.field === field)
+}
+
+function operatorsFor(field: string): ConditionOperator[] {
+  const type = fieldInfo(field)?.type ?? 'string'
+  const operators = workflowStore.conditionOperators[type]
+  return operators?.length ? operators : (Object.keys(OPERATOR_LABELS) as ConditionOperator[])
+}
+
+function valuePlaceholder(condition: Condition): string {
+  if (condition.operator === 'in' || condition.operator === 'not_in') return 'a, b, c'
+  if (condition.operator === 'matches') return 'Regular expression'
+  return fieldInfo(condition.field)?.type === 'number' ? 'Number' : 'Value'
+}
 
 function addCondition() {
+  const first = availableFields.value[0]
+  if (!first) return
   const newCondition: Condition = {
-    field: 'task_name',
+    field: first.field,
     operator: 'equals',
     value: '',
   }
@@ -214,7 +241,10 @@ function updateConditionField(index: number, field: string) {
   if (!props.conditions) return
 
   const updated = [...props.conditions.conditions]
-  updated[index] = { ...updated[index]!, field }
+  const current = updated[index]!
+  // Keep the operator only if it applies to the new field's type.
+  const operator = operatorsFor(field).includes(current.operator) ? current.operator : 'equals'
+  updated[index] = { ...current, field, operator }
 
   emit('update:conditions', {
     ...props.conditions,
@@ -238,8 +268,10 @@ function updateConditionValue(index: number, value: string) {
   if (!props.conditions) return
 
   const updated = [...props.conditions.conditions]
-  const numericOperators = ['gt', 'gte', 'lt', 'lte']
-  const parsedValue = numericOperators.includes(updated[index]!.operator) && !isNaN(Number(value))
+  const condition = updated[index]!
+  const isNumber = fieldInfo(condition.field)?.type === 'number' || NUMERIC_OPERATORS.includes(condition.operator)
+  // Lists stay text ("a, b"); the server splits them on commas.
+  const parsedValue = isNumber && !['in', 'not_in'].includes(condition.operator) && value.trim() !== '' && !isNaN(Number(value))
     ? Number(value)
     : value
 

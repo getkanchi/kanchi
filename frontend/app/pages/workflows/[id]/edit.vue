@@ -91,7 +91,9 @@
         <DialogContent class="max-w-xl">
           <DialogHeader>
             <DialogTitle>Test Workflow</DialogTitle>
-            <DialogDescription>Provide a sample event payload to evaluate workflow conditions.</DialogDescription>
+            <DialogDescription>
+              Provide event fields to check the conditions. Fields you leave out get sample values for the trigger.
+            </DialogDescription>
           </DialogHeader>
           <div class="space-y-4">
             <div>
@@ -104,6 +106,17 @@
                 class="font-mono text-xs"
               />
             </div>
+            <label class="flex items-start gap-2 text-xs text-text-secondary">
+              <input
+                v-model="runActions"
+                type="checkbox"
+                class="mt-0.5"
+              >
+              <span>
+                Also send the notification actions when the conditions match.
+                Retries never run in a test, and nothing is recorded as an execution.
+              </span>
+            </label>
             <div
               v-if="testError"
               class="text-sm text-status-error bg-status-error-bg border border-status-error-border rounded px-3 py-2"
@@ -123,6 +136,18 @@
               <div class="text-xs text-text-muted">
                 Actions: {{ testResult.actions.join(', ') || 'None' }}
               </div>
+              <ul
+                v-if="testResult.action_results?.length"
+                class="space-y-1 text-xs"
+              >
+                <li
+                  v-for="(result, index) in testResult.action_results"
+                  :key="index"
+                  :class="result.status === 'success' ? 'text-status-success' : result.status === 'failed' ? 'text-status-error' : 'text-text-muted'"
+                >
+                  {{ result.action_type }}: {{ result.status }}<span v-if="result.result?.status_code"> (HTTP {{ result.result.status_code }})</span><span v-if="result.error_message"> – {{ result.error_message }}</span>
+                </li>
+              </ul>
             </div>
           </div>
           <DialogFooter>
@@ -189,6 +214,7 @@
             <div class="ml-9">
               <WorkflowConditionBuilder
                 :conditions="workflow.conditions"
+                :trigger-type="workflow.trigger?.type"
                 @update:conditions="workflow.conditions = $event ?? null"
               />
             </div>
@@ -205,6 +231,7 @@
             <div class="ml-9">
               <WorkflowActionsList
                 :actions="workflow.actions!"
+                :trigger-type="workflow.trigger?.type"
                 @update:actions="workflow.actions = $event"
               />
             </div>
@@ -352,15 +379,16 @@ import WorkflowTriggerSelector from '~/components/workflows/WorkflowTriggerSelec
 import WorkflowConditionBuilder from '~/components/workflows/WorkflowConditionBuilder.vue'
 import WorkflowActionsList from '~/components/workflows/WorkflowActionsList.vue'
 import WorkflowCircuitBreakerConfig from '~/components/workflows/WorkflowCircuitBreakerConfig.vue'
-import type { WorkflowUpdateRequest } from '~/types/workflow'
+import type { WorkflowTestResponse, WorkflowUpdateRequest } from '~/types/workflow'
 
 const route = useRoute()
 const workflowStore = useWorkflowsStore()
 const saving = ref(false)
 const showTestDialog = ref(false)
 const testing = ref(false)
-const testContext = ref('{\n  "task_id": "example-task",\n  "task_name": "process_payment",\n  "event_type": "task.failed",\n  "retry_count": 0,\n  "queue": "default"\n}')
-const testResult = ref<any | null>(null)
+const testContext = ref('{\n  "task_id": "example-task",\n  "task_name": "process_payment",\n  "event_type": "task-failed",\n  "exception": "TimeoutError()",\n  "retries": 0,\n  "queue": "default"\n}')
+const runActions = ref(false)
+const testResult = ref<WorkflowTestResponse | null>(null)
 const testError = ref<string | null>(null)
 const isLoading = ref(true)
 
@@ -421,7 +449,7 @@ async function runTest() {
     const context = testContext.value ? JSON.parse(testContext.value) : {}
     testing.value = true
     testError.value = null
-    testResult.value = await workflowStore.testWorkflow(route.params.id as string, context)
+    testResult.value = await workflowStore.testWorkflow(route.params.id as string, context, runActions.value)
   } catch (err) {
     if (err instanceof SyntaxError) {
       testError.value = 'Context must be valid JSON.'
