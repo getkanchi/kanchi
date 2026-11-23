@@ -2,9 +2,10 @@
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
@@ -31,6 +32,22 @@ from services.workflow_conditions import (  # noqa: F401 (re-exported for caller
 )
 
 logger = logging.getLogger(__name__)
+
+INTERRUPTED_MESSAGE = "Interrupted: Kanchi stopped before this execution finished"
+
+
+@dataclass(frozen=True)
+class GuardDecision:
+    """Whether a matching event may run a workflow now.
+
+    ``record_skip`` is true when the skip is written to the execution history (the
+    circuit breaker); cooldown and hourly-limit skips are only logged.
+    """
+
+    allowed: bool
+    reason: str | None = None
+    circuit_breaker_key: str | None = None
+    record_skip: bool = False
 
 
 class WorkflowService:
@@ -142,24 +159,27 @@ class WorkflowService:
 
         window_start = datetime.now(UTC) - timedelta(seconds=config.window_seconds)
 
-        recent_count = (
-            self.session.query(WorkflowExecutionDB)
-            .filter(
-                and_(
-                    WorkflowExecutionDB.workflow_id == workflow.id,
-                    WorkflowExecutionDB.circuit_breaker_key == key,
-                    WorkflowExecutionDB.triggered_at >= window_start,
-                )
+        recent: Any = self.session.query(WorkflowExecutionDB.triggered_at).filter(
+            and_(
+                WorkflowExecutionDB.workflow_id == workflow.id,
+                WorkflowExecutionDB.circuit_breaker_key == key,
+                WorkflowExecutionDB.triggered_at >= window_start,
             )
-            .count()
         )
+        recent_count = recent.count()
 
         if recent_count >= config.max_executions:
+            oldest = recent.order_by(WorkflowExecutionDB.triggered_at.asc()).limit(1).scalar()
+            reopens = (
+                f"; next run allowed after {ensure_utc_isoformat(oldest + timedelta(seconds=config.window_seconds))}"
+                if oldest
+                else ""
+            )
             reason = (
                 f"Circuit breaker open for workflow '{workflow.name}' "
                 f"(field={field or 'context'}, key={key}) - "
                 f"{recent_count} executions within {config.window_seconds}s "
-                f"(limit={config.max_executions})"
+                f"(limit={config.max_executions}){reopens}"
             )
             return CircuitBreakerState(is_open=True, reason=reason, key=key, field=field)
 
@@ -194,6 +214,9 @@ class WorkflowService:
         trigger: TriggerConfig,
         actions: list[ActionConfig],
         conditions: ConditionGroup | None = None,
+        *,
+        cooldown_seconds: int | None = 0,
+        max_executions_per_hour: int | None = None,
     ):
         """Raise ValueError, with a message for the user, if the workflow cannot run."""
         valid_triggers = {meta["type"] for meta in TRIGGER_METADATA}
@@ -207,6 +230,11 @@ class WorkflowService:
                 validate_action(action.type, action.params, self.session)
             except ValueError as exc:
                 raise ValueError(f"Action {index}: {exc}") from exc
+
+        if cooldown_seconds is not None and cooldown_seconds < 0:
+            raise ValueError("Cooldown cannot be negative")
+        if max_executions_per_hour is not None and max_executions_per_hour < 0:
+            raise ValueError("Max executions per hour cannot be negative")
 
     def _coerce_actions(self, actions: list[Any]) -> list[ActionConfig]:
         coerced = []
@@ -224,7 +252,13 @@ class WorkflowService:
         workflow_id = str(uuid.uuid4())
 
         actions = self._coerce_actions(workflow_data.actions)
-        self._validate_workflow_definition(workflow_data.trigger, actions, workflow_data.conditions)
+        self._validate_workflow_definition(
+            workflow_data.trigger,
+            actions,
+            workflow_data.conditions,
+            cooldown_seconds=workflow_data.cooldown_seconds,
+            max_executions_per_hour=workflow_data.max_executions_per_hour,
+        )
 
         workflow_db = WorkflowDB(
             id=workflow_id,
@@ -314,7 +348,13 @@ class WorkflowService:
         )
         actions_payload = self._coerce_actions(workflow_db.actions or [])
         conditions = ConditionGroup(**workflow_db.conditions) if workflow_db.conditions else None
-        self._validate_workflow_definition(trigger, actions_payload, conditions)
+        self._validate_workflow_definition(
+            trigger,
+            actions_payload,
+            conditions,
+            cooldown_seconds=cast(int | None, workflow_db.cooldown_seconds),
+            max_executions_per_hour=cast(int | None, workflow_db.max_executions_per_hour),
+        )
 
         workflow_db.updated_at = datetime.now(UTC)
         self.session.commit()
@@ -355,8 +395,7 @@ class WorkflowService:
         return [self._db_to_workflow(w) for w in workflows_db]
 
     def can_execute_workflow(self, workflow_id: str) -> tuple[bool, str | None]:
-        """
-        Check if workflow can execute based on rate limiting and cooldown.
+        """Check the cooldown and the hourly limit.
 
         Returns:
             (can_execute, reason)
@@ -371,15 +410,13 @@ class WorkflowService:
 
         now = datetime.now(UTC)
 
-        # Check cooldown
-        if workflow_db.cooldown_seconds > 0 and workflow_db.last_executed_at:
+        if workflow_db.cooldown_seconds and workflow_db.last_executed_at:
             cooldown_until = workflow_db.last_executed_at + timedelta(
                 seconds=workflow_db.cooldown_seconds
             )
             if now < cooldown_until:
                 return False, f"Cooldown active until {cooldown_until.isoformat()}"
 
-        # Check rate limiting
         if workflow_db.max_executions_per_hour:
             one_hour_ago = now - timedelta(hours=1)
             recent_executions = (
@@ -398,6 +435,25 @@ class WorkflowService:
 
         return True, None
 
+    def check_guards(self, workflow: WorkflowDefinition, context: dict[str, Any]) -> GuardDecision:
+        """Apply cooldown, hourly limit and circuit breaker, in that order.
+
+        The workflow engine runs this and the execution that follows on one worker, so no
+        other execution of any workflow can start between the check and the recording.
+        """
+        allowed, reason = self.can_execute_workflow(str(workflow.id))
+        if not allowed:
+            return GuardDecision(allowed=False, reason=reason)
+        state = self.is_circuit_breaker_open(workflow, context)
+        if state.is_open:
+            return GuardDecision(
+                allowed=False,
+                reason=state.reason,
+                circuit_breaker_key=state.key,
+                record_skip=True,
+            )
+        return GuardDecision(allowed=True, circuit_breaker_key=state.key)
+
     def record_workflow_execution_start(
         self,
         workflow_id: str,
@@ -407,12 +463,14 @@ class WorkflowService:
         circuit_breaker_key: str | None = None,
     ) -> int:
         """Create workflow execution record."""
+        now = datetime.now(UTC)
         execution_db = WorkflowExecutionDB(
             workflow_id=workflow_id,
             trigger_type=trigger_type,
             trigger_event=self._json_safe(trigger_event),
             status="running",
-            started_at=datetime.now(UTC),
+            triggered_at=now,
+            started_at=now,
             workflow_snapshot=self._json_safe(workflow_snapshot),
             circuit_breaker_key=circuit_breaker_key,
         )
@@ -473,6 +531,38 @@ class WorkflowService:
             workflow_db.failure_count += 1
 
         self.session.commit()
+
+    def mark_executions_interrupted(
+        self,
+        execution_ids: list[int] | None = None,
+        *,
+        started_before: datetime | None = None,
+    ) -> int:
+        """Mark executions still ``running`` as failed, so none stays running for ever.
+
+        Pass the ids this process left unfinished at shutdown, or ``started_before`` to
+        sweep rows a crashed process left behind. Returns the number of rows changed.
+        """
+        if not execution_ids and started_before is None:
+            return 0
+        query = self.session.query(WorkflowExecutionDB).filter(
+            WorkflowExecutionDB.status.in_(["running"])
+        )
+        if execution_ids:
+            query = query.filter(WorkflowExecutionDB.id.in_(execution_ids))
+        if started_before is not None:
+            query = query.filter(WorkflowExecutionDB.started_at < started_before)
+        now = datetime.now(UTC)
+        changed = query.update(
+            {
+                WorkflowExecutionDB.status: "failed",
+                WorkflowExecutionDB.error_message: INTERRUPTED_MESSAGE,
+                WorkflowExecutionDB.completed_at: now,
+            },
+            synchronize_session=False,
+        )
+        self.session.commit()
+        return changed
 
     # ==================== Execution History ====================
 

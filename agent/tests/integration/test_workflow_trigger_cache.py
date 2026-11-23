@@ -1,7 +1,8 @@
 """The workflow engine does nothing per event unless an enabled workflow uses the trigger.
 
 It used to start an OS thread and open a database session for every task event and
-heartbeat even with no workflow configured (25% of ingest throughput).
+heartbeat even with no workflow configured (25% of ingest throughput). Now it queues an
+event only when an enabled workflow uses its trigger.
 """
 
 from datetime import UTC, datetime
@@ -51,12 +52,14 @@ def task_event(event_type):
 
 
 def threads_started(engine, event_type):
-    with patch("services.workflow_engine.threading.Thread") as thread:
+    """How many jobs one event put on the engine's queue (the worker is not started)."""
+    before = engine._queue.qsize()
+    with patch.object(engine, "_ensure_started"):
         engine.process_event(task_event(event_type))
-    return thread.call_count
+    return engine._queue.qsize() - before
 
 
-def test_no_thread_and_no_query_without_workflows(setup):
+def test_nothing_queued_and_no_query_without_workflows(setup):
     _, engine = setup
     assert threads_started(engine, "task-failed") == 0
 

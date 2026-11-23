@@ -18,14 +18,14 @@ def test_received_heartbeat_maps_to_no_trigger():
 def test_received_heartbeat_starts_no_workflow_evaluation():
     engine = WorkflowEngine(db_manager=Mock())
     engine._enabled_triggers = frozenset({"worker.heartbeat"})
-    engine._run_async_workflow_evaluation = Mock()
 
     engine.process_event(
         WorkerEvent(hostname="w1", event_type="worker-heartbeat", timestamp=datetime.now(UTC))
     )
 
     engine.db_manager.get_session.assert_not_called()
-    engine._run_async_workflow_evaluation.assert_not_called()
+    assert engine._queue.qsize() == 0
+    assert engine._thread is None
 
 
 def test_health_monitor_raises_missed_heartbeat_and_offline_once():
