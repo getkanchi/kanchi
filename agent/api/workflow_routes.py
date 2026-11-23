@@ -74,7 +74,18 @@ def sample_context(trigger_type: str, overrides: dict[str, Any] | None = None) -
             }
         )
         context["exception_type"] = exception_type(context["exception"])
-    context.update(overrides or {})
+    overrides = overrides or {}
+    context.update(overrides)
+    # Fields derived from others follow the values the caller gave, unless given too.
+    if "task_id" in overrides:
+        if "root_id" not in overrides:
+            context["root_id"] = overrides["task_id"]
+        if "task_url" not in overrides:
+            context["task_url"] = task_url(overrides["task_id"])
+    if "exception" in overrides and "exception_type" not in overrides:
+        context["exception_type"] = exception_type(overrides["exception"])
+    if "hostname" in overrides and "worker_name" not in overrides:
+        context["worker_name"] = overrides["hostname"]
     return context
 
 

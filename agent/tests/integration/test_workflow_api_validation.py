@@ -238,3 +238,16 @@ def test_workflow_test_run_runs_actions_only_when_asked(client, receiver):
     assert len(receiver.bodies) == 1
     executions = client.get(f"/api/workflows/{created['id']}/executions").json()
     assert executions == []
+
+
+def test_sample_fields_follow_the_values_given():
+    from api.workflow_routes import sample_context
+
+    context = sample_context(
+        "task.failed",
+        {"task_id": "t-9", "exception": "KeyError('x')", "hostname": "celery@w9"},
+    )
+    assert context["root_id"] == "t-9"
+    assert context["exception_type"] == "KeyError"
+    assert context["worker_name"] == "celery@w9"
+    assert context["state"] == "FAILED"
