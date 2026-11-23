@@ -21,8 +21,7 @@ from models import (
     WorkflowExecutionRecord,
     WorkflowUpdateRequest,
 )
-from services.action_config_service import ActionConfigService
-from services.action_executor import ActionExecutor
+from services.actions.registry import validate_action
 from services.workflow_catalog import TRIGGER_METADATA
 from services.workflow_conditions import (  # noqa: F401 (re-exported for callers and tests)
     MAX_MATCH_INPUT_LENGTH,
@@ -196,27 +195,18 @@ class WorkflowService:
         actions: list[ActionConfig],
         conditions: ConditionGroup | None = None,
     ):
+        """Raise ValueError, with a message for the user, if the workflow cannot run."""
         valid_triggers = {meta["type"] for meta in TRIGGER_METADATA}
         if trigger.type not in valid_triggers:
             raise ValueError(f"Unsupported trigger type: {trigger.type}")
 
         validate_condition_group(conditions, trigger.type)
 
-        supported_actions = set(ActionExecutor.get_supported_actions())
-        config_service = ActionConfigService(self.session)
-
-        for action in actions:
-            action_type = action.type
-            if action_type not in supported_actions:
-                raise ValueError(f"Unsupported action type: {action_type}")
-
-            params = action.params or {}
-            if action_type == "slack.notify":
-                config_id = params.get("config_id")
-                if not config_id:
-                    raise ValueError("Slack action requires config_id")
-                if not config_service.get_config(config_id):
-                    raise ValueError(f"Action config not found: {config_id}")
+        for index, action in enumerate(actions, start=1):
+            try:
+                validate_action(action.type, action.params, self.session)
+            except ValueError as exc:
+                raise ValueError(f"Action {index}: {exc}") from exc
 
     def _coerce_actions(self, actions: list[Any]) -> list[ActionConfig]:
         coerced = []

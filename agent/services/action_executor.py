@@ -1,63 +1,52 @@
-"""Action executor that routes to specific action handlers."""
+"""Action executor that routes to the handler registered for each action type."""
 
+import asyncio
 import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from models import ActionResult
-from services.actions.base import ActionHandler
-from services.actions.retry_action import RetryActionHandler
-from services.actions.slack_action import SlackActionHandler
+from services.actions.registry import action_catalog, get_action_spec, supported_action_types
 
 logger = logging.getLogger(__name__)
+
+# No action may hold the workflow worker longer than this.
+ACTION_TIMEOUT_SECONDS = 60.0
 
 
 class ActionExecutor:
     """Executes workflow actions by routing to specific handlers."""
 
-    ACTION_HANDLERS: dict[str, type[ActionHandler]] = {
-        "slack.notify": SlackActionHandler,
-        "task.retry": RetryActionHandler,
-    }
-    ACTION_CATALOG = {
-        "slack.notify": {
-            "type": "slack.notify",
-            "label": "Slack Notification",
-            "description": "Send a templated message to Slack",
-            "category": "notification",
-        },
-        "task.retry": {
-            "type": "task.retry",
-            "label": "Retry Task",
-            "description": "Retry the Celery task with optional delay",
-            "category": "task",
-        },
-    }
-
-    def __init__(self, session: Session, db_manager, monitor_instance=None):
+    def __init__(
+        self,
+        session: Session,
+        db_manager,
+        monitor_instance=None,
+        *,
+        timeout: float = ACTION_TIMEOUT_SECONDS,
+    ):
         self.session = session
         self.db_manager = db_manager
         self.monitor_instance = monitor_instance
+        self.timeout = timeout
 
     async def execute(
-        self, action_type: str, context: dict[str, Any], params: dict[str, Any]
+        self,
+        action_type: str,
+        context: dict[str, Any],
+        params: dict[str, Any],
+        *,
+        test_delivery: bool = False,
     ) -> ActionResult:
+        """Run one action and return its result. Never raises, except on cancellation.
+
+        ``test_delivery`` marks a request sent from the builder's test button; the
+        handler gets it as its ``test_delivery`` attribute.
         """
-        Execute an action.
-
-        Args:
-            action_type: Type of action (e.g., "slack.notify")
-            context: Execution context with event data
-            params: Action-specific parameters
-
-        Returns:
-            ActionResult with execution status
-        """
-        handler_class = self.ACTION_HANDLERS.get(action_type)
-
-        if not handler_class:
-            logger.error(f"Unknown action type: {action_type}")
+        spec = get_action_spec(action_type)
+        if spec is None:
+            logger.error("Unknown action type: %s", action_type)
             return ActionResult(
                 action_type=action_type,
                 status="failed",
@@ -65,13 +54,22 @@ class ActionExecutor:
                 duration_ms=0,
             )
 
-        handler = handler_class(
+        handler = spec.handler(
             session=self.session, db_manager=self.db_manager, monitor_instance=self.monitor_instance
         )
+        if test_delivery:
+            handler.test_delivery = True  # type: ignore[attr-defined]
 
         try:
-            result = await handler.execute(context, params)
-            return result
+            return await asyncio.wait_for(handler.execute(context, params or {}), self.timeout)
+        except TimeoutError:
+            logger.warning("Action %s timed out after %ss", action_type, self.timeout)
+            return ActionResult(
+                action_type=action_type,
+                status="failed",
+                error_message=f"Action timed out after {self.timeout:g} s",
+                duration_ms=int(self.timeout * 1000),
+            )
         except Exception as e:
             logger.error(f"Action execution failed: {action_type} - {e}", exc_info=True)
             return ActionResult(
@@ -81,13 +79,9 @@ class ActionExecutor:
     @classmethod
     def get_supported_actions(cls) -> list[str]:
         """Get list of supported action types."""
-        return list(cls.ACTION_HANDLERS.keys())
+        return supported_action_types()
 
     @classmethod
-    def get_action_catalog(cls) -> list[dict[str, str]]:
-        """Return metadata for supported actions."""
-        return [
-            cls.ACTION_CATALOG[action]
-            for action in cls.get_supported_actions()
-            if action in cls.ACTION_CATALOG
-        ]
+    def get_action_catalog(cls) -> list[dict[str, Any]]:
+        """Return metadata, including parameters, for supported actions."""
+        return action_catalog()
