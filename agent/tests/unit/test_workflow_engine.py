@@ -279,3 +279,116 @@ def test_start_sweeps_executions_a_crashed_process_left_running(db, engine):
     statuses = sorted(row.status for row in executions(db, workflow_id))
     # The one-minute-old row may belong to a live process; it is left alone.
     assert statuses == ["failed", "running"]
+
+
+# ==================== Guards ====================
+
+
+def test_cooldown_runs_once_per_period(db, engine):
+    workflow_id = add_workflow(db, cooldown_seconds=60)
+    send(engine(), failed("a"), failed("b"), failed("c"))
+    assert len(executions(db, workflow_id)) == 1
+    assert len(RecordingAction.calls) == 1
+
+
+def test_hourly_limit_counts_executions_that_ran(db, engine):
+    workflow_id = add_workflow(db, max_executions_per_hour=2)
+    with db.get_session() as session:
+        for _ in range(5):  # skips recorded earlier: not executions
+            session.add(
+                WorkflowExecutionDB(
+                    workflow_id=workflow_id,
+                    trigger_type="task.failed",
+                    trigger_event={},
+                    status="circuit_open",
+                    triggered_at=datetime.now(UTC),
+                )
+            )
+        session.commit()
+
+    send(engine(), *[failed(f"t{i}") for i in range(5)])
+    assert len(RecordingAction.calls) == 2
+    assert len(executions(db, workflow_id, "completed")) == 2
+
+
+def breaker_workflow(db, max_executions=2, window=300):
+    return add_workflow(
+        db,
+        circuit_breaker_config={
+            "enabled": True,
+            "max_executions": max_executions,
+            "window_seconds": window,
+            "context_field": "root_id",
+        },
+    )
+
+
+def age(db, workflow_id, ids, seconds):
+    with db.get_session() as session:
+        for row in session.query(WorkflowExecutionDB).filter(WorkflowExecutionDB.id.in_(ids)):
+            row.triggered_at = row.triggered_at - timedelta(seconds=seconds)
+        session.commit()
+
+
+def test_breaker_opens_half_opens_and_closes(db, engine):
+    workflow_id = breaker_workflow(db, max_executions=2, window=300)
+    e = engine()
+
+    # Closed: two executions for the chain.
+    send(e, failed("a1", "chain"), failed("a2", "chain"))
+    ran = executions(db, workflow_id, "completed")
+    assert len(ran) == 2
+
+    # Open: further events for the chain are skipped and recorded; another chain runs.
+    send(e, failed("a3", "chain"), failed("a4", "chain"), failed("b1", "other"))
+    assert len(executions(db, workflow_id, "circuit_open")) == 2
+    assert [c["task_id"] for c in RecordingAction.calls] == ["a1", "a2", "b1"]
+
+    # Half-open: once the oldest execution leaves the window, one more runs, then the
+    # breaker is open again. The skips recorded meanwhile do not keep it open.
+    age(db, workflow_id, [ran[0].id], 301)
+    send(e, failed("a5", "chain"), failed("a6", "chain"))
+    assert [c["task_id"] for c in RecordingAction.calls][-1] == "a5"
+    assert len(executions(db, workflow_id, "circuit_open")) == 3
+
+    # Closed again when every execution has left the window.
+    age(db, workflow_id, [row.id for row in executions(db, workflow_id)], 301)
+    send(e, failed("a7", "chain"), failed("a8", "chain"))
+    assert [c["task_id"] for c in RecordingAction.calls][-2:] == ["a7", "a8"]
+
+
+def test_breaker_skips_do_not_extend_the_breaker(db, engine):
+    workflow_id = breaker_workflow(db, max_executions=1, window=60)
+    e = engine()
+    send(e, failed("a1", "chain"))
+    # A steady stream of events while open: each is recorded as a skip.
+    send(e, *[failed(f"s{i}", "chain") for i in range(5)])
+    assert len(executions(db, workflow_id, "circuit_open")) == 5
+
+    age(db, workflow_id, [executions(db, workflow_id, "completed")[0].id], 61)
+    send(e, failed("a2", "chain"))
+    assert RecordingAction.calls[-1]["task_id"] == "a2"
+
+
+def test_breaker_counts_failed_executions(db, engine):
+    workflow_id = add_workflow(
+        db,
+        params={"fail": True},
+        circuit_breaker_config={"enabled": True, "max_executions": 1, "window_seconds": 60},
+    )
+    send(engine(), failed("a1", "chain"), failed("a2", "chain"))
+    assert [row.status for row in executions(db, workflow_id)] == ["failed", "circuit_open"]
+
+
+def test_conditions_are_checked_before_guards(db, engine):
+    workflow_id = add_workflow(
+        db,
+        cooldown_seconds=60,
+        conditions={
+            "operator": "AND",
+            "conditions": [{"field": "task_id", "operator": "equals", "value": "wanted"}],
+        },
+    )
+    send(engine(), failed("other"), failed("wanted"))
+    assert [c["task_id"] for c in RecordingAction.calls] == ["wanted"]
+    assert len(executions(db, workflow_id)) == 1

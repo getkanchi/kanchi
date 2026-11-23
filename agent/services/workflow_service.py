@@ -33,6 +33,10 @@ from services.workflow_conditions import (  # noqa: F401 (re-exported for caller
 
 logger = logging.getLogger(__name__)
 
+# Execution rows that mean the workflow's actions ran (or are running). Rows written for
+# skipped events ("circuit_open", "rate_limited") are history only: the hourly limit and the
+# circuit breaker never count them, so skipping cannot extend a limit.
+COUNTED_STATUSES = ("running", "completed", "failed")
 INTERRUPTED_MESSAGE = "Interrupted: Kanchi stopped before this execution finished"
 
 
@@ -147,7 +151,17 @@ class WorkflowService:
     def is_circuit_breaker_open(
         self, workflow: WorkflowDefinition, context: dict[str, Any]
     ) -> CircuitBreakerState:
-        """Check whether the circuit breaker should prevent execution."""
+        """Check whether the circuit breaker should prevent execution.
+
+        The breaker groups executions by a context value (``context_field``, else root_id
+        for task triggers and the hostname for worker triggers). It is **open** for a group
+        while that group has ``max_executions`` executions that ran within the last
+        ``window_seconds``; matching events are then skipped and recorded as
+        ``circuit_open``. Skips are not executions, so they never keep it open. It
+        **half-opens** when the oldest of those executions leaves the window: the next
+        event runs, and the breaker opens again only if that brings the group back to the
+        limit. It is **closed** while the group is below the limit.
+        """
         config = workflow.circuit_breaker
         if not config or not config.enabled:
             return CircuitBreakerState(is_open=False)
@@ -164,6 +178,7 @@ class WorkflowService:
                 WorkflowExecutionDB.workflow_id == workflow.id,
                 WorkflowExecutionDB.circuit_breaker_key == key,
                 WorkflowExecutionDB.triggered_at >= window_start,
+                WorkflowExecutionDB.status.in_(COUNTED_STATUSES),
             )
         )
         recent_count = recent.count()
@@ -397,6 +412,13 @@ class WorkflowService:
     def can_execute_workflow(self, workflow_id: str) -> tuple[bool, str | None]:
         """Check the cooldown and the hourly limit.
 
+        - Cooldown: after an execution starts, the workflow does not run again for
+          ``cooldown_seconds``.
+        - Hourly limit: at most ``max_executions_per_hour`` executions that ran (running,
+          completed or failed) in any rolling 60 minutes; 0 or empty means no limit.
+
+        Matching events refused here are skipped without an execution row.
+
         Returns:
             (can_execute, reason)
         """
@@ -425,6 +447,7 @@ class WorkflowService:
                     and_(
                         WorkflowExecutionDB.workflow_id == workflow_id,
                         WorkflowExecutionDB.triggered_at >= one_hour_ago,
+                        WorkflowExecutionDB.status.in_(COUNTED_STATUSES),
                     )
                 )
                 .count()
@@ -476,6 +499,10 @@ class WorkflowService:
         )
 
         self.session.add(execution_db)
+        # The cooldown runs from the start of an execution.
+        self.session.query(WorkflowDB).filter_by(id=workflow_id).update(
+            {WorkflowDB.last_executed_at: now}, synchronize_session=False
+        )
         self.session.commit()
 
         return execution_db.id
@@ -523,7 +550,6 @@ class WorkflowService:
             return
 
         workflow_db.execution_count += 1
-        workflow_db.last_executed_at = datetime.now(UTC)
 
         if success:
             workflow_db.success_count += 1
