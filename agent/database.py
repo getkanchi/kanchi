@@ -25,7 +25,9 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.dialects import mysql
+from sqlalchemy.engine import Connection, Dialect, Engine
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -35,6 +37,8 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 from sqlalchemy.pool import NullPool
+from sqlalchemy.sql.compiler import SQLCompiler
+from sqlalchemy.sql.expression import ColumnElement
 
 
 class Base(DeclarativeBase):
@@ -54,8 +58,12 @@ class UTCDateTime(TypeDecorator[datetime]):
     Comparing such a value with ``datetime.now(UTC)`` raises ``TypeError``, and a value
     written with a non-UTC offset is silently shifted. This type converts every bound
     value to UTC (naive values are taken as UTC) and makes every loaded value aware
-    UTC, on all three databases. The DDL is unchanged (``DateTime(timezone=True)``),
-    so no migration is needed.
+    UTC, on all three databases.
+
+    The column is ``DateTime(timezone=True)`` (``timestamptz`` on PostgreSQL) except on
+    MySQL, where it is ``DATETIME(6)``: a plain ``DATETIME`` has no fractional seconds and
+    rounds every value to the nearest second, so events within one second lose their
+    order and runtimes computed from timestamps are wrong.
     """
 
     impl = DateTime
@@ -63,6 +71,11 @@ class UTCDateTime(TypeDecorator[datetime]):
 
     def __init__(self) -> None:
         super().__init__(timezone=True)
+
+    def load_dialect_impl(self, dialect: Dialect):
+        if dialect.name in ("mysql", "mariadb"):
+            return dialect.type_descriptor(mysql.DATETIME(fsp=6))
+        return dialect.type_descriptor(DateTime(timezone=True))
 
     def process_bind_param(self, value, dialect):
         if isinstance(value, datetime):
@@ -73,6 +86,28 @@ class UTCDateTime(TypeDecorator[datetime]):
         if isinstance(value, datetime):
             return as_utc(value)
         return value
+
+
+class CurrentTimestamp(ColumnElement[datetime]):
+    """``CURRENT_TIMESTAMP`` as a server default for a ``UTCDateTime`` column.
+
+    MySQL refuses ``DATETIME(6) DEFAULT CURRENT_TIMESTAMP``: the default must carry the
+    column's precision, ``CURRENT_TIMESTAMP(6)``.
+    """
+
+    inherit_cache = True
+    type = DateTime(timezone=True)
+
+
+@compiles(CurrentTimestamp)
+def _compile_current_timestamp(element: CurrentTimestamp, compiler: SQLCompiler, **kw) -> str:
+    return "CURRENT_TIMESTAMP"
+
+
+@compiles(CurrentTimestamp, "mysql")
+@compiles(CurrentTimestamp, "mariadb")
+def _compile_current_timestamp_mysql(element: CurrentTimestamp, compiler: SQLCompiler, **kw) -> str:
+    return "CURRENT_TIMESTAMP(6)"
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -848,10 +883,10 @@ class AppSettingDB(Base):
     description: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(
-        UTCDateTime(), default=utc_now, server_default=text("CURRENT_TIMESTAMP")
+        UTCDateTime(), default=utc_now, server_default=CurrentTimestamp()
     )
     updated_at: Mapped[datetime] = mapped_column(
-        UTCDateTime(), default=utc_now, onupdate=utc_now, server_default=text("CURRENT_TIMESTAMP")
+        UTCDateTime(), default=utc_now, onupdate=utc_now, server_default=CurrentTimestamp()
     )
 
     __table_args__ = (

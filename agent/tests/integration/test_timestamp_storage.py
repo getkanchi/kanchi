@@ -1,13 +1,55 @@
-"""Kanchi's PostgreSQL and MySQL sessions run in UTC, whatever the server's own setting.
+"""Timestamps keep their microseconds, and sessions run in UTC, on every database.
 
 Runs on SQLite, or on the database KANCHI_TEST_DATABASE_URL names (see conftest.py).
+On MySQL a DATETIME without a precision rounded every value to the second; migration
+dfbf8a47aa12 widens the columns of an existing database to DATETIME(6).
 """
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
+from sqlalchemy.dialects import mysql
 
-from database import AppSettingDB, create_database_engine
+from database import AppSettingDB, TaskEventDB, create_database_engine
+
+
+def test_every_timestamp_column_keeps_microseconds(migrated_database_url):
+    engine = create_database_engine(migrated_database_url)
+    try:
+        inspector = inspect(engine)
+        dialect = engine.dialect.name
+        for table in inspector.get_table_names():
+            for column in inspector.get_columns(table):
+                column_type = column["type"]
+                if dialect in ("mysql", "mariadb") and isinstance(column_type, mysql.DATETIME):
+                    assert column_type.fsp == 6, (table, column["name"])
+    finally:
+        engine.dispose()
+
+
+def test_events_within_one_second_keep_their_order(migrated_database_url):
+    first = datetime(2024, 1, 1, 12, 0, 17, 968_000, tzinfo=UTC)
+    second = first + timedelta(milliseconds=20)
+    engine = create_database_engine(migrated_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                TaskEventDB.__table__.insert(),
+                [
+                    {"task_id": "order-2", "event_type": "task-succeeded", "timestamp": second},
+                    {"task_id": "order-1", "event_type": "task-started", "timestamp": first},
+                ],
+            )
+        with engine.connect() as connection:
+            rows = connection.execute(
+                select(TaskEventDB.task_id, TaskEventDB.timestamp)
+                .where(TaskEventDB.task_id.in_(["order-1", "order-2"]))
+                .order_by(TaskEventDB.timestamp)
+            ).all()
+    finally:
+        engine.dispose()
+
+    assert rows == [("order-1", first), ("order-2", second)]
 
 
 def test_server_default_timestamp_is_utc(migrated_database_url):

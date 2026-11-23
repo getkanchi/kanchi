@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from config import Config
 from database import (
     Base,
+    CurrentTimestamp,
     UTCDateTime,
     compare_server_default,
     create_database_engine,
@@ -44,9 +45,18 @@ target_metadata = Base.metadata
 
 
 def render_item(type_, obj, autogen_context):
-    """Render the models' UTCDateTime as the plain column type it stands for."""
+    """Render the models' own types as the plain column types they stand for.
+
+    A migration must not import the models, which change after it is written.
+    """
     if type_ == "type" and isinstance(obj, UTCDateTime):
-        return "sa.DateTime(timezone=True)"
+        autogen_context.imports.add("from sqlalchemy.dialects import mysql")
+        return 'sa.DateTime(timezone=True).with_variant(mysql.DATETIME(fsp=6), "mysql")'
+    if type_ == "server_default" and isinstance(getattr(obj, "arg", None), CurrentTimestamp):
+        # Right for SQLite and PostgreSQL. MySQL refuses it on a DATETIME(6) column and
+        # needs CURRENT_TIMESTAMP(6): add that branch to the migration by hand (the
+        # MySQL migration check in CI fails without it).
+        return 'sa.text("CURRENT_TIMESTAMP")'
     return False
 
 
