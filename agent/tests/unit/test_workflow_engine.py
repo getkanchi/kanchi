@@ -6,6 +6,7 @@ end through the real engine, executor, action executor and database.
 
 import asyncio
 import logging
+import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -53,9 +54,14 @@ def recording_action(monkeypatch):
 
 @pytest.fixture
 def db(tmp_path):
-    manager = DatabaseManager(f"sqlite:///{tmp_path / 'engine.db'}")
+    # A file, not :memory:, because the worker thread opens its own connections.
+    # KANCHI_TEST_DATABASE_URL runs these tests on PostgreSQL or MySQL instead.
+    url = os.environ.get("KANCHI_TEST_DATABASE_URL") or f"sqlite:///{tmp_path / 'engine.db'}"
+    manager = DatabaseManager(url)
+    Base.metadata.drop_all(manager.engine)
     Base.metadata.create_all(manager.engine)
     yield manager
+    Base.metadata.drop_all(manager.engine)
     manager.engine.dispose()
 
 
