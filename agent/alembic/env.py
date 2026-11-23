@@ -2,14 +2,20 @@ import os
 import sys
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import pool
 
 # Add parent directory to path to import our models
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # Import our models and config
 from config import Config
-from database import Base, UTCDateTime, compare_server_default, migration_lock
+from database import (
+    Base,
+    UTCDateTime,
+    compare_server_default,
+    create_database_engine,
+    migration_lock,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -75,7 +81,7 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = create_engine(database_url, poolclass=pool.NullPool)
+    connectable = create_database_engine(database_url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection, migration_lock(connection):
         context.configure(

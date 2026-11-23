@@ -22,9 +22,11 @@ EXTERNAL_DATABASE = bool(TEST_DATABASE_URL) and not TEST_DATABASE_URL.startswith
 
 def empty_database(database_url: str) -> None:
     """Drop every table, alembic_version included, so the migrations start from nothing."""
-    from sqlalchemy import MetaData, create_engine
+    from sqlalchemy import MetaData
 
-    engine = create_engine(database_url)
+    from database import create_database_engine
+
+    engine = create_database_engine(database_url)
     try:
         metadata = MetaData()
         metadata.reflect(engine)

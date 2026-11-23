@@ -7,9 +7,9 @@ import importlib.util
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import inspect, text
 
-from database import Base, compare_server_default
+from database import Base, compare_server_default, create_database_engine
 from tests.integration.conftest import (
     AGENT_DIR,
     alembic,
@@ -23,7 +23,7 @@ DROP_REDUNDANT_INDEXES = (
 
 
 def test_upgrade_head_creates_every_model_table(migrated_database_url):
-    engine = create_engine(migrated_database_url)
+    engine = create_database_engine(migrated_database_url)
     try:
         tables = set(inspect(engine).get_table_names())
     finally:
@@ -39,7 +39,7 @@ def test_models_match_the_migrated_schema(migrated_database_url):
     # constraints. Tests that use create_all() would otherwise run against a schema no
     # deployment has, and the next `alembic revision --autogenerate` would pick up the
     # difference as unrelated changes.
-    engine = create_engine(migrated_database_url)
+    engine = create_database_engine(migrated_database_url)
     try:
         with engine.connect() as connection:
             context = MigrationContext.configure(
@@ -65,7 +65,7 @@ def _alembic(database_url: str, *args: str) -> None:
 
 
 def _index_names(database_url: str) -> set[str | None]:
-    engine = create_engine(database_url)
+    engine = create_database_engine(database_url)
     try:
         inspector = inspect(engine)
         return {
@@ -91,7 +91,7 @@ def test_redundant_indexes_migration_downgrades_and_upgrades(tmp_path):
     assert redundant <= _index_names(url)
 
     # A database that already lacks one of the indexes still upgrades.
-    engine = create_engine(url)
+    engine = create_database_engine(url)
     on_table = " ON task_events" if engine.dialect.name in ("mysql", "mariadb") else ""
     with engine.begin() as connection:
         connection.execute(text(f"DROP INDEX idx_active_tasks{on_table}"))

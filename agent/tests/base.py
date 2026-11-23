@@ -2,10 +2,17 @@ import os
 import unittest
 from datetime import UTC, datetime
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from database import Base, RetryRelationshipDB, TaskEventDB, TaskLatestDB, WorkerEventDB, as_utc
+from database import (
+    Base,
+    RetryRelationshipDB,
+    TaskEventDB,
+    TaskLatestDB,
+    WorkerEventDB,
+    as_utc,
+    create_database_engine,
+)
 from models import TaskEvent
 
 
@@ -17,7 +24,7 @@ class DatabaseTestCase(unittest.TestCase):
         # KANCHI_TEST_DATABASE_URL runs the same tests on PostgreSQL or MySQL (an empty scratch
         # database; every test creates and drops all tables).
         url = os.environ.get("KANCHI_TEST_DATABASE_URL") or "sqlite:///:memory:"
-        self.engine = create_engine(url, echo=False)
+        self.engine = create_database_engine(url, echo=False)
         Base.metadata.create_all(self.engine)
         SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
         self.session: Session = SessionLocal()

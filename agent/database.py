@@ -25,7 +25,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -964,6 +964,49 @@ def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
         cursor.close()
 
 
+def _use_utc_session(dbapi_connection, _connection_record, dialect_name: str) -> None:
+    """Make a new PostgreSQL or MySQL connection run in UTC.
+
+    The server's own setting decides otherwise, and it is often the host's local zone.
+    On PostgreSQL the session time zone decides how a value converts between
+    ``timestamp`` and ``timestamptz`` (a comparison or an insert across the two), and
+    on MySQL it decides what ``CURRENT_TIMESTAMP`` writes into a ``DATETIME``, which
+    Kanchi reads back as UTC. The statement is committed at once: a ``SET`` inside a
+    transaction that the pool later rolls back would be undone.
+    """
+    if dialect_name == "postgresql":
+        statement = "SET TIME ZONE 'UTC'"
+    elif dialect_name in ("mysql", "mariadb"):
+        statement = "SET time_zone = '+00:00'"
+    else:
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(statement)
+    finally:
+        cursor.close()
+    dbapi_connection.commit()
+
+
+def create_database_engine(database_url: str, **kwargs: Any) -> Engine:
+    """Create an engine whose PostgreSQL and MySQL connections use UTC sessions.
+
+    Every engine that touches a Kanchi database (the app, the migrations, the tests)
+    goes through here, so all of them see the same time zone.
+    """
+    engine = create_engine(database_url, **kwargs)
+    dialect_name = engine.dialect.name
+    if dialect_name != "sqlite":
+        event.listen(
+            engine,
+            "connect",
+            lambda dbapi_connection, record: _use_utc_session(
+                dbapi_connection, record, dialect_name
+            ),
+        )
+    return engine
+
+
 class DatabaseManager:
     """Manage database connections and sessions."""
 
@@ -974,7 +1017,7 @@ class DatabaseManager:
         if is_sqlite:
             # Use NullPool to create a new connection per thread
             # This prevents thread-safety issues and segfaults with SQLite
-            self.engine = create_engine(
+            self.engine = create_database_engine(
                 database_url,
                 poolclass=NullPool,  # No connection pooling - new connection per use
                 pool_pre_ping=True,
@@ -988,7 +1031,7 @@ class DatabaseManager:
             )
             event.listen(self.engine, "connect", _configure_sqlite_connection)
         else:
-            self.engine = create_engine(
+            self.engine = create_database_engine(
                 database_url,
                 pool_size=20,
                 max_overflow=30,
