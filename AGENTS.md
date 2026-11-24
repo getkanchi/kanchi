@@ -19,7 +19,8 @@ Run these from the repository root before you commit. Times are for a warm machi
 | UI behaviour | `make e2e` (Playwright against a mocked API, starts its own dev server, no Docker) | ~1 min |
 | Ingest, auth, anything end to end | `make test-e2e` (real Redis, worker, backend and UI; needs Docker or a local `redis-server`) | ~1–3 min |
 | Migrations or SQL | `scripts/ci/smoke-database.sh "sqlite:////tmp/k.db"`, and the same with a PostgreSQL and a MySQL URL if you have them | ~10 s each |
-| SQL in a service | `cd agent && KANCHI_TEST_DATABASE_URL=postgresql+psycopg://... .venv/bin/pytest` runs the unit tests on that database (an empty scratch one) instead of in-memory SQLite | ~25 s |
+| SQL in a service, models, migrations | `cd agent && KANCHI_TEST_DATABASE_URL=postgresql+psycopg://... .venv/bin/pytest` (or `mysql+pymysql://...`) runs the whole backend suite on that database: the unit tests instead of in-memory SQLite, and the migration, drift and API integration tests instead of their own SQLite files. Use an empty scratch database; the tests drop every table in it | ~30–90 s |
+| A migration on a database with data | `agent/.venv/bin/python scripts/ci/upgrade-path.py URL --events 20000` builds the schema `main` ships, fills every table, upgrades with timings, checks rows and timestamp instants, downgrades and upgrades again. Empty database, or `--reset` | ~5–60 s |
 | Types (informational) | `cd agent && .venv/bin/mypy .` | ~5 s |
 
 - `make` uses `agent/.venv` when it exists, otherwise `poetry run`.
@@ -111,12 +112,17 @@ ruff.toml                  lint and format settings for all Python in the repo
 - **Three databases must keep working:** SQLite (default), PostgreSQL and MySQL. Avoid
   dialect-specific SQL, or branch on the dialect for all three. Every schema change needs an Alembic
   migration in the same commit as the model change: `tests/integration/test_migrations.py` migrates
-  a fresh SQLite file and fails on any difference from the models (types, nullability, server
-  defaults, indexes, constraints), and `alembic check` reports none. SQLite cannot see one
-  difference: on PostgreSQL, `task_events.timestamp`, `task_events.orphaned_at`,
-  `worker_events.timestamp` and `retry_relationships.created_at`/`updated_at` are
-  `timestamp without time zone`, while the models declare every timestamp with a time zone, so
-  autogenerate against PostgreSQL proposes altering them; do not keep that by accident.
+  a fresh database and fails on any difference from the models (types, nullability, server
+  defaults, indexes, constraints), and `alembic check` reports none. It runs on SQLite, and CI
+  runs it on PostgreSQL and MySQL too. Alembic does not compare a MySQL `DATETIME`'s precision;
+  `tests/integration/test_timestamp_storage.py` checks that.
+- **Use the column types in `database.py`, not the plain ones:** `UTCDateTime()` for timestamps
+  (`DATETIME(6)` on MySQL, whose `DATETIME` rounds to the second), `LONG_TEXT` for text
+  (`MEDIUMTEXT` on MySQL, whose `TEXT` holds 64 KB), `DOUBLE_FLOAT` for floats (MySQL's `FLOAT` is
+  single precision), and `CurrentTimestamp()` as a timestamp server default. Create engines with
+  `create_database_engine()`: it pins PostgreSQL and MySQL sessions to UTC and writes JSON
+  without escaping non-ASCII text. MySQL's default collation compares case- and
+  accent-insensitively (`'Foo' = 'foo'`); SQLite and PostgreSQL do not.
 - **Configuration is read when `config` is first imported.** Most `Config` fields are frozen at
   import; `Config.from_env()` does not re-read them. In tests, construct `Config(...)` explicitly
   (see `tests/integration/test_api_smoke.py`), and run migrations in a subprocess with
@@ -137,7 +143,11 @@ DATABASE_URL=sqlite:////tmp/scratch.db .venv/bin/alembic revision --autogenerate
 .venv/bin/alembic current
 ```
 
-Then run `scripts/ci/smoke-database.sh` on a fresh database (PostgreSQL and MySQL too if you can).
+Then run `scripts/ci/smoke-database.sh` on a fresh database (PostgreSQL and MySQL too if you can),
+and `scripts/ci/upgrade-path.py` for a migration that rewrites a table: it reports how long each
+migration takes on a filled database. Every start runs the migrations under a lock (a PostgreSQL
+advisory lock, MySQL `GET_LOCK`, a `<file>.migration-lock` file lock on SQLite), so concurrent
+starts wait for each other.
 
 ## API types for the frontend
 
