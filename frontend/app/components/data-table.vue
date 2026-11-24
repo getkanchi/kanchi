@@ -35,7 +35,7 @@ import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vu
 import TaskActionActivityButton from '~/components/tasks/TaskActionActivityButton.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
-import type { RerunPreflightResponseDTO } from '~/services/apiClient'
+import type { RerunPreflightResponse } from '~/services/apiClient'
 
 const props = defineProps<{
   columns: ColumnDef<TData, TValue>[]
@@ -101,11 +101,11 @@ const liveTitle = computed(() => ({
 const taskActionsStore = useTaskActionsStore()
 const currentRetryTaskId = ref<string | null>(null)
 const singleRerunDialogOpen = ref(false)
-const singleRerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const singleRerunPreflight = ref<RerunPreflightResponse | null>(null)
 const selectedTaskIds = ref(new Set<string>())
 const bulkAction = ref<BulkTaskAction>('rerun')
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const handleSearch = (value: string) => {
   searchInput.value = value

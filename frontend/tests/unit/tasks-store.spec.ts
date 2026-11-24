@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 
 const api = vi.hoisted(() => ({
   getRecentEvents: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock('~/services/apiClient', async importOriginal => ({
   useApiService: () => api,
 }))
 
-function taskEvent(taskId: string, overrides: Partial<TaskEventResponse> = {}): TaskEventResponse {
+function taskEvent(taskId: string, overrides: Partial<TaskEvent> = {}): TaskEvent {
   return {
     task_id: taskId,
     task_name: 'billing.tasks.SendInvoice',
@@ -23,11 +23,11 @@ function taskEvent(taskId: string, overrides: Partial<TaskEventResponse> = {}): 
     hostname: 'celery@worker-1',
     routing_key: 'default',
     ...overrides,
-  } as TaskEventResponse
+  } as TaskEvent
 }
 
 /** Load a page of events through the mocked API, the way the dashboard does. */
-async function loadPage(events: TaskEventResponse[], { page = 0, limit = 3, total = events.length } = {}) {
+async function loadPage(events: TaskEvent[], { page = 0, limit = 3, total = events.length } = {}) {
   const store = useTasksStore()
   store.paginationParams.page = page
   store.paginationParams.limit = limit

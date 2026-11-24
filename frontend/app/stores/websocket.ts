@@ -2,13 +2,14 @@ import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useAuthStore } from './auth'
 import { useTasksStore } from './tasks'
-import { useWorkersStore, type WorkerEventMessage } from './workers'
+import { useWorkersStore } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
 import { useBackendUrls } from '~/composables/useBackendUrls'
 import { LiveConnection, type ConnectionStatus, type SocketLike } from '~/utils/liveConnection'
-import type { TaskActionDetailDTO, TaskEventResponse, TaskProgressEventResponse, TaskStepsEventResponse } from '~/services/apiClient'
+import type { TaskActionDetail, TaskEvent, TaskProgressEvent } from '~/services/apiClient'
+import type { TaskStepsEvent, WorkerEvent } from '~/types/live'
 
 export interface WebSocketMessage {
   type: string
@@ -67,10 +68,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const { authEnabled, isAuthenticated, accessToken, configLoading } = storeToRefs(authStore)
 
   const connectedHandlers = new Set<ConnectedHandler>()
-  const taskEventHandlers = new Set<(event: TaskEventResponse) => void>()
+  const taskEventHandlers = new Set<(event: TaskEvent) => void>()
 
   /** Run `handler` for every task-* event (a page that shows one task listens here). */
-  function onTaskEvent(handler: (event: TaskEventResponse) => void) {
+  function onTaskEvent(handler: (event: TaskEvent) => void) {
     taskEventHandlers.add(handler)
     return () => {
       taskEventHandlers.delete(handler)
@@ -159,20 +160,20 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (typeof eventType !== 'string') return
 
     if (eventType.startsWith('task-')) {
-      const event = message as unknown as TaskEventResponse
+      const event = message as unknown as TaskEvent
       tasksStore.handleLiveEvent(event)
       orphanTasksStore.updateFromLiveEvent(event)
       failedTasksStore.updateFromLiveEvent(event)
       taskActionsStore.handleTaskLifecycleEvent(event)
       for (const handler of taskEventHandlers) handler(event)
     } else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
-      tasksStore.handleProgressLiveEvent(message as unknown as TaskProgressEventResponse | TaskStepsEventResponse)
+      tasksStore.handleProgressLiveEvent(message as unknown as TaskProgressEvent | TaskStepsEvent)
     } else if (eventType === 'kanchi-task-action') {
-      const action = message as unknown as TaskActionDetailDTO
+      const action = message as unknown as TaskActionDetail
       taskActionsStore.handleLiveEvent(action)
       failedTasksStore.updateFromTaskAction(action)
     } else if (eventType.startsWith('worker-')) {
-      workersStore.updateFromLiveEvent(message as unknown as WorkerEventMessage)
+      workersStore.updateFromLiveEvent(message as unknown as WorkerEvent)
     }
   }
 

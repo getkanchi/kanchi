@@ -12,7 +12,7 @@ import {
 } from '~/components/ui/command'
 import { Badge } from '~/components/ui/badge'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import { useApiService, type RerunPreflightResponseDTO, type TaskEventResponse } from '~/services/apiClient'
+import { useApiService, type RerunPreflightResponse, type TaskEvent } from '~/services/apiClient'
 import { describeRequestError } from '~/utils/requestError'
 
 /**
@@ -40,11 +40,11 @@ const lookupInput = ref<HTMLInputElement | null>(null)
 const taskIdQuery = ref('')
 const lookupState = ref<'idle' | 'searching' | 'found' | 'missing' | 'error'>('idle')
 const lookupError = ref('')
-const foundTask = ref<TaskEventResponse | null>(null)
+const foundTask = ref<TaskEvent | null>(null)
 
-const rerunTask = ref<TaskEventResponse | null>(null)
+const rerunTask = ref<TaskEvent | null>(null)
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const onDashboard = computed(() => route.path === '/')
 

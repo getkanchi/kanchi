@@ -199,7 +199,7 @@ import { storeToRefs } from 'pinia'
 import { useAuthStore } from '~/stores/auth'
 import { useSessionStore } from '~/stores/session'
 import { useApiService } from '~/services/apiClient'
-import type { AuthProvider, LoginResponseDTO } from '~/services/apiClient'
+import type { AuthProvider, LoginResponse } from '~/services/apiClient'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import AuthTextField from '~/components/ui/text-field/AuthTextField.vue'
@@ -327,7 +327,7 @@ async function completeOAuth(data: { type: string, payload?: unknown }) {
     }
 
     try {
-      await authStore.handleOAuthLogin(payload as LoginResponseDTO)
+      await authStore.handleOAuthLogin(payload as LoginResponse)
       await router.push('/')
     } catch (err: any) {
       console.error('[Auth] Failed to process OAuth payload:', err)

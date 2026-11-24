@@ -465,7 +465,7 @@ import SearchInput from '~/components/SearchInput.vue'
 import { IconButton, Select } from '~/components/common'
 import TaskDetailsSection from '~/components/common/TaskDetailsSection.vue'
 import { ChevronDown, ChevronRight, Loader2, ChevronsLeft, ChevronLeft, ChevronsRight, CheckCircle2 } from 'lucide-vue-next'
-import type { TaskEventResponse, RerunPreflightResponseDTO } from '~/services/apiClient'
+import type { TaskEvent, RerunPreflightResponse } from '~/services/apiClient'
 import type { RequestErrorInfo } from '~/utils/requestError'
 import { useTaskStatus } from '~/composables/useTaskStatus'
 import type { ParsedFilter } from '~/composables/useFilterParser'
@@ -475,16 +475,16 @@ import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
 
 const props = withDefaults(defineProps<{
   title: string
-  tasks: TaskEventResponse[]
+  tasks: TaskEvent[]
   status?: 'success' | 'warning' | 'error' | 'info'
   isLoading?: boolean
   showLookbackSelector?: boolean
   lookbackHours?: number | null
   primaryLabel: string
   secondaryLabel?: string
-  recentField?: keyof TaskEventResponse
+  recentField?: keyof TaskEvent
   recentWindowMinutes?: number
-  timeField?: keyof TaskEventResponse
+  timeField?: keyof TaskEvent
   limit?: number
   showException?: boolean
   emptyStateTitle: string
@@ -525,7 +525,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  'item-action': [task: TaskEventResponse]
+  'item-action': [task: TaskEvent]
   'lookback-change': [hours: number]
 }>()
 
@@ -542,7 +542,7 @@ const isCollapsed = ref(true)
 const selectedTaskIds = ref(new Set<string>())
 const bulkAction = ref<BulkTaskAction>('rerun')
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const summaryColumnCount = 5
 
@@ -557,8 +557,8 @@ const totalCount = computed(() => visibleTasks.value.length)
 const shouldHideCard = computed(() => props.hideWhenEmpty && totalCount.value === 0
   && (dataState.value === 'ready' || dataState.value === 'loading'))
 
-type ResolvableTask = TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
-const resolutionState = (task: TaskEventResponse) => {
+type ResolvableTask = TaskEvent & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
+const resolutionState = (task: TaskEvent) => {
   const candidate = task as ResolvableTask
   return {
     resolved: Boolean(candidate.resolved),
@@ -577,11 +577,11 @@ const sortedTasks = computed(() => {
 })
 
 // Filter helper functions - must be defined before filteredTasks computed
-const getTaskStatusValue = (task: TaskEventResponse) => {
+const getTaskStatusValue = (task: TaskEvent) => {
   return task.is_orphan ? 'ORPHANED' : eventTypeToStatus(task.event_type || 'unknown')
 }
 
-const matchesSearch = (task: TaskEventResponse) => {
+const matchesSearch = (task: TaskEvent) => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) return true
 
@@ -607,7 +607,7 @@ const matchesSearch = (task: TaskEventResponse) => {
   )
 }
 
-const getFieldCandidates = (task: TaskEventResponse, field: string): string[] => {
+const getFieldCandidates = (task: TaskEvent, field: string): string[] => {
   switch (field) {
     case 'state': {
       const status = getTaskStatusValue(task)
@@ -626,7 +626,7 @@ const getFieldCandidates = (task: TaskEventResponse, field: string): string[] =>
   }
 }
 
-const applyFilter = (task: TaskEventResponse, filter: ParsedFilter) => {
+const applyFilter = (task: TaskEvent, filter: ParsedFilter) => {
   const candidates = getFieldCandidates(task, filter.field).map(value => value.toLowerCase())
   if (candidates.length === 0) {
     candidates.push('')
@@ -655,7 +655,7 @@ const applyFilter = (task: TaskEventResponse, filter: ParsedFilter) => {
   }
 }
 
-const matchesFilters = (task: TaskEventResponse) => {
+const matchesFilters = (task: TaskEvent) => {
   if (activeFilters.value.length === 0) return true
   return activeFilters.value.every(filter => applyFilter(task, filter))
 }
@@ -911,40 +911,40 @@ const handleLookbackSelectString = (value: string | number) => {
   }
 }
 
-const isActionLoading = (task: TaskEventResponse) => {
+const isActionLoading = (task: TaskEvent) => {
   return props.itemActionLoadingIds?.includes(task.task_id) ?? false
 }
 
-const isActionDisabled = (task: TaskEventResponse) => {
+const isActionDisabled = (task: TaskEvent) => {
   return props.itemActionDisabledIds?.includes(task.task_id) ?? false
 }
 
-const handleItemAction = (task: TaskEventResponse) => {
+const handleItemAction = (task: TaskEvent) => {
   if (!props.itemActionLabel || isActionDisabled(task)) {
     return
   }
   emit('item-action', task)
 }
 
-const taskTimestamp = (task: TaskEventResponse): string | null => {
+const taskTimestamp = (task: TaskEvent): string | null => {
   const field = props.timeField ?? 'timestamp'
   const raw = task[field] as string | undefined | null
   return raw ?? task.timestamp ?? null
 }
 
-const statusVariant = (task: TaskEventResponse) => {
+const statusVariant = (task: TaskEvent) => {
   return getStatusVariant(getTaskStatusValue(task))
 }
 
-const statusLabel = (task: TaskEventResponse) => {
+const statusLabel = (task: TaskEvent) => {
   return formatStatus(getTaskStatusValue(task))
 }
 
-const hasRuntime = (task: TaskEventResponse) => {
+const hasRuntime = (task: TaskEvent) => {
   return task.runtime !== undefined && task.runtime !== null && !Number.isNaN(Number(task.runtime))
 }
 
-const runtimeDisplay = (task: TaskEventResponse) => {
+const runtimeDisplay = (task: TaskEvent) => {
   if (task.runtime === undefined || task.runtime === null) {
     return '-'
   }

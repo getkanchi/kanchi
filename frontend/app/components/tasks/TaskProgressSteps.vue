@@ -61,12 +61,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check } from 'lucide-vue-next'
-import type { TaskProgressSnapshotResponse, TaskProgressEventResponse } from '~/services/apiClient'
+import type { TaskProgressSnapshot, TaskProgressEvent } from '~/services/apiClient'
 
 type StepStatus = 'completed' | 'active' | 'pending'
 
 const props = defineProps<{
-  snapshot?: TaskProgressSnapshotResponse | null
+  snapshot?: TaskProgressSnapshot | null
 }>()
 
 const orderedSteps = computed(() => {
@@ -80,7 +80,7 @@ const orderedSteps = computed(() => {
 
 const latestByStep = computed(() => {
   const history = props.snapshot?.history || []
-  const map = new Map<string, TaskProgressEventResponse>()
+  const map = new Map<string, TaskProgressEvent>()
 
   for (const entry of history) {
     if (!entry.step_key) continue
@@ -101,7 +101,7 @@ const latestByStep = computed(() => {
 
 const latestStepEvent = computed(() => {
   const history = props.snapshot?.history || []
-  let latest: TaskProgressEventResponse | null = null
+  let latest: TaskProgressEvent | null = null
   let latestTs = -1
 
   for (const entry of history) {

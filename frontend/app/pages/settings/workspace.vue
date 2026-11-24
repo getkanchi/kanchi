@@ -397,11 +397,11 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Input } from '~/components/ui/input'
 import { Label } from '~/components/ui/label'
 import { useConfigStore } from '~/stores/config'
-import type { DataRetentionConfigDTO, RetentionCleanupResponseDTO, RetentionScheduleConfigDTO } from '~/services/apiClient'
+import type { DataRetentionConfig, RetentionCleanupResponse, RetentionScheduleConfig } from '~/services/apiClient'
 
 const configStore = useConfigStore()
 
-const retentionFields: Array<{ key: keyof DataRetentionConfigDTO, label: string, description: string }> = [
+const retentionFields: Array<{ key: keyof DataRetentionConfig, label: string, description: string }> = [
   {
     key: 'task_successful_days',
     label: 'Successful task history',
@@ -419,7 +419,7 @@ const retentionFields: Array<{ key: keyof DataRetentionConfigDTO, label: string,
   },
 ]
 
-const retentionForm = reactive<DataRetentionConfigDTO>({
+const retentionForm = reactive<DataRetentionConfig>({
   task_successful_days: 14,
   task_unsuccessful_days: 30,
   worker_events_days: 30,
@@ -427,7 +427,7 @@ const retentionForm = reactive<DataRetentionConfigDTO>({
   task_daily_stats_days: 365,
   inactive_sessions_days: 30,
 })
-const scheduleForm = reactive<RetentionScheduleConfigDTO>({
+const scheduleForm = reactive<RetentionScheduleConfig>({
   enabled: false,
   preset: 'daily',
   hour: 3,
@@ -442,7 +442,7 @@ const saveMessage = ref('')
 const saveStatus = ref<'success' | 'error' | ''>('')
 const cleanupRunning = ref(false)
 const cleanupMode = ref<'dry' | 'live' | null>(null)
-const cleanupResult = ref<RetentionCleanupResponseDTO | null>(null)
+const cleanupResult = ref<RetentionCleanupResponse | null>(null)
 const cleanupError = ref('')
 const savedRetentionSnapshot = ref('')
 const savedScheduleSnapshot = ref('')
@@ -513,7 +513,7 @@ function formatTwoDigit(value: number) {
   return String(value).padStart(2, '0')
 }
 
-function normalizeRetentionConfig(config: DataRetentionConfigDTO): Required<DataRetentionConfigDTO> {
+function normalizeRetentionConfig(config: DataRetentionConfig): Required<DataRetentionConfig> {
   const workerEventsDays = Number(config.worker_events_days ?? 30)
   return {
     task_successful_days: Number(config.task_successful_days ?? 14),
@@ -525,7 +525,7 @@ function normalizeRetentionConfig(config: DataRetentionConfigDTO): Required<Data
   }
 }
 
-function normalizeScheduleConfig(config: RetentionScheduleConfigDTO): Record<string, boolean | number | string> {
+function normalizeScheduleConfig(config: RetentionScheduleConfig): Record<string, boolean | number | string> {
   const enabled = Boolean(config.enabled)
   const preset = config.preset ?? 'daily'
   const normalized: Record<string, boolean | number | string> = {

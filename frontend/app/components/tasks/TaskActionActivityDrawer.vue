@@ -24,7 +24,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '~/components/ui/sh
 import { useLogger } from '~/services/logger'
 import { cn } from '~/lib/utils'
 import TaskActionOutcomeBadge from './TaskActionOutcomeBadge.vue'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 
 const taskActionsStore = useTaskActionsStore()
 const logger = useLogger()
@@ -98,7 +98,7 @@ const activityMetrics = computed(() => {
   ]
 })
 
-function taskStatusMeta(task: TaskEventResponse | null | undefined) {
+function taskStatusMeta(task: TaskEvent | null | undefined) {
   if (!task) {
     return { label: 'Pending', variant: 'pending' as const }
   }

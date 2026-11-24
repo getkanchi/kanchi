@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 import { FAILED_TASKS_LIMIT } from '~/stores/failedTasks'
 
 const api = vi.hoisted(() => ({
@@ -14,14 +14,14 @@ vi.mock('~/services/apiClient', async importOriginal => ({
   useApiService: () => api,
 }))
 
-function failure(taskId: string, minutesAgo: number): TaskEventResponse {
+function failure(taskId: string, minutesAgo: number): TaskEvent {
   return {
     task_id: taskId,
     task_name: 'billing.capture',
     event_type: 'task-failed',
     timestamp: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     hostname: 'celery@a',
-  } as TaskEventResponse
+  } as TaskEvent
 }
 
 describe('failed tasks store', () => {

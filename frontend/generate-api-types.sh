@@ -42,25 +42,7 @@ else
   (
     cd "$AGENT_DIR"
     DATABASE_URL="sqlite:///$work_dir/unused.db" AUTH_ENABLED=false DEVELOPMENT_MODE=false \
-      LOG_LEVEL=WARNING "${python_cmd[@]}" -c '
-import json, sys
-from app import create_app
-
-def widen_any(node):
-    # `Any | None` is {"anyOf": [{}, {"type": "null"}]}; the generator turns that into
-    # `null`, so drop the anyOf and leave an empty schema, which becomes `any`.
-    if isinstance(node, dict):
-        if any(option == {} for option in node.get("anyOf", [])):
-            del node["anyOf"]
-        for value in node.values():
-            widen_any(value)
-    elif isinstance(node, list):
-        for value in node:
-            widen_any(value)
-    return node
-
-json.dump(widen_any(create_app().openapi()), sys.stdout, indent=2)
-' >"$schema"
+      LOG_LEVEL=WARNING "${python_cmd[@]}" "$FRONTEND_DIR/scripts/openapi-schema.py" >"$schema"
   )
 fi
 

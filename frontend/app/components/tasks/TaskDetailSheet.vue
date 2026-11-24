@@ -368,7 +368,7 @@ import { Badge } from '~/components/ui/badge'
 import IconButton from '~/components/common/IconButton.vue'
 import FailureCard from '~/components/FailureCard.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { RerunPreflightResponseDTO, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEventResponse } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent } from '~/services/apiClient'
 
 interface Props {
   isOpen: boolean
@@ -386,14 +386,14 @@ const apiService = useApiService()
 const stats = ref<TaskRegistryStats | null>(null)
 const timeline = ref<TaskTimelineResponse | null>(null)
 const trend = ref<any | null>(null)
-const failures = ref<TaskEventResponse[]>([])
+const failures = ref<TaskEvent[]>([])
 const failuresExpanded = ref(true)
 const showAllFailures = ref(false)
 
 // Rerun dialog state
 const currentRerunTaskId = ref<string | null>(null)
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 const currentRerunTask = computed(() => {
   if (!currentRerunTaskId.value) return null
   return failures.value.find(failure => failure.task_id === currentRerunTaskId.value) ?? null

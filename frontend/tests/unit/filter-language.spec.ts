@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 
 // One table drives the parser round trip and the live-event matcher, so the
 // two halves of the filter language are checked against the same inputs.
@@ -13,7 +13,7 @@ const event = {
   timestamp: '2026-11-28T10:00:00Z',
   args: ['inv-42'],
   kwargs: { retry: true },
-} as TaskEventResponse
+} as TaskEvent
 
 interface Case {
   input: string
@@ -98,7 +98,7 @@ describe('filter language', () => {
   })
 
   it('treats an orphaned event as ORPHANED whatever its event type', () => {
-    const orphan = { ...event, event_type: 'task-started', is_orphan: true } as TaskEventResponse
+    const orphan = { ...event, event_type: 'task-started', is_orphan: true } as TaskEvent
     expect(matchesFilter(orphan, parseFilter('state:ORPHANED')!)).toBe(true)
     expect(matchesFilter(orphan, parseFilter('state:RUNNING')!)).toBe(false)
   })

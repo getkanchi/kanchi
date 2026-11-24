@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
-import type { TaskActionDetailDTO, TaskEventResponse } from '../services/apiClient'
+import type { TaskActionDetail, TaskEvent } from '../services/apiClient'
 
 const DEFAULT_LOOKBACK_HOURS = 24
 const MIN_LOOKBACK_HOURS = 1
@@ -26,7 +26,7 @@ function parseTimestamp(timestamp?: string | null): number | null {
 export const useFailedTasksStore = defineStore('failedTasks', () => {
   const apiService = useApiService()
 
-  const failedTasks = ref<TaskEventResponse[]>([])
+  const failedTasks = ref<TaskEvent[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
   /** When the list last came from the backend; null until the first success. */
@@ -41,7 +41,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
   const isTruncated = computed(() => failedTasks.value.length >= FAILED_TASKS_LIMIT)
   const latestFailedTask = computed(() => failedTasks.value[0] || null)
 
-  function sortTasks(tasks: TaskEventResponse[]): TaskEventResponse[] {
+  function sortTasks(tasks: TaskEvent[]): TaskEvent[] {
     return [...tasks].sort((a, b) => {
       const aTime = parseTimestamp(a.timestamp) ?? 0
       const bTime = parseTimestamp(b.timestamp) ?? 0
@@ -49,7 +49,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     })
   }
 
-  function setTasks(tasks: TaskEventResponse[]) {
+  function setTasks(tasks: TaskEvent[]) {
     failedTasks.value = sortTasks(tasks).slice(0, FAILED_TASKS_LIMIT)
   }
 
@@ -61,7 +61,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     })
   }
 
-  function upsertFailedTask(task: TaskEventResponse) {
+  function upsertFailedTask(task: TaskEvent) {
     if (!task.task_id) {
       return
     }
@@ -90,11 +90,11 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
+      } as TaskEvent & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
-  function shouldExclude(task: TaskEventResponse): boolean {
+  function shouldExclude(task: TaskEvent): boolean {
     if (task.has_retries) {
       return true
     }
@@ -173,7 +173,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     }
   }
 
-  function updateFromLiveEvent(event: TaskEventResponse) {
+  function updateFromLiveEvent(event: TaskEvent) {
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
 
@@ -210,7 +210,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     }
   }
 
-  function updateFromTaskAction(action: TaskActionDetailDTO) {
+  function updateFromTaskAction(action: TaskActionDetail) {
     if (action.action_type !== 'rerun' || !Array.isArray(action.items)) {
       return
     }

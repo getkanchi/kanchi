@@ -22,11 +22,11 @@ import RerunInputEditor from './RerunInputEditor.vue'
 import { containsTruncatedValue } from '~/utils/payload'
 import type {
   RerunKind,
-  RerunPreflightItemDTO,
-  RerunPreflightResponseDTO,
-  RerunSubmitItemDTO,
-  TaskActionDetailDTO,
-  TaskEventResponse,
+  RerunPreflightItem,
+  RerunPreflightResponse,
+  RerunSubmitItem,
+  TaskActionDetail,
+  TaskEvent,
 } from '~/services/apiClient'
 
 interface DraftSnapshot {
@@ -43,8 +43,8 @@ interface ReviewDraft extends DraftSnapshot {
 const props = withDefaults(defineProps<{
   open: boolean
   taskIds: string[]
-  tasks?: TaskEventResponse[]
-  preflight?: RerunPreflightResponseDTO | null
+  tasks?: TaskEvent[]
+  preflight?: RerunPreflightResponse | null
   isLoading?: boolean
   isPreflighting?: boolean
 }>(), {
@@ -57,7 +57,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:open': [open: boolean]
   'preflight': []
-  'submitted': [detail: TaskActionDetailDTO]
+  'submitted': [detail: TaskActionDetail]
   'cancel': []
 }>()
 
@@ -154,7 +154,7 @@ watch(() => props.preflight, (preflight) => {
       || null
 }, { deep: true })
 
-function makeDraft(item: RerunPreflightItemDTO): ReviewDraft {
+function makeDraft(item: RerunPreflightItem): ReviewDraft {
   return {
     args: clone(item.baseline?.args || []),
     kwargs: clone(item.baseline?.kwargs || {}),
@@ -172,12 +172,12 @@ function stable(value: any) {
   return JSON.stringify(value)
 }
 
-function taskFor(item: RerunPreflightItemDTO | null) {
+function taskFor(item: RerunPreflightItem | null) {
   if (!item) return null
   return item.task || taskMap.value.get(item.task_id) || null
 }
 
-function statusMeta(task: TaskEventResponse | null) {
+function statusMeta(task: TaskEvent | null) {
   if (!task) return { label: 'Unknown', variant: 'outline' as const }
   if (task.is_orphan) return { label: 'Orphaned', variant: 'orphaned' as const }
   const status = eventTypeToStatus(task.event_type || 'unknown')
@@ -213,13 +213,13 @@ function updateInputs(taskId: string, args: any[], kwargs: Record<string, any>) 
   applySnapshot(taskId, { args, kwargs, skipped: draft.skipped })
 }
 
-function toggleSkip(item: RerunPreflightItemDTO) {
+function toggleSkip(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft || item.review_state !== 'repairable' || items.value.length === 1) return
   applySnapshot(item.task_id, { args: draft.args, kwargs: draft.kwargs, skipped: !draft.skipped })
 }
 
-function resetTask(item: RerunPreflightItemDTO) {
+function resetTask(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft) return
   applySnapshot(item.task_id, {
@@ -254,23 +254,23 @@ function isDraftValid(draft: ReviewDraft) {
     && !containsTruncatedValue(draft.kwargs)
 }
 
-function hasInputChanges(item: RerunPreflightItemDTO, draft: ReviewDraft) {
+function hasInputChanges(item: RerunPreflightItem, draft: ReviewDraft) {
   return stable(item.baseline.args) !== stable(draft.args)
     || stable(item.baseline.kwargs) !== stable(draft.kwargs)
 }
 
-function isItemDirty(item: RerunPreflightItemDTO) {
+function isItemDirty(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft) return false
   return draft.skipped || hasInputChanges(item, draft)
 }
 
-function rerunKind(item: RerunPreflightItemDTO, draft: ReviewDraft): RerunKind {
+function rerunKind(item: RerunPreflightItem, draft: ReviewDraft): RerunKind {
   if (item.review_state === 'repairable') return 'repaired_override'
   return hasInputChanges(item, draft) ? 'edited_override' : 'replay'
 }
 
-function itemBadge(item: RerunPreflightItemDTO) {
+function itemBadge(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (item.review_state === 'blocked') return { label: 'Cannot rerun', variant: 'destructive' as const }
   if (draft?.skipped) return { label: 'Skipped by you', variant: 'pending' as const }
@@ -306,12 +306,12 @@ function requestClose() {
   emit('cancel')
 }
 
-function effectiveInputsText(item: RerunPreflightItemDTO) {
+function effectiveInputsText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   return JSON.stringify({ args: draft?.args || [], kwargs: draft?.kwargs || {} }, null, 2)
 }
 
-function inputDiffText(item: RerunPreflightItemDTO) {
+function inputDiffText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   const diff = {
     args: !draft || stable(item.baseline.args) === stable(draft.args)
@@ -324,7 +324,7 @@ function inputDiffText(item: RerunPreflightItemDTO) {
   return JSON.stringify(diff, null, 2)
 }
 
-function celerySnippetText(item: RerunPreflightItemDTO) {
+function celerySnippetText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft || !item.target.task_name) return ''
   const queue = item.target.queue || item.target.routing_key || 'default'
@@ -346,7 +346,7 @@ function pythonLiteral(value: any): string {
 async function submitReview() {
   if (!canSubmit.value) return
   submitError.value = null
-  const payload: RerunSubmitItemDTO[] = items.value.map((item) => {
+  const payload: RerunSubmitItem[] = items.value.map((item) => {
     const draft = drafts.value[item.task_id]
     if (item.review_state === 'blocked') {
       return {

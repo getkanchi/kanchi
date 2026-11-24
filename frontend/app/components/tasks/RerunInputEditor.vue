@@ -6,14 +6,14 @@ import { Input } from '~/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import CodemirrorJsonEditor from './CodemirrorJsonEditor.client.vue'
 import JsonValueEditor from './JsonValueEditor.vue'
-import type { RerunInputIssueDTO } from '~/services/apiClient'
+import type { RerunInputIssue } from '~/services/apiClient'
 
 const props = withDefaults(defineProps<{
   args: any[]
   kwargs: Record<string, any>
   baselineArgs: any[]
   baselineKwargs: Record<string, any>
-  issues?: RerunInputIssueDTO[]
+  issues?: RerunInputIssue[]
   disabled?: boolean
 }>(), {
   issues: () => [],

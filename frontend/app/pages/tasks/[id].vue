@@ -712,7 +712,7 @@ import PayloadTruncationNotice from '~/components/PayloadTruncationNotice.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'
-import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
 import { useCopy } from '~/composables/useCopy'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import { describeRequestError, type RequestErrorInfo, type RequestErrorKind } from '~/utils/requestError'
@@ -721,10 +721,10 @@ const route = useRoute()
 const tasksStore = useTasksStore()
 const taskActionsStore = useTaskActionsStore()
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
-const task = ref<TaskEventResponse | null>(null)
-const allEvents = ref<TaskEventResponse[]>([])
+const task = ref<TaskEvent | null>(null)
+const allEvents = ref<TaskEvent[]>([])
 const isLoading = ref(true)
 /** Why the task could not be shown at all. */
 const loadError = ref<{ kind: 'not-found' | RequestErrorKind, title: string, detail: string } | null>(null)
@@ -783,7 +783,7 @@ function getEventVariant(eventType: string): BadgeVariants['variant'] {
   return getStatusVariant(status)
 }
 
-function sortNewestFirst(events: TaskEventResponse[]) {
+function sortNewestFirst(events: TaskEvent[]) {
   return [...events].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
 }
 

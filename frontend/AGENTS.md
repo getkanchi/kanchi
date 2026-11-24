@@ -10,7 +10,7 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (161); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (120); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
@@ -63,7 +63,7 @@ app/
   composables/    filter parser and matcher, time formatting, backend URLs, ...
   plugins/        auth.client.ts loads the auth config and session before the app renders
   middleware/     auth.global.ts
-  types/          hand-written types (workflow, task registry, worker extras)
+  types/          hand-written types: live.ts (WebSocket messages), workflow.ts
   src/types/api.ts  generated from the backend OpenAPI schema; never edit by hand
 tests/
   unit/           Vitest
@@ -76,8 +76,14 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
 ## Talking to the backend
 
 - `services/apiClient.ts` wraps the generated client from
-  `src/types/api.ts`. Many methods still call `this.api.request({ path })`
-  directly and return `any`; prefer the generated methods and types.
+  `src/types/api.ts` and re-exports the generated types under their schema
+  names (`TaskEvent`, `TaskActionDetail`, `RerunPreflightResponse`, ...).
+  Every method calls a generated method; only the workflow and action-config
+  methods still use `this.api.request({ path })` and return `any`. Declare a
+  type by hand only for a response the backend's schema leaves undescribed
+  (`TaskResolution`, `OAuthAuthorization`, `TaskTrendSummary`, health) and
+  say so next to it. Path segments go through `encodeURIComponent` there,
+  because the generated client does not escape them.
 - URLs come from `composables/useBackendUrls.ts`. By default the API is the
   page's own origin and the WebSocket is `/ws`. FastAPI injects
   `window.__KANCHI_BACKEND_URLS__` when it serves the build; the sandbox

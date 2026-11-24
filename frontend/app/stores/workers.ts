@@ -1,22 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
-import type { TaskEventResponse, WorkerInfo } from '../services/apiClient'
+import type { TaskEvent, WorkerInfo } from '../services/apiClient'
+import type { WorkerEvent } from '~/types/live'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
-
-/** A worker event as the backend broadcasts it (agent/models.py WorkerEvent). */
-export interface WorkerEventMessage {
-  event_type: string
-  hostname: string
-  timestamp?: string
-  active?: number | null
-  processed?: number | null
-  loadavg?: number[] | null
-  freq?: number | null
-  sw_ident?: string | null
-  sw_ver?: string | null
-  sw_sys?: string | null
-}
 
 function statusForEvent(eventType: string): 'online' | 'offline' | null {
   if (eventType === 'worker-offline') return 'offline'
@@ -35,7 +22,6 @@ export const useWorkersStore = defineStore('workers', () => {
   const apiService = useApiService()
 
   const workers = ref<WorkerInfo[]>([])
-  const recentWorkerEvents = ref<any[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
   /** Why the last fetch of the list failed; null after a successful fetch. */
@@ -98,19 +84,6 @@ export const useWorkersStore = defineStore('workers', () => {
     }
   }
 
-  async function fetchRecentWorkerEvents(limit = 50) {
-    try {
-      isLoading.value = true
-      error.value = null
-      recentWorkerEvents.value = await apiService.getRecentWorkerEvents(limit)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch worker events'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
-
   function getWorkerByHostname(hostname: string): WorkerInfo | undefined {
     return workersByHostname.value.get(hostname)
   }
@@ -133,12 +106,12 @@ export const useWorkersStore = defineStore('workers', () => {
    * store has not loaded yet is added. Events older than what the store already
    * has for that worker are ignored.
    */
-  function updateFromLiveEvent(event: WorkerEventMessage) {
+  function updateFromLiveEvent(event: WorkerEvent) {
     if (!event.hostname) return
 
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
-    const taskEventForMatching = { hostname: event.hostname, queue: null } as unknown as TaskEventResponse
+    const taskEventForMatching = { hostname: event.hostname, queue: null } as unknown as TaskEvent
     if (!matchesEnvironment(taskEventForMatching, environmentStore.activeEnvironment)) {
       return
     }
@@ -149,7 +122,16 @@ export const useWorkersStore = defineStore('workers', () => {
 
     const status = statusForEvent(event.event_type) ?? existing?.status ?? 'online'
     const next: WorkerInfo = {
-      ...(existing ?? { hostname: event.hostname, active_tasks: 0, processed_tasks: 0 }),
+      ...(existing ?? {
+        hostname: event.hostname,
+        active_tasks: 0,
+        processed_tasks: 0,
+        sw_ident: null,
+        sw_ver: null,
+        sw_sys: null,
+        loadavg: null,
+        freq: null,
+      }),
       hostname: event.hostname,
       status,
       timestamp: event.timestamp ?? existing?.timestamp ?? new Date().toISOString(),
@@ -174,7 +156,6 @@ export const useWorkersStore = defineStore('workers', () => {
 
   return {
     workers,
-    recentWorkerEvents,
     isLoading,
     error,
     fetchError,
@@ -189,7 +170,6 @@ export const useWorkersStore = defineStore('workers', () => {
 
     fetchWorkers,
     fetchWorker,
-    fetchRecentWorkerEvents,
     getWorkerByHostname,
     updateWorker,
     updateWorkers,

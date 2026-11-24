@@ -2,13 +2,13 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type {
-  RerunPreflightResponseDTO,
-  RerunSubmitItemDTO,
-  TaskActionDetailDTO,
-  TaskActionListResponseDTO,
-  TaskActionSummaryDTO,
+  RerunPreflightResponse,
+  RerunSubmitItem,
+  TaskActionDetail,
+  TaskActionListResponse,
+  TaskActionSummary,
   TaskActionType,
-  TaskEventResponse,
+  TaskEvent,
 } from '../services/apiClient'
 
 const DISMISSED_KEY = 'kanchi.taskActions.dismissed'
@@ -32,9 +32,9 @@ function saveDismissed(ids: string[]) {
 export const useTaskActionsStore = defineStore('taskActions', () => {
   const apiService = useApiService()
 
-  const actions = ref<TaskActionSummaryDTO[]>([])
+  const actions = ref<TaskActionSummary[]>([])
   const focusedActionId = ref<string | null>(null)
-  const focusedAction = ref<TaskActionDetailDTO | null>(null)
+  const focusedAction = ref<TaskActionDetail | null>(null)
   const isDrawerOpen = ref(false)
   const isLoading = ref(false)
   const isCreating = ref(false)
@@ -53,7 +53,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
 
   const latestAction = computed(() => activeActions.value[0] || null)
 
-  function upsertSummary(summary: TaskActionSummaryDTO) {
+  function upsertSummary(summary: TaskActionSummary) {
     const index = actions.value.findIndex(action => action.id === summary.id)
     const next = index >= 0
       ? actions.value.map((action, idx) => (idx === index ? { ...action, ...summary } : action))
@@ -66,7 +66,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     maxSelectionSize.value = response.max_selection_size || 100
   }
 
-  async function fetchActions(limit = 20): Promise<TaskActionListResponseDTO> {
+  async function fetchActions(limit = 20): Promise<TaskActionListResponse> {
     try {
       isLoading.value = true
       error.value = null
@@ -82,7 +82,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  async function fetchAction(actionId: string): Promise<TaskActionDetailDTO> {
+  async function fetchAction(actionId: string): Promise<TaskActionDetail> {
     try {
       isLoading.value = true
       error.value = null
@@ -100,7 +100,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  async function preflightRerun(taskIds: string[]): Promise<RerunPreflightResponseDTO> {
+  async function preflightRerun(taskIds: string[]): Promise<RerunPreflightResponse> {
     try {
       isPreflighting.value = true
       error.value = null
@@ -115,7 +115,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  async function createAction(actionType: TaskActionType, taskIds: string[]): Promise<TaskActionDetailDTO> {
+  async function createAction(actionType: TaskActionType, taskIds: string[]): Promise<TaskActionDetail> {
     try {
       isCreating.value = true
       error.value = null
@@ -131,7 +131,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  async function submitRerunReview(items: RerunSubmitItemDTO[]): Promise<TaskActionDetailDTO> {
+  async function submitRerunReview(items: RerunSubmitItem[]): Promise<TaskActionDetail> {
     try {
       isCreating.value = true
       error.value = null
@@ -149,7 +149,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
 
   function focusAction(
     actionId: string,
-    options: { detail?: TaskActionDetailDTO, autoOpen?: boolean } = {},
+    options: { detail?: TaskActionDetail, autoOpen?: boolean } = {},
   ) {
     focusedActionId.value = actionId
     if (options.detail) {
@@ -186,7 +186,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskActionDetailDTO) {
+  function handleLiveEvent(event: TaskActionDetail) {
     upsertSummary(event)
     if (focusedActionId.value === event.id) {
       focusedAction.value = event
@@ -198,7 +198,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  function handleTaskLifecycleEvent(event: TaskEventResponse) {
+  function handleTaskLifecycleEvent(event: TaskEvent) {
     if (!focusedAction.value || !event.task_id) return
 
     const matchingItem = focusedAction.value.items.find(item => item.rerun_task_id === event.task_id)

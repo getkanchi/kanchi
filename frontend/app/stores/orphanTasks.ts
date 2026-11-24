@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
-import type { TaskEventResponse } from '../services/apiClient'
+import type { TaskEvent } from '../services/apiClient'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 
 export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const apiService = useApiService()
 
-  const orphanedTasks = ref<TaskEventResponse[]>([])
+  const orphanedTasks = ref<TaskEvent[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
   /** Why the last fetch failed; null after a successful fetch. */
@@ -28,7 +28,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const recentOrphanedTasksCount = computed(() => recentOrphanedTasks.value.length)
 
   const orphanedTasksByHostname = computed(() => {
-    const map = new Map<string, TaskEventResponse[]>()
+    const map = new Map<string, TaskEvent[]>()
     orphanedTasks.value.forEach((task) => {
       const hostname = task.hostname || 'unknown'
       if (!map.has(hostname)) {
@@ -55,22 +55,11 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     }
   }
 
-  async function retryOrphanedTask(taskId: string) {
-    try {
-      error.value = null
-      await apiService.retryTask(taskId)
-      orphanedTasks.value = orphanedTasks.value.filter(task => task.task_id !== taskId)
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to retry orphaned task'
-      throw err
-    }
-  }
-
-  function updateOrphanedTasks(newTasks: TaskEventResponse[]) {
+  function updateOrphanedTasks(newTasks: TaskEvent[]) {
     orphanedTasks.value = newTasks
   }
 
-  function addOrphanedTask(task: TaskEventResponse) {
+  function addOrphanedTask(task: TaskEvent) {
     if (!orphanedTasks.value.find(t => t.task_id === task.task_id)) {
       orphanedTasks.value.push(task)
     }
@@ -85,7 +74,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
+      } as TaskEvent & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
@@ -124,12 +113,12 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
 
-    if (!matchesEnvironment(event as TaskEventResponse, environmentStore.activeEnvironment)) {
+    if (!matchesEnvironment(event as TaskEvent, environmentStore.activeEnvironment)) {
       return
     }
 
     if (event.event_type === 'task-orphaned' && event.task_id) {
-      addOrphanedTask(event as TaskEventResponse)
+      addOrphanedTask(event as TaskEvent)
     } else if (event.event_type === 'task-succeeded' || event.event_type === 'task-failed') {
       removeOrphanedTask(event.task_id)
     }
@@ -148,7 +137,6 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     orphanedTasksByHostname,
 
     fetchOrphanedTasks,
-    retryOrphanedTask,
     updateOrphanedTasks,
     addOrphanedTask,
     removeOrphanedTask,

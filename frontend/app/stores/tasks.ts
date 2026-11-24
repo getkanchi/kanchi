@@ -3,11 +3,12 @@ import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import type {
-  TaskEventResponse,
-  TaskProgressSnapshotResponse,
-  TaskProgressEventResponse,
-  TaskStepsEventResponse,
+  TaskEvent,
+  TaskListPagination,
+  TaskProgressSnapshot,
+  TaskProgressEvent,
 } from '../services/apiClient'
+import type { TaskStepsEvent } from '~/types/live'
 
 export interface TaskFilters {
   search?: string | null
@@ -27,14 +28,7 @@ export interface PaginationParams {
   sort_order: string
 }
 
-export interface PaginationInfo {
-  page: number
-  limit: number
-  total: number
-  total_pages: number
-  has_next: boolean
-  has_prev: boolean
-}
+export type PaginationInfo = TaskListPagination
 
 /** The first event Celery sends for a task; any later event is for a task already counted. */
 const NEW_TASK_EVENTS = new Set(['task-sent', 'task-received'])
@@ -42,9 +36,8 @@ const NEW_TASK_EVENTS = new Set(['task-sent', 'task-received'])
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
 
-  const events = ref<TaskEventResponse[]>([])
-  const activeTasks = ref<TaskEventResponse[]>([])
-  const progressSnapshots = ref<Record<string, TaskProgressSnapshotResponse>>({})
+  const events = ref<TaskEvent[]>([])
+  const progressSnapshots = ref<Record<string, TaskProgressSnapshot>>({})
   const pagination = ref<PaginationInfo>({
     page: 0,
     limit: 10,
@@ -103,13 +96,8 @@ export const useTasksStore = defineStore('tasks', () => {
       const response = await apiService.getRecentEvents(params)
       if (request !== recentEventsRequest) return
 
-      const data = response as any
-      if (data.data && Array.isArray(data.data)) {
-        events.value = data.data
-      }
-      if (data.pagination) {
-        pagination.value = data.pagination
-      }
+      events.value = response.data
+      pagination.value = response.pagination
 
       lastRefreshTime.value = new Date()
       loadedAt.value = lastRefreshTime.value
@@ -127,36 +115,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  async function fetchActiveTasks() {
-    try {
-      isLoading.value = true
-      error.value = null
-      activeTasks.value = await apiService.getActiveTasks()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch active tasks'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  async function rerunTask(taskId: string) {
-    try {
-      error.value = null
-      const result = await apiService.rerunTask(taskId)
-      await fetchRecentEvents()
-      return result
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to rerun task'
-      throw err
-    }
-  }
-
-  async function retryTask(taskId: string) {
-    return rerunTask(taskId)
-  }
-
-  async function getTaskEvents(taskId: string): Promise<TaskEventResponse[]> {
+  async function getTaskEvents(taskId: string): Promise<TaskEvent[]> {
     try {
       error.value = null
       return await apiService.getTaskEvents(taskId)
@@ -166,7 +125,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  async function getTaskProgress(taskId: string): Promise<TaskProgressSnapshotResponse> {
+  async function getTaskProgress(taskId: string): Promise<TaskProgressSnapshot> {
     try {
       error.value = null
       const snapshot = await apiService.getTaskProgress(taskId)
@@ -181,7 +140,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function getProgressSnapshot(taskId: string): TaskProgressSnapshotResponse | undefined {
+  function getProgressSnapshot(taskId: string): TaskProgressSnapshot | undefined {
     return progressSnapshots.value[taskId]
   }
 
@@ -273,7 +232,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskEventResponse) {
+  function handleLiveEvent(event: TaskEvent) {
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
 
@@ -329,7 +288,7 @@ export const useTasksStore = defineStore('tasks', () => {
     lastRefreshTime.value = new Date()
   }
 
-  function handleProgressLiveEvent(event: TaskProgressEventResponse | TaskStepsEventResponse) {
+  function handleProgressLiveEvent(event: TaskProgressEvent | TaskStepsEvent) {
     const taskId = (event as any)?.task_id
     if (!taskId) return
 
@@ -340,8 +299,8 @@ export const useTasksStore = defineStore('tasks', () => {
       latest: null,
     }
 
-    if ((event as TaskProgressEventResponse).event_type === 'kanchi-task-progress') {
-      const progressEvent = event as TaskProgressEventResponse
+    if ((event as TaskProgressEvent).event_type === 'kanchi-task-progress') {
+      const progressEvent = event as TaskProgressEvent
       const latestTs = existing.latest ? new Date(existing.latest.timestamp).getTime() : -1
       const incomingTs = new Date(progressEvent.timestamp).getTime()
       const history = [progressEvent, ...(existing.history || [])].slice(0, 50)
@@ -358,8 +317,8 @@ export const useTasksStore = defineStore('tasks', () => {
       }
     }
 
-    if ((event as TaskStepsEventResponse).event_type === 'kanchi-task-steps') {
-      const stepsEvent = event as TaskStepsEventResponse
+    if ((event as TaskStepsEvent).event_type === 'kanchi-task-steps') {
+      const stepsEvent = event as TaskStepsEvent
       const updated = {
         ...existing,
         steps: stepsEvent.steps || [],
@@ -373,7 +332,6 @@ export const useTasksStore = defineStore('tasks', () => {
 
   return {
     events,
-    activeTasks,
     progressSnapshots,
     pagination,
     isLoading,
@@ -393,9 +351,6 @@ export const useTasksStore = defineStore('tasks', () => {
     paginatedEvents,
 
     fetchRecentEvents,
-    fetchActiveTasks,
-    rerunTask,
-    retryTask,
     getTaskEvents,
     getTaskProgress,
     getProgressSnapshot,

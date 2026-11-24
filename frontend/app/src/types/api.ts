@@ -125,28 +125,28 @@ export interface ActionConfigCreateRequest {
  */
 export interface ActionConfigDefinition {
   /** Id */
-  id?: string | null;
+  id: string | null;
   /** Name */
   name: string;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /** Action Type */
   action_type: string;
   /** Config */
   config: Record<string, any>;
   /** Created At */
-  created_at?: string | null;
+  created_at: string | null;
   /** Updated At */
-  updated_at?: string | null;
+  updated_at: string | null;
   /** Created By */
-  created_by?: string | null;
+  created_by: string | null;
   /**
    * Usage Count
    * @default 0
    */
-  usage_count?: number;
+  usage_count: number;
   /** Last Used At */
-  last_used_at?: string | null;
+  last_used_at: string | null;
 }
 
 /**
@@ -172,9 +172,9 @@ export interface AppConfigSnapshot {
   /** Retention policy for stored operational data. */
   data_retention: DataRetentionConfig;
   /** Automatic retention cleanup schedule. */
-  retention_schedule?: RetentionScheduleConfig;
+  retention_schedule: RetentionScheduleConfig;
   /** Last automatic retention cleanup run status. */
-  retention_last_run?: RetentionLastRun;
+  retention_last_run: RetentionLastRun;
 }
 
 /**
@@ -190,13 +190,13 @@ export interface AppSetting {
    * Value Type
    * @default "string"
    */
-  value_type?: "string" | "number" | "boolean" | "json";
+  value_type: "string" | "number" | "boolean" | "json";
   /** Label */
-  label?: string | null;
+  label: string | null;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /** Category */
-  category?: string | null;
+  category: string | null;
   /**
    * Created At
    * @format date-time
@@ -236,9 +236,9 @@ export interface AuthConfigResponse {
   /** Basic Enabled */
   basic_enabled: boolean;
   /** Oauth Providers */
-  oauth_providers?: string[];
+  oauth_providers: string[];
   /** Allowed Email Patterns */
-  allowed_email_patterns?: string[];
+  allowed_email_patterns: string[];
 }
 
 /**
@@ -254,7 +254,7 @@ export interface AuthTokens {
    * Token Type
    * @default "bearer"
    */
-  token_type?: "bearer";
+  token_type: "bearer";
   /** Expires In */
   expires_in: number;
   /** Refresh Expires In */
@@ -345,42 +345,42 @@ export interface DataRetentionConfig {
    * @max 3650
    * @default 14
    */
-  task_successful_days?: number;
+  task_successful_days: number;
   /**
    * Task Unsuccessful Days
    * @min 1
    * @max 3650
    * @default 30
    */
-  task_unsuccessful_days?: number;
+  task_unsuccessful_days: number;
   /**
    * Worker Events Days
    * @min 1
    * @max 3650
    * @default 30
    */
-  worker_events_days?: number;
+  worker_events_days: number;
   /**
    * Workflow Executions Days
    * @min 1
    * @max 3650
    * @default 30
    */
-  workflow_executions_days?: number;
+  workflow_executions_days: number;
   /**
    * Task Daily Stats Days
    * @min 1
    * @max 3650
    * @default 365
    */
-  task_daily_stats_days?: number;
+  task_daily_stats_days: number;
   /**
    * Inactive Sessions Days
    * @min 1
    * @max 3650
    * @default 30
    */
-  inactive_sessions_days?: number;
+  inactive_sessions_days: number;
 }
 
 /**
@@ -413,21 +413,21 @@ export interface EnvironmentResponse {
   /** Name */
   name: string;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /** Queue Patterns */
-  queue_patterns?: string[];
+  queue_patterns: string[];
   /** Worker Patterns */
-  worker_patterns?: string[];
+  worker_patterns: string[];
   /**
    * Is Active
    * @default false
    */
-  is_active?: boolean;
+  is_active: boolean;
   /**
    * Is Default
    * @default false
    */
-  is_default?: boolean;
+  is_default: boolean;
   /**
    * Created At
    * @format date-time
@@ -472,7 +472,7 @@ export interface LegacyTaskRetryResponse {
    * Status
    * @default "success"
    */
-  status?: "success";
+  status: "success";
   /** Message */
   message: string;
   /** Original Task Id */
@@ -541,16 +541,16 @@ export interface RefreshRequest {
  */
 export interface RerunInputBaseline {
   /** Args */
-  args?: any[];
+  args: any[];
   /** Kwargs */
-  kwargs?: Record<string, any>;
+  kwargs: Record<string, any>;
   /**
    * Source
    * @default "observed_task_inputs"
    */
-  source?: string;
+  source: string;
   /** Source Version */
-  source_version?: string | null;
+  source_version: string | null;
 }
 
 /**
@@ -574,30 +574,30 @@ export interface RerunPreflightItem {
   /** Task Id */
   task_id: string;
   /** Task Name */
-  task_name?: string | null;
+  task_name: string | null;
   /**
    * Ready
    * @default false
    */
-  ready?: boolean;
+  ready: boolean;
   /**
    * Availability state for a manual rerun review item.
    * @default "blocked"
    */
-  review_state?: RerunReviewState;
+  review_state: RerunReviewState;
   /** Reason Code */
-  reason_code?: string | null;
+  reason_code: string | null;
   /** Reason */
-  reason?: string | null;
-  task?: TaskEvent | null;
+  reason: string | null;
+  task: TaskEvent | null;
   /** Starting rerun inputs shown to the user. */
-  baseline?: RerunInputBaseline;
+  baseline: RerunInputBaseline;
   /** Read-only task identity and routing target for manual rerun submission. */
-  target?: RerunSubmissionTarget;
+  target: RerunSubmissionTarget;
   /** Required Replacements */
-  required_replacements?: RerunInputIssue[];
+  required_replacements: RerunInputIssue[];
   /** Fingerprint */
-  fingerprint?: string | null;
+  fingerprint: string | null;
 }
 
 /**
@@ -627,21 +627,21 @@ export interface RerunPreflightResponse {
    * Replayable Count
    * @default 0
    */
-  replayable_count?: number;
+  replayable_count: number;
   /**
    * Repairable Count
    * @default 0
    */
-  repairable_count?: number;
+  repairable_count: number;
   /**
    * Blocked Count
    * @default 0
    */
-  blocked_count?: number;
+  blocked_count: number;
   /** Max Selection Size */
   max_selection_size: number;
   /** Items */
-  items?: RerunPreflightItem[];
+  items: RerunPreflightItem[];
 }
 
 /**
@@ -650,16 +650,16 @@ export interface RerunPreflightResponse {
  */
 export interface RerunSubmissionTarget {
   /** Task Name */
-  task_name?: string | null;
+  task_name: string | null;
   /** Queue */
-  queue?: string | null;
+  queue: string | null;
   /** Routing Key */
-  routing_key?: string | null;
+  routing_key: string | null;
   /** Exchange */
-  exchange?: string | null;
-  queue_source?: RerunQueueSource | null;
+  exchange: string | null;
+  queue_source: RerunQueueSource | null;
   /** Note */
-  note?: string | null;
+  note: string | null;
 }
 
 /**
@@ -706,7 +706,7 @@ export interface RetentionCleanupResponse {
    * Dry Run
    * @default false
    */
-  dry_run?: boolean;
+  dry_run: boolean;
   /**
    * Total Deleted
    * @min 0
@@ -715,7 +715,7 @@ export interface RetentionCleanupResponse {
   /** Retention policy for stored operational data. */
   policy: DataRetentionConfig;
   /** Results */
-  results?: RetentionCleanupResult[];
+  results: RetentionCleanupResult[];
 }
 
 /**
@@ -748,26 +748,26 @@ export interface RetentionLastRun {
    * Status
    * @default "never"
    */
-  status?: "never" | "success" | "error" | "running";
+  status: "never" | "success" | "error" | "running";
   /** Started At */
-  started_at?: string | null;
+  started_at: string | null;
   /** Finished At */
-  finished_at?: string | null;
+  finished_at: string | null;
   /**
    * Total Deleted
    * @min 0
    * @default 0
    */
-  total_deleted?: number;
+  total_deleted: number;
   /**
    * Dry Run
    * @default false
    */
-  dry_run?: boolean;
+  dry_run: boolean;
   /** Error */
-  error?: string | null;
+  error: string | null;
   /** Results */
-  results?: RetentionCleanupResult[];
+  results: RetentionCleanupResult[];
 }
 
 /**
@@ -779,45 +779,45 @@ export interface RetentionScheduleConfig {
    * Enabled
    * @default false
    */
-  enabled?: boolean;
+  enabled: boolean;
   /**
    * Preset
    * @default "daily"
    */
-  preset?: "hourly" | "daily" | "weekly" | "monthly";
+  preset: "hourly" | "daily" | "weekly" | "monthly";
   /**
    * Hour
    * @min 0
    * @max 23
    * @default 3
    */
-  hour?: number;
+  hour: number;
   /**
    * Minute
    * @min 0
    * @max 59
    * @default 0
    */
-  minute?: number;
+  minute: number;
   /**
    * Weekday
    * @min 0
    * @max 6
    * @default 0
    */
-  weekday?: number;
+  weekday: number;
   /**
    * Month Day
    * @min 1
    * @max 31
    * @default 1
    */
-  month_day?: number;
+  month_day: number;
   /**
    * Timezone
    * @default "UTC"
    */
-  timezone?: "UTC";
+  timezone: "UTC";
 }
 
 /**
@@ -830,11 +830,11 @@ export interface StepDefinition {
   /** Label */
   label: string;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /** Total */
-  total?: number | null;
+  total: number | null;
   /** Order */
-  order?: number | null;
+  order: number | null;
 }
 
 /**
@@ -872,66 +872,66 @@ export interface TaskActionDetail {
   /** Overall persisted status for a task action. */
   status: TaskActionStatus;
   /** Initiated By User Id */
-  initiated_by_user_id?: string | null;
+  initiated_by_user_id: string | null;
   /** Initiated By */
-  initiated_by?: string | null;
+  initiated_by: string | null;
   /**
    * Initiated By Current Session
    * @default false
    */
-  initiated_by_current_session?: boolean;
+  initiated_by_current_session: boolean;
   /**
    * Created At
    * @format date-time
    */
   created_at: string;
   /** Started At */
-  started_at?: string | null;
+  started_at: string | null;
   /** Completed At */
-  completed_at?: string | null;
+  completed_at: string | null;
   /** Original Task Ids */
-  original_task_ids?: string[];
+  original_task_ids: string[];
   /**
    * Selection Size
    * @default 0
    */
-  selection_size?: number;
+  selection_size: number;
   /**
    * Item Total
    * @default 0
    */
-  item_total?: number;
+  item_total: number;
   /**
    * Item Changed
    * @default 0
    */
-  item_changed?: number;
+  item_changed: number;
   /**
    * Item Noop
    * @default 0
    */
-  item_noop?: number;
+  item_noop: number;
   /**
    * Item Created
    * @default 0
    */
-  item_created?: number;
+  item_created: number;
   /**
    * Item Skipped
    * @default 0
    */
-  item_skipped?: number;
+  item_skipped: number;
   /**
    * Item Failed
    * @default 0
    */
-  item_failed?: number;
+  item_failed: number;
   /** Summary */
-  summary?: Record<string, any>;
+  summary: Record<string, any>;
   /** Items */
-  items?: TaskActionItem[];
+  items: TaskActionItem[];
   /** Rerun Lifecycle Counts */
-  rerun_lifecycle_counts?: Record<string, number>;
+  rerun_lifecycle_counts: Record<string, number>;
 }
 
 /**
@@ -946,31 +946,31 @@ export interface TaskActionItem {
   /** Original Task Id */
   original_task_id: string;
   /** Original Task Name */
-  original_task_name?: string | null;
+  original_task_name: string | null;
   /** Per-task outcome for a task action item. */
   outcome: TaskActionItemOutcome;
   /** Reason Code */
-  reason_code?: string | null;
+  reason_code: string | null;
   /** Reason */
-  reason?: string | null;
+  reason: string | null;
   /** Rerun Task Id */
-  rerun_task_id?: string | null;
+  rerun_task_id: string | null;
   /** Rerun Task Name */
-  rerun_task_name?: string | null;
-  rerun_task?: TaskEvent | null;
+  rerun_task_name: string | null;
+  rerun_task: TaskEvent | null;
   /** Attempted Task Id */
-  attempted_task_id?: string | null;
+  attempted_task_id: string | null;
   /** Submitted Args */
-  submitted_args?: any[] | null;
+  submitted_args: any[] | null;
   /** Submitted Kwargs */
-  submitted_kwargs?: Record<string, any> | null;
-  rerun_kind?: RerunKind | null;
+  submitted_kwargs: Record<string, any> | null;
+  rerun_kind: RerunKind | null;
   /** Skip Category */
-  skip_category?: string | null;
+  skip_category: string | null;
   /** Review Fingerprint */
-  review_fingerprint?: string | null;
+  review_fingerprint: string | null;
   /** Target Queue */
-  target_queue?: string | null;
+  target_queue: string | null;
   /**
    * Created At
    * @format date-time
@@ -1006,62 +1006,62 @@ export interface TaskActionSummary {
   /** Overall persisted status for a task action. */
   status: TaskActionStatus;
   /** Initiated By User Id */
-  initiated_by_user_id?: string | null;
+  initiated_by_user_id: string | null;
   /** Initiated By */
-  initiated_by?: string | null;
+  initiated_by: string | null;
   /**
    * Initiated By Current Session
    * @default false
    */
-  initiated_by_current_session?: boolean;
+  initiated_by_current_session: boolean;
   /**
    * Created At
    * @format date-time
    */
   created_at: string;
   /** Started At */
-  started_at?: string | null;
+  started_at: string | null;
   /** Completed At */
-  completed_at?: string | null;
+  completed_at: string | null;
   /** Original Task Ids */
-  original_task_ids?: string[];
+  original_task_ids: string[];
   /**
    * Selection Size
    * @default 0
    */
-  selection_size?: number;
+  selection_size: number;
   /**
    * Item Total
    * @default 0
    */
-  item_total?: number;
+  item_total: number;
   /**
    * Item Changed
    * @default 0
    */
-  item_changed?: number;
+  item_changed: number;
   /**
    * Item Noop
    * @default 0
    */
-  item_noop?: number;
+  item_noop: number;
   /**
    * Item Created
    * @default 0
    */
-  item_created?: number;
+  item_created: number;
   /**
    * Item Skipped
    * @default 0
    */
-  item_skipped?: number;
+  item_skipped: number;
   /**
    * Item Failed
    * @default 0
    */
-  item_failed?: number;
+  item_failed: number;
   /** Summary */
-  summary?: Record<string, any>;
+  summary: Record<string, any>;
 }
 
 /**
@@ -1080,47 +1080,47 @@ export interface TaskDailyStatsResponse {
    * Total Executions
    * @default 0
    */
-  total_executions?: number;
+  total_executions: number;
   /**
    * Succeeded
    * @default 0
    */
-  succeeded?: number;
+  succeeded: number;
   /**
    * Failed
    * @default 0
    */
-  failed?: number;
+  failed: number;
   /**
    * Pending
    * @default 0
    */
-  pending?: number;
+  pending: number;
   /**
    * Retried
    * @default 0
    */
-  retried?: number;
+  retried: number;
   /**
    * Revoked
    * @default 0
    */
-  revoked?: number;
+  revoked: number;
   /**
    * Orphaned
    * @default 0
    */
-  orphaned?: number;
+  orphaned: number;
   /** Avg Runtime */
-  avg_runtime?: number | null;
+  avg_runtime: number | null;
   /** Min Runtime */
-  min_runtime?: number | null;
+  min_runtime: number | null;
   /** Max Runtime */
-  max_runtime?: number | null;
+  max_runtime: number | null;
   /** First Execution */
-  first_execution?: string | null;
+  first_execution: string | null;
   /** Last Execution */
-  last_execution?: string | null;
+  last_execution: string | null;
 }
 
 /**
@@ -1140,104 +1140,104 @@ export interface TaskEvent {
    */
   timestamp: string;
   /** Args */
-  args?: any[];
+  args: any[];
   /** Kwargs */
-  kwargs?: Record<string, any>;
+  kwargs: Record<string, any>;
   /**
    * Retries
    * @default 0
    */
-  retries?: number;
+  retries: number;
   /** Eta */
-  eta?: string | null;
+  eta: string | null;
   /** Expires */
-  expires?: string | null;
+  expires: string | null;
   /** Hostname */
-  hostname?: string | null;
+  hostname: string | null;
   /** Worker Name */
-  worker_name?: string | null;
+  worker_name: string | null;
   /** Queue */
-  queue?: string | null;
+  queue: string | null;
   /**
    * Exchange
    * @default ""
    */
-  exchange?: string;
+  exchange: string;
   /**
    * Routing Key
    * @default "default"
    */
-  routing_key?: string;
+  routing_key: string;
   /** Root Id */
-  root_id?: string | null;
+  root_id: string | null;
   /** Parent Id */
-  parent_id?: string | null;
+  parent_id: string | null;
   /** Result */
-  result?: any;
+  result: any;
   /** Runtime */
-  runtime?: number | null;
+  runtime: number | null;
   /** Exception */
-  exception?: string | null;
+  exception: string | null;
   /** Traceback */
-  traceback?: string | null;
-  retry_of?: TaskEvent | null;
+  traceback: string | null;
+  retry_of: TaskEvent | null;
   /** Retried By */
-  retried_by?: TaskEvent[];
+  retried_by: TaskEvent[];
   /**
    * Is Retry
    * @default false
    */
-  is_retry?: boolean;
+  is_retry: boolean;
   /**
    * Has Retries
    * @default false
    */
-  has_retries?: boolean;
+  has_retries: boolean;
   /**
    * Retry Count
    * @default 0
    */
-  retry_count?: number;
-  rerun_of?: TaskEvent | null;
+  retry_count: number;
+  rerun_of: TaskEvent | null;
   /** Rerun By */
-  rerun_by?: TaskEvent[];
+  rerun_by: TaskEvent[];
   /**
    * Is Rerun
    * @default false
    */
-  is_rerun?: boolean;
+  is_rerun: boolean;
   /**
    * Has Reruns
    * @default false
    */
-  has_reruns?: boolean;
+  has_reruns: boolean;
   /**
    * Rerun Count
    * @default 0
    */
-  rerun_count?: number;
+  rerun_count: number;
   /**
    * Is Orphan
    * @default false
    */
-  is_orphan?: boolean;
+  is_orphan: boolean;
   /** Orphaned At */
-  orphaned_at?: string | null;
+  orphaned_at: string | null;
   /**
    * Resolved
    * @default false
    */
-  resolved?: boolean;
+  resolved: boolean;
   /** Resolved By */
-  resolved_by?: string | null;
+  resolved_by: string | null;
   /** Resolved At */
-  resolved_at?: string | null;
+  resolved_at: string | null;
   /** Submitted Rerun Args */
-  submitted_rerun_args?: any[] | null;
+  submitted_rerun_args: any[] | null;
   /** Submitted Rerun Kwargs */
-  submitted_rerun_kwargs?: Record<string, any> | null;
+  submitted_rerun_kwargs: Record<string, any> | null;
   /** Submitted Rerun Kind */
-  submitted_rerun_kind?: string | null;
+  submitted_rerun_kind: string | null;
 }
 
 /**
@@ -1251,7 +1251,7 @@ export interface TaskIssueConfig {
    * @max 168
    * @default 24
    */
-  lookback_hours?: number;
+  lookback_hours: number;
 }
 
 /** TaskListPagination */
@@ -1297,16 +1297,16 @@ export interface TaskProgressEvent {
    */
   timestamp: string;
   /** Step Key */
-  step_key?: string | null;
+  step_key: string | null;
   /** Message */
-  message?: string | null;
+  message: string | null;
   /** Meta */
-  meta?: Record<string, any> | null;
+  meta: Record<string, any> | null;
   /**
    * Event Type
    * @default "kanchi-task-progress"
    */
-  event_type?: "kanchi-task-progress";
+  event_type: "kanchi-task-progress";
 }
 
 /**
@@ -1316,11 +1316,11 @@ export interface TaskProgressEvent {
 export interface TaskProgressSnapshot {
   /** Task Id */
   task_id: string;
-  latest?: TaskProgressEvent | null;
+  latest: TaskProgressEvent | null;
   /** Steps */
-  steps?: StepDefinition[];
+  steps: StepDefinition[];
   /** History */
-  history?: TaskProgressEvent[];
+  history: TaskProgressEvent[];
 }
 
 /**
@@ -1333,11 +1333,11 @@ export interface TaskRegistryResponse {
   /** Name */
   name: string;
   /** Human Readable Name */
-  human_readable_name?: string | null;
+  human_readable_name: string | null;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /** Tags */
-  tags?: string[];
+  tags: string[];
   /**
    * Created At
    * @format date-time
@@ -1371,31 +1371,31 @@ export interface TaskRegistryStats {
    * Total Executions
    * @default 0
    */
-  total_executions?: number;
+  total_executions: number;
   /**
    * Succeeded
    * @default 0
    */
-  succeeded?: number;
+  succeeded: number;
   /**
    * Failed
    * @default 0
    */
-  failed?: number;
+  failed: number;
   /**
    * Pending
    * @default 0
    */
-  pending?: number;
+  pending: number;
   /**
    * Retried
    * @default 0
    */
-  retried?: number;
+  retried: number;
   /** Avg Runtime */
-  avg_runtime?: number | null;
+  avg_runtime: number | null;
   /** Last Execution */
-  last_execution?: string | null;
+  last_execution: string | null;
 }
 
 /**
@@ -1448,22 +1448,22 @@ export interface TimelineBucket {
    * Total Executions
    * @default 0
    */
-  total_executions?: number;
+  total_executions: number;
   /**
    * Succeeded
    * @default 0
    */
-  succeeded?: number;
+  succeeded: number;
   /**
    * Failed
    * @default 0
    */
-  failed?: number;
+  failed: number;
   /**
    * Retried
    * @default 0
    */
-  retried?: number;
+  retried: number;
 }
 
 /**
@@ -1489,9 +1489,9 @@ export interface UserInfo {
   /** Provider */
   provider: string;
   /** Name */
-  name?: string | null;
+  name: string | null;
   /** Avatar Url */
-  avatar_url?: string | null;
+  avatar_url: string | null;
 }
 
 /**
@@ -1502,9 +1502,9 @@ export interface UserSessionResponse {
   /** Session Id */
   session_id: string;
   /** Active Environment Id */
-  active_environment_id?: string | null;
+  active_environment_id: string | null;
   /** Preferences */
-  preferences?: Record<string, any>;
+  preferences: Record<string, any>;
   /**
    * Created At
    * @format date-time
@@ -1560,22 +1560,22 @@ export interface WorkerInfo {
    * Active Tasks
    * @default 0
    */
-  active_tasks?: number;
+  active_tasks: number;
   /**
    * Processed Tasks
    * @default 0
    */
-  processed_tasks?: number;
+  processed_tasks: number;
   /** Sw Ident */
-  sw_ident?: string | null;
+  sw_ident: string | null;
   /** Sw Ver */
-  sw_ver?: string | null;
+  sw_ver: string | null;
   /** Sw Sys */
-  sw_sys?: string | null;
+  sw_sys: string | null;
   /** Loadavg */
-  loadavg?: number[] | null;
+  loadavg: number[] | null;
   /** Freq */
-  freq?: number | null;
+  freq: number | null;
 }
 
 /**
@@ -1618,57 +1618,57 @@ export interface WorkflowCreateRequest {
  */
 export interface WorkflowDefinition {
   /** Id */
-  id?: string | null;
+  id: string | null;
   /** Name */
   name: string;
   /** Description */
-  description?: string | null;
+  description: string | null;
   /**
    * Enabled
    * @default true
    */
-  enabled?: boolean;
+  enabled: boolean;
   /** Base trigger configuration. */
   trigger: TriggerConfig;
-  conditions?: ConditionGroup | null;
+  conditions: ConditionGroup | null;
   /** Actions */
   actions: ActionConfig[];
   /**
    * Priority
    * @default 100
    */
-  priority?: number;
+  priority: number;
   /** Max Executions Per Hour */
-  max_executions_per_hour?: number | null;
+  max_executions_per_hour: number | null;
   /**
    * Cooldown Seconds
    * @default 0
    */
-  cooldown_seconds?: number;
-  circuit_breaker?: CircuitBreakerConfig | null;
+  cooldown_seconds: number;
+  circuit_breaker: CircuitBreakerConfig | null;
   /** Created At */
-  created_at?: string | null;
+  created_at: string | null;
   /** Updated At */
-  updated_at?: string | null;
+  updated_at: string | null;
   /** Created By */
-  created_by?: string | null;
+  created_by: string | null;
   /**
    * Execution Count
    * @default 0
    */
-  execution_count?: number;
+  execution_count: number;
   /** Last Executed At */
-  last_executed_at?: string | null;
+  last_executed_at: string | null;
   /**
    * Success Count
    * @default 0
    */
-  success_count?: number;
+  success_count: number;
   /**
    * Failure Count
    * @default 0
    */
-  failure_count?: number;
+  failure_count: number;
 }
 
 /**
@@ -1698,21 +1698,21 @@ export interface WorkflowExecutionRecord {
     | "rate_limited"
     | "circuit_open";
   /** Actions Executed */
-  actions_executed?: Record<string, any>[] | null;
+  actions_executed: Record<string, any>[] | null;
   /** Error Message */
-  error_message?: string | null;
+  error_message: string | null;
   /** Stack Trace */
-  stack_trace?: string | null;
+  stack_trace: string | null;
   /** Started At */
-  started_at?: string | null;
+  started_at: string | null;
   /** Completed At */
-  completed_at?: string | null;
+  completed_at: string | null;
   /** Duration Ms */
-  duration_ms?: number | null;
+  duration_ms: number | null;
   /** Workflow Snapshot */
-  workflow_snapshot?: Record<string, any> | null;
+  workflow_snapshot: Record<string, any> | null;
   /** Circuit Breaker Key */
-  circuit_breaker_key?: string | null;
+  circuit_breaker_key: string | null;
 }
 
 /**

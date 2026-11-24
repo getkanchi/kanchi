@@ -246,7 +246,7 @@ import type { ParsedFilter } from '~/composables/useFilterParser'
 import type { TimeRange } from '~/components/TimeRangeFilter.vue'
 import { useUrlQuerySync } from '~/composables/useUrlQuerySync'
 import type { UrlQueryState } from '~/composables/useUrlQuerySync'
-import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
 import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
 import { describeRequestError } from '~/utils/requestError'
 
@@ -302,8 +302,8 @@ const secondsSinceUpdate = computed(() => {
   return Math.floor((Date.now() - tasksStore.lastRefreshTime.getTime()) / 1000)
 })
 
-const uniqueOrphanedTasks = computed<TaskEventResponse[]>(() => {
-  const taskMap = new Map<string, TaskEventResponse>()
+const uniqueOrphanedTasks = computed<TaskEvent[]>(() => {
+  const taskMap = new Map<string, TaskEvent>()
 
   const parseTime = (value?: string | null) => {
     if (!value) return 0
@@ -357,10 +357,10 @@ const formatLookbackLabel = (hours: number) => {
 const failedTasksTitle = computed(() => `Failed tasks (${formatLookbackLabel(failedTasksLookbackHours.value)})`)
 const failedTasksEmptyTitle = computed(() => `No failed tasks detected in the last ${formatLookbackLabel(failedTasksLookbackHours.value)}`)
 
-const retryDialogState = ref<{ task: TaskEventResponse, type: 'failed' | 'orphan' } | null>(null)
+const retryDialogState = ref<{ task: TaskEvent, type: 'failed' | 'orphan' } | null>(null)
 const isRetryingTask = computed(() => taskActionsStore.isCreating && Boolean(retryDialogState.value))
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const retryDialogTask = computed(() => retryDialogState.value?.task ?? null)
 
@@ -373,8 +373,8 @@ const retryLoadingIds = computed(() => {
 
 const resolutionLoadingIds = ref<string[]>([])
 
-const isTaskResolved = (task: TaskEventResponse) => {
-  return Boolean((task as TaskEventResponse & { resolved?: boolean }).resolved)
+const isTaskResolved = (task: TaskEvent) => {
+  return Boolean((task as TaskEvent & { resolved?: boolean }).resolved)
 }
 
 function setResolutionLoading(taskId: string, isLoading: boolean) {
@@ -447,17 +447,17 @@ function handleSetTimeRange(range: TimeRange) {
   tasksStore.setTimeRange(startTime, endTime)
 }
 
-function openRetryDialog(task: TaskEventResponse, type: 'failed' | 'orphan') {
+function openRetryDialog(task: TaskEvent, type: 'failed' | 'orphan') {
   retryDialogState.value = { task, type }
   rerunPreflight.value = null
   rerunDialogOpen.value = true
 }
 
-function handleFailedRetryAction(task: TaskEventResponse) {
+function handleFailedRetryAction(task: TaskEvent) {
   openRetryDialog(task, 'failed')
 }
 
-function handleOrphanRetryAction(task: TaskEventResponse) {
+function handleOrphanRetryAction(task: TaskEvent) {
   openRetryDialog(task, 'orphan')
 }
 
@@ -477,7 +477,7 @@ async function preflightRetry() {
   rerunPreflight.value = await taskActionsStore.preflightRerun([retryDialogTask.value.task_id])
 }
 
-async function handleResolveAction(task: TaskEventResponse, source: 'failed' | 'orphan') {
+async function handleResolveAction(task: TaskEvent, source: 'failed' | 'orphan') {
   if (!task.task_id) return
   setResolutionLoading(task.task_id, true)
   try {
