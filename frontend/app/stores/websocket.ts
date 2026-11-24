@@ -6,15 +6,13 @@ import { useWorkersStore } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
+import { useEnvironmentStore } from './environment'
 import { useBackendUrls } from '~/composables/useBackendUrls'
-import { LiveConnection, type ConnectionStatus, type SocketLike } from '~/utils/liveConnection'
-import type { TaskActionDetail, TaskEvent, TaskProgressEvent } from '~/services/apiClient'
-import type { TaskStepsEvent, WorkerEvent } from '~/types/live'
-
-export interface WebSocketMessage {
-  type: string
-  [key: string]: unknown
-}
+import { matchesEnvironment } from '~/composables/useEnvironmentMatcher'
+import { DEFAULT_LIVENESS, LiveConnection, type ConnectionStatus, type SocketLike } from '~/utils/liveConnection'
+import { LiveSession, toLiveEnvironment, type ApplyContext, type LivePhase, type LoadReason } from '~/utils/liveSession'
+import type { TaskEvent, TaskProgressEvent } from '~/services/apiClient'
+import type { LiveEvent, TaskActionEvent, TaskStepsEvent, WorkerEvent } from '~/types/live'
 
 export interface ConnectionInfo {
   status: string
@@ -37,13 +35,23 @@ function normalizeWebSocketUrl(url: string): string {
   return url
 }
 
-type ConnectedHandler = (info: { reconnect: boolean }) => void
+/** Fetch what a page shows from REST; the stream is buffered until every loader settles. */
+export type LoadHandler = (info: { reason: LoadReason }) => unknown
 
 /**
- * The live event stream. The socket always stays in the server's live mode:
- * whether the task table follows live events is the tasks store's own setting
- * (`isLiveMode`), so pausing the table never freezes worker status, the failed
- * and orphaned panels or rerun progress.
+ * The live event stream (docs/websocket-protocol.md). `utils/liveConnection.ts`
+ * keeps one socket open, `utils/liveSession.ts` speaks the protocol on it, and
+ * this store connects both to the stores:
+ *
+ * - Pages register what they show with `onLoad`. Loaders run after every
+ *   (re)connect, after the server's `resync` and after an environment change,
+ *   while incoming events are buffered; the buffer is applied once they settle.
+ * - Each frame's events are applied with one update per store.
+ * - The server filters by the active environment (protocol 2); on protocol 1
+ *   this store filters task and worker events itself.
+ * - The stream is never paused: whether the task table follows it is the tasks
+ *   store's own setting (`isLiveMode`), so pausing the table never freezes
+ *   worker status, the failed and orphaned panels or rerun progress.
  */
 export const useWebSocketStore = defineStore('websocket', () => {
   const tasksStore = useTasksStore()
@@ -51,6 +59,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const orphanTasksStore = useOrphanTasksStore()
   const failedTasksStore = useFailedTasksStore()
   const taskActionsStore = useTaskActionsStore()
+  const environmentStore = useEnvironmentStore()
 
   const status = ref<ConnectionStatus>('idle')
   const connectionInfo = ref<ConnectionInfo | null>(null)
@@ -60,6 +69,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const disconnectedAt = ref<Date | null>(null)
   const lastMessageAt = ref<Date | null>(null)
   const hasEverConnected = ref(false)
+  /** The protocol version of the current connection; null until negotiated. */
+  const protocol = ref<1 | 2 | null>(null)
+  const phase = ref<LivePhase>('closed')
 
   const isConnected = computed(() => status.value === 'open')
   const isConnecting = computed(() => status.value === 'connecting' || status.value === 'authenticating')
@@ -67,23 +79,79 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const authStore = useAuthStore()
   const { authEnabled, isAuthenticated, accessToken, configLoading } = storeToRefs(authStore)
 
-  const connectedHandlers = new Set<ConnectedHandler>()
-  const taskEventHandlers = new Set<(event: TaskEvent) => void>()
+  const loadHandlers = new Set<LoadHandler>()
+  const taskEventHandlers = new Set<(events: TaskEvent[]) => void>()
 
-  /** Run `handler` for every task-* event (a page that shows one task listens here). */
-  function onTaskEvent(handler: (event: TaskEvent) => void) {
+  /**
+   * Run `handler` whenever what is shown must be fetched again: after every
+   * (re)connect, a resync or an environment change. Return a promise to hold
+   * live events back until the fetch is done. Returns an unregister function.
+   */
+  function onLoad(handler: LoadHandler) {
+    loadHandlers.add(handler)
+    return () => {
+      loadHandlers.delete(handler)
+    }
+  }
+
+  /** Run `handler` with each batch of task-* events (a page that shows one task listens here). */
+  function onTaskEvents(handler: (events: TaskEvent[]) => void) {
     taskEventHandlers.add(handler)
     return () => {
       taskEventHandlers.delete(handler)
     }
   }
 
-  /** Run `handler` after every successful (re)connect; returns a function that unregisters it. */
-  function onConnected(handler: ConnectedHandler) {
-    connectedHandlers.add(handler)
-    return () => {
-      connectedHandlers.delete(handler)
+  async function runLoaders(reason: LoadReason) {
+    await Promise.allSettled([...loadHandlers].map(handler => Promise.resolve().then(() => handler({ reason }))))
+  }
+
+  function applyEvents(events: LiveEvent[], { filterLocally }: ApplyContext) {
+    const environment = environmentStore.activeEnvironment
+    const tasks: TaskEvent[] = []
+    const workers: WorkerEvent[] = []
+    const progress: Array<TaskProgressEvent | TaskStepsEvent> = []
+    const actions: TaskActionEvent[] = []
+
+    for (const item of events) {
+      switch (item.kind) {
+        case 'task':
+          if (filterLocally && !matchesEnvironment(item.event, environment)) break
+          tasks.push(item.event)
+          break
+        case 'worker':
+          if (filterLocally && !matchesEnvironment({ hostname: item.event.hostname }, environment)) break
+          workers.push(item.event)
+          break
+        case 'progress':
+        case 'steps':
+          progress.push(item.event)
+          break
+        case 'action':
+          actions.push(item.event)
+          break
+      }
     }
+
+    if (tasks.length) {
+      tasksStore.applyLiveEvents(tasks)
+      orphanTasksStore.applyLiveEvents(tasks)
+      failedTasksStore.applyLiveEvents(tasks)
+      taskActionsStore.applyTaskLifecycleEvents(tasks)
+      for (const handler of taskEventHandlers) {
+        try {
+          handler(tasks)
+        } catch (err) {
+          console.error('[WebSocket] task event handler failed:', err)
+        }
+      }
+    }
+    if (progress.length) tasksStore.applyProgressEvents(progress)
+    if (actions.length) {
+      taskActionsStore.applyLiveEvents(actions)
+      failedTasksStore.applyTaskActions(actions)
+    }
+    if (workers.length) workersStore.applyLiveEvents(workers)
   }
 
   const connection = new LiveConnection({
@@ -94,7 +162,10 @@ export const useWebSocketStore = defineStore('websocket', () => {
     createSocket: url => new WebSocket(url) as unknown as SocketLike,
     onMessage: (message) => {
       lastMessageAt.value = new Date()
-      handleMessage(message)
+      if (typeof message === 'object' && message !== null && (message as { status?: unknown }).status === 'connected') {
+        connectionInfo.value = message as ConnectionInfo
+      }
+      session.receive(message)
     },
     onStatus: (next) => {
       const previous = status.value
@@ -102,25 +173,34 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (next === 'open') {
         connectedAt.value = new Date()
         disconnectedAt.value = null
-      } else if (previous === 'open') {
-        disconnectedAt.value = new Date()
+      } else {
+        if (previous === 'open') disconnectedAt.value = new Date()
+        session.disconnected()
       }
     },
     onConnected: (info) => {
       hasEverConnected.value = true
-      for (const handler of connectedHandlers) {
-        try {
-          handler(info)
-        } catch (err) {
-          console.error('[WebSocket] connect handler failed:', err)
-        }
-      }
+      session.connected(info)
     },
     onUnauthorized: async () => {
       if (authStore.refreshToken) {
         await authStore.refreshTokens()
       }
     },
+  })
+
+  const session = new LiveSession({
+    send: message => connection.send(message),
+    setLiveness: liveness => connection.setLiveness(liveness),
+    environment: () => toLiveEnvironment(environmentStore.activeEnvironment),
+    load: runLoaders,
+    apply: applyEvents,
+    onState: (state) => {
+      protocol.value = state.protocol
+      phase.value = state.phase
+    },
+    v1Liveness: DEFAULT_LIVENESS,
+    warn: (message, detail) => console.warn(message, detail),
   })
 
   function connect() {
@@ -140,43 +220,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  function sendMessage(message: WebSocketMessage) {
-    return connection.send(message)
-  }
-
-  function handleMessage(raw: unknown) {
-    if (typeof raw !== 'object' || raw === null) return
-    const message = raw as Record<string, unknown>
-    const messageType = message.type
-    if (typeof messageType === 'string') {
-      if (messageType === 'connection') {
-        connectionInfo.value = message as unknown as ConnectionInfo
-      }
-      // pong, subscription_response, mode_changed, auth_ok and friends need no handling.
-      return
-    }
-
-    const eventType = message.event_type
-    if (typeof eventType !== 'string') return
-
-    if (eventType.startsWith('task-')) {
-      const event = message as unknown as TaskEvent
-      tasksStore.handleLiveEvent(event)
-      orphanTasksStore.updateFromLiveEvent(event)
-      failedTasksStore.updateFromLiveEvent(event)
-      taskActionsStore.handleTaskLifecycleEvent(event)
-      for (const handler of taskEventHandlers) handler(event)
-    } else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
-      tasksStore.handleProgressLiveEvent(message as unknown as TaskProgressEvent | TaskStepsEvent)
-    } else if (eventType === 'kanchi-task-action') {
-      const action = message as unknown as TaskActionDetail
-      taskActionsStore.handleLiveEvent(action)
-      failedTasksStore.updateFromTaskAction(action)
-    } else if (eventType.startsWith('worker-')) {
-      workersStore.updateFromLiveEvent(message as unknown as WorkerEvent)
-    }
-  }
-
   if (import.meta.client) {
     watch([configLoading, authEnabled, isAuthenticated], () => {
       if (configLoading.value) return
@@ -193,6 +236,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
       if (status.value === 'unauthorized') connection.nudge()
     })
 
+    // The server filters by environment: tell it, and refetch once it has switched.
+    // Without a connection there is nothing to switch; refetch right away.
+    watch(
+      () => {
+        const environment = environmentStore.activeEnvironment
+        return JSON.stringify([environment?.id ?? null, toLiveEnvironment(environment)])
+      },
+      () => {
+        if (!session.environmentChanged()) void runLoaders('environment')
+      },
+    )
+
     window.addEventListener('online', () => connection.nudge())
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) connection.nudge()
@@ -208,13 +263,13 @@ export const useWebSocketStore = defineStore('websocket', () => {
     disconnectedAt,
     lastMessageAt,
     hasEverConnected,
+    protocol,
+    phase,
 
     connect,
     disconnect,
     reconnect,
-    onConnected,
-    onTaskEvent,
-    sendMessage,
-    handleMessage,
+    onLoad,
+    onTaskEvents,
   }
 })

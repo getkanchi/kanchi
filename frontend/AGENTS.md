@@ -10,7 +10,7 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (120); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (118); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
@@ -36,8 +36,10 @@ to `it(...)`. None are left.
 - Mocked browser specs use `tests/e2e-mocked/support/kanchi.ts`: `mockKanchi()`
   answers every `/api` route the dashboard reads as an empty install (override
   one path with a JSON value or a route handler, or change it later with
-  `set()`), and `mockSocket()` scripts `/ws` (send events, drop the socket,
-  refuse new ones). Pass `exact: true` to `getByRole` names that are substrings
+  `set()`), and `mockSocket()` scripts `/ws` like the backend: it answers
+  hello and `set_environment`, frames `send(...)` messages in batches, and
+  can drop the socket or refuse new ones. `mockSocket(page, { protocol: 1 })`
+  plays a server without protocol 2. Pass `exact: true` to `getByRole` names that are substrings
   of others ("Resolve" is in "1 unresolved").
 
 ## Running the app
@@ -88,15 +90,30 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
   page's own origin and the WebSocket is `/ws`. FastAPI injects
   `window.__KANCHI_BACKEND_URLS__` when it serves the build; the sandbox
   injects it through `nuxt.config.ts`.
-- `stores/websocket.ts` routes `task-*`, `worker-*` and progress messages to
-  the stores. The connection itself is `utils/liveConnection.ts` (no Vue,
-  unit-tested with a fake socket): unlimited retries with capped, jittered
-  backoff, a reconnect when the browser comes back online or the tab becomes
-  visible, and `onConnected` hooks that pages use to refetch after a gap. With
-  sign-in on, the token goes in the first message (`{"type": "auth"}`), not
-  the URL; it falls back to the URL token for an older backend. The socket
-  always stays in the server's live mode; pausing the task table is only
-  `tasksStore.isLiveMode`.
+- The live stream speaks WebSocket protocol 2 (`../docs/websocket-protocol.md`)
+  in three layers, the first two without Vue and unit-tested with a fake
+  socket. `utils/liveConnection.ts` keeps one socket: unlimited retries with
+  capped, jittered backoff (longer after 1013), a reconnect when the browser
+  comes back online or the tab becomes visible, the `auth` message (URL token
+  fallback for an older backend), and the liveness check.
+  `utils/liveSession.ts` is the protocol: hello (falling back to protocol 1 on
+  an error or no answer), batches, load-then-follow, `resync`,
+  `set_environment` and the heartbeat. `stores/websocket.ts` applies each
+  batch with one update per store and runs the loaders.
+- Pages register what they show with `wsStore.onLoad(({ reason }) => promise)`.
+  Loaders run after every (re)connect, after a `resync` and after an
+  environment change; live events are held back until they settle and then
+  applied on top. Do not refetch on environment changes yourself on a page
+  that registers a loader.
+- The server filters task and worker events by the active environment; the
+  stores do not. On protocol 1 `stores/websocket.ts` filters with
+  `composables/useEnvironmentMatcher.ts`.
+- The server may coalesce a task's, worker's or action's messages into the
+  newest one. Never count events or rely on seeing each step: stores apply
+  each message as the latest state, and counts come from the API (the task
+  table asks for its total, at most every 1.5 s, after events for tasks it
+  does not show). The client never sends `set_mode`, `subscribe` or
+  `get_stored`; pausing the task table is only `tasksStore.isLiveMode`.
 - Every status the UI shows has three values: known good, known bad and not
   known. Not known is never drawn as good. `stores/health.ts` reads
   `GET /api/health` (a missing field is not known), `composables/useSystemStatus.ts`

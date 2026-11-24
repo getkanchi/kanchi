@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
-import type { TaskEvent, WorkerInfo } from '../services/apiClient'
+import type { WorkerInfo } from '../services/apiClient'
 import type { WorkerEvent } from '~/types/live'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 
@@ -100,58 +100,55 @@ export const useWorkersStore = defineStore('workers', () => {
   }
 
   /**
-   * Apply a worker event from the socket (agent/models.py WorkerEvent):
-   * worker-online and worker-heartbeat mean online, worker-offline means
-   * offline; active/processed become active_tasks/processed_tasks. A worker the
-   * store has not loaded yet is added. Events older than what the store already
-   * has for that worker are ignored.
+   * Apply worker events from the socket (agent/models.py WorkerEvent), one
+   * update of the list per batch: worker-online and worker-heartbeat mean
+   * online, worker-offline means offline; active/processed become
+   * active_tasks/processed_tasks. A worker the store has not loaded yet is
+   * added. Events older than what the store already has for that worker are
+   * ignored. The server filters by environment (version 2), or the caller does.
    */
-  function updateFromLiveEvent(event: WorkerEvent) {
-    if (!event.hostname) return
+  function applyLiveEvents(batch: WorkerEvent[]) {
+    let list = workers.value
+    let changed = false
+    for (const event of batch) {
+      if (!event.hostname) continue
+      const index = list.findIndex(w => w.hostname === event.hostname)
+      const existing = index === -1 ? undefined : list[index]!
+      if (existing && isOlder(event.timestamp, existing.timestamp)) continue
 
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
-    const taskEventForMatching = { hostname: event.hostname, queue: null } as unknown as TaskEvent
-    if (!matchesEnvironment(taskEventForMatching, environmentStore.activeEnvironment)) {
-      return
-    }
-
-    const index = workers.value.findIndex(w => w.hostname === event.hostname)
-    const existing = index === -1 ? undefined : workers.value[index]!
-    if (existing && isOlder(event.timestamp, existing.timestamp)) return
-
-    const status = statusForEvent(event.event_type) ?? existing?.status ?? 'online'
-    const next: WorkerInfo = {
-      ...(existing ?? {
+      const status = statusForEvent(event.event_type) ?? existing?.status ?? 'online'
+      const next: WorkerInfo = {
+        ...(existing ?? {
+          hostname: event.hostname,
+          active_tasks: 0,
+          processed_tasks: 0,
+          sw_ident: null,
+          sw_ver: null,
+          sw_sys: null,
+          loadavg: null,
+          freq: null,
+        }),
         hostname: event.hostname,
-        active_tasks: 0,
-        processed_tasks: 0,
-        sw_ident: null,
-        sw_ver: null,
-        sw_sys: null,
-        loadavg: null,
-        freq: null,
-      }),
-      hostname: event.hostname,
-      status,
-      timestamp: event.timestamp ?? existing?.timestamp ?? new Date().toISOString(),
-    }
-    if (typeof event.active === 'number') next.active_tasks = event.active
-    if (typeof event.processed === 'number') next.processed_tasks = event.processed
-    if (status === 'offline') next.active_tasks = 0
-    if (event.loadavg) next.loadavg = event.loadavg
-    if (typeof event.freq === 'number') next.freq = event.freq
-    if (event.sw_ident) next.sw_ident = event.sw_ident
-    if (event.sw_ver) next.sw_ver = event.sw_ver
-    if (event.sw_sys) next.sw_sys = event.sw_sys
+        status,
+        timestamp: event.timestamp ?? existing?.timestamp ?? new Date().toISOString(),
+      }
+      if (typeof event.active === 'number') next.active_tasks = event.active
+      if (typeof event.processed === 'number') next.processed_tasks = event.processed
+      if (status === 'offline') next.active_tasks = 0
+      if (event.loadavg) next.loadavg = event.loadavg
+      if (typeof event.freq === 'number') next.freq = event.freq
+      if (event.sw_ident) next.sw_ident = event.sw_ident
+      if (event.sw_ver) next.sw_ver = event.sw_ver
+      if (event.sw_sys) next.sw_sys = event.sw_sys
 
-    if (index === -1) {
-      workers.value = [...workers.value, next]
-    } else {
-      const copy = [...workers.value]
-      copy[index] = next
-      workers.value = copy
+      list = index === -1 ? [...list, next] : list.map((w, i) => (i === index ? next : w))
+      changed = true
     }
+    if (changed) workers.value = list
+  }
+
+  function updateFromLiveEvent(event: WorkerEvent) {
+    applyLiveEvents([event])
   }
 
   return {
@@ -173,6 +170,7 @@ export const useWorkersStore = defineStore('workers', () => {
     getWorkerByHostname,
     updateWorker,
     updateWorkers,
+    applyLiveEvents,
     updateFromLiveEvent,
   }
 })

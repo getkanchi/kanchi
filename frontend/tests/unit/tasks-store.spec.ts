@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { watch } from 'vue'
 import type { TaskEvent } from '~/services/apiClient'
+import { COUNT_REFRESH_DELAY_MS } from '~/stores/tasks'
 
 const api = vi.hoisted(() => ({
   getRecentEvents: vi.fn(),
@@ -49,6 +51,12 @@ async function loadPage(events: TaskEvent[], { page = 0, limit = 3, total = even
 
 const ids = (store: ReturnType<typeof useTasksStore>) => store.events.map(e => e.task_id)
 
+/** The answer to the store's count request (one row, the total). */
+const countAnswer = (total: number) => ({
+  data: [],
+  pagination: { page: 0, limit: 1, total, total_pages: total, has_next: total > 1, has_prev: false },
+})
+
 describe('tasks store: loading', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -94,12 +102,48 @@ describe('tasks store: live events', () => {
     expect(ids(store)).toEqual(['a'])
   })
 
-  it('puts a new task at the top of page 0, keeps the page size and counts it', async () => {
+  it('puts a new task at the top of page 0, keeps the page size and takes the total from the API', async () => {
     const store = await loadPage([taskEvent('a'), taskEvent('b'), taskEvent('c')], { total: 7 })
     store.handleLiveEvent(taskEvent('new'))
     expect(ids(store)).toEqual(['new', 'a', 'b'])
+
+    api.getRecentEvents.mockResolvedValueOnce(countAnswer(8))
+    await store.refreshCount()
+    expect(api.getRecentEvents).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, limit: 1, aggregate: true }))
     expect(store.pagination.total).toBe(8)
     expect(store.pagination.total_pages).toBe(3)
+  })
+
+  it('asks for the total once, a moment after a burst of events for tasks it did not show', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = await loadPage([taskEvent('a')], { total: 1 })
+      api.getRecentEvents.mockResolvedValue(countAnswer(4))
+      store.applyLiveEvents([taskEvent('n1'), taskEvent('n2')])
+      store.applyLiveEvents([taskEvent('n3', { event_type: 'task-succeeded' })])
+      store.handleLiveEvent(taskEvent('a', { event_type: 'task-started' }))
+      expect(api.getRecentEvents).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(COUNT_REFRESH_DELAY_MS)
+      expect(api.getRecentEvents).toHaveBeenCalledTimes(2)
+      expect(store.pagination.total).toBe(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('applies a batch with one update of the rows, keeping each task\'s latest event', async () => {
+    const store = await loadPage([taskEvent('a'), taskEvent('b')], { total: 2 })
+    const updates = vi.fn()
+    watch(() => store.events, updates, { flush: 'sync' })
+    store.applyLiveEvents([
+      taskEvent('x', { event_type: 'task-received' }),
+      taskEvent('b', { event_type: 'task-started' }),
+      taskEvent('x', { event_type: 'task-succeeded' }),
+    ])
+    expect(updates).toHaveBeenCalledTimes(1)
+    expect(ids(store)).toEqual(['x', 'a', 'b'])
+    expect(store.events[0]!.event_type).toBe('task-succeeded')
+    expect(store.events[2]!.event_type).toBe('task-started')
   })
 
   it('replaces the row of a task that is already on the page, in place', async () => {
@@ -148,15 +192,17 @@ describe('tasks store: live events', () => {
     expect(store.pagination.total).toBe(10)
   })
 
-  it('counts new tasks it cannot show and clears the count on refresh', async () => {
+  it('counts new tasks it cannot show from the API total, and clears the count on refresh', async () => {
     const store = await loadPage([taskEvent('a'), taskEvent('b')], { total: 2 })
     store.paginationParams.sort_by = 'task_name'
-    store.handleLiveEvent(taskEvent('n1'))
+    // Events may be coalesced (n1's task-received never arrives), so they are not counted.
     store.handleLiveEvent(taskEvent('n1', { event_type: 'task-started' }))
     store.handleLiveEvent(taskEvent('n2', { event_type: 'task-sent' }))
     store.handleLiveEvent(taskEvent('old', { event_type: 'task-succeeded' }))
-    expect(store.pendingNewCount).toBe(2)
     expect(ids(store)).toEqual(['a', 'b'])
+    api.getRecentEvents.mockResolvedValueOnce(countAnswer(4))
+    await store.refreshCount()
+    expect(store.pendingNewCount).toBe(2)
 
     api.getRecentEvents.mockResolvedValueOnce({ data: [], pagination: { page: 0, limit: 3, total: 4, total_pages: 2, has_next: true, has_prev: false } })
     await store.fetchRecentEvents()
@@ -167,7 +213,10 @@ describe('tasks store: live events', () => {
     const store = await loadPage([taskEvent('d'), taskEvent('e')], { page: 1, total: 5 })
     store.handleLiveEvent(taskEvent('new'))
     expect(ids(store)).toEqual(['d', 'e'])
+    api.getRecentEvents.mockResolvedValueOnce(countAnswer(6))
+    await store.refreshCount()
     expect(store.pendingNewCount).toBe(1)
+    expect(store.pagination.total).toBe(5)
   })
 
   it('moves a known task to the top on page 0 without counting it again', async () => {

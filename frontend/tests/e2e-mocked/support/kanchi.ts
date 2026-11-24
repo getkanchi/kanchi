@@ -106,10 +106,16 @@ export async function mockKanchi(page: Page, baseURL: string, overrides: Record<
 export interface SocketMock {
   /** Resolves once the page has opened `count` sockets in total (default 1). */
   connected: (count?: number) => Promise<WebSocketRoute>
+  /** Resolves once socket number `count` (default 1) has finished the hello exchange. */
+  negotiated: (count?: number) => Promise<void>
   /** Sockets opened so far. */
   opened: () => number
-  /** Send a message to every open socket. */
-  send: (message: Json) => void
+  /**
+   * Send event messages to every open socket: one batch frame on protocol 2,
+   * one frame each on protocol 1. Held until the socket's hello is answered,
+   * as a real server's queue would.
+   */
+  send: (...messages: Json[]) => void
   /** Close every open socket (the server going away). */
   closeAll: (code?: number) => Promise<void>
   /** When false, new sockets are refused (closed right away). */
@@ -120,13 +126,40 @@ export interface SocketMock {
   received: Json[]
 }
 
-export async function mockSocket(page: Page, { accept = true } = {}): Promise<SocketMock> {
+interface FakeConnection {
+  ws: WebSocketRoute
+  /** null until the page's hello has been answered. */
+  protocol: 1 | 2 | null
+  held: Json[]
+}
+
+/**
+ * Script /ws. With `protocol: 2` (the default) it answers hello with hello_ok
+ * and set_environment with environment_set, and frames messages in batches,
+ * like the backend (docs/websocket-protocol.md). With `protocol: 1` it answers
+ * hello with an error, as a server that does not speak version 2 would.
+ */
+export async function mockSocket(page: Page, { accept = true, protocol = 2 as 1 | 2 } = {}): Promise<SocketMock> {
   let accepting = accept
-  const open = new Set<WebSocketRoute>()
+  const open = new Set<FakeConnection>()
   const received: Json[] = []
-  const all: WebSocketRoute[] = []
+  const all: FakeConnection[] = []
   let attempts = 0
   let waiters: Array<() => void> = []
+  const wake = () => {
+    const pending = waiters
+    waiters = []
+    pending.forEach(check => check())
+  }
+
+  const deliver = (connection: FakeConnection, messages: Json[]) => {
+    if (!messages.length) return
+    if (connection.protocol === 2) {
+      connection.ws.send(JSON.stringify({ type: 'batch', messages }))
+    } else {
+      for (const message of messages) connection.ws.send(JSON.stringify(message))
+    }
+  }
 
   await page.routeWebSocket(/\/ws(\?.*)?$/, (ws) => {
     attempts++
@@ -134,39 +167,66 @@ export async function mockSocket(page: Page, { accept = true } = {}): Promise<So
       void ws.close({ code: 1006 })
       return
     }
-    open.add(ws)
-    ws.onMessage((message) => {
+    const connection: FakeConnection = { ws, protocol: null, held: [] }
+    open.add(connection)
+    ws.onMessage((raw) => {
+      let message: Json
       try {
-        received.push(JSON.parse(String(message)))
+        message = JSON.parse(String(raw))
       } catch {
-        received.push(message)
+        message = raw
+      }
+      received.push(message)
+      const type = (message as { type?: unknown } | null)?.type
+      if (type === 'hello' && connection.protocol === null) {
+        if (protocol === 2) {
+          const environment = (message as { environment?: Json }).environment ?? null
+          ws.send(JSON.stringify({ type: 'hello_ok', protocol: 2, environment, batch_interval_ms: 100, heartbeat_interval_ms: 15000 }))
+        } else {
+          ws.send(JSON.stringify({ type: 'error', error: 'unsupported_protocol', detail: 'hello.protocol must be an integer of at least 2', supported_protocols: [1] }))
+        }
+        connection.protocol = protocol
+        const held = connection.held
+        connection.held = []
+        deliver(connection, held)
+        wake()
+      } else if (type === 'set_environment' && connection.protocol === 2) {
+        deliver(connection, [{ type: 'environment_set', environment: (message as { environment?: Json }).environment ?? null }])
       }
     })
     ws.onClose(() => {
-      open.delete(ws)
+      open.delete(connection)
     })
-    ws.send(JSON.stringify({ type: 'connection', status: 'connected', timestamp: NOW, message: 'Connected', total_connections: 1 }))
-    all.push(ws)
-    const pending = waiters
-    waiters = []
-    pending.forEach(check => check())
+    ws.send(JSON.stringify({ status: 'connected', timestamp: NOW, message: 'Connected to Celery Event Monitor', total_connections: 1 }))
+    all.push(connection)
+    wake()
   })
 
   return {
     connected: (count = 1) => new Promise((resolve) => {
       const check = () => {
-        if (all.length >= count) resolve(all[count - 1]!)
+        if (all.length >= count) resolve(all[count - 1]!.ws)
+        else waiters.push(check)
+      }
+      check()
+    }),
+    negotiated: (count = 1) => new Promise((resolve) => {
+      const check = () => {
+        if (all.length >= count && all[count - 1]!.protocol !== null) resolve()
         else waiters.push(check)
       }
       check()
     }),
     opened: () => all.length,
     attempts: () => attempts,
-    send: (message) => {
-      for (const ws of open) ws.send(JSON.stringify(message))
+    send: (...messages) => {
+      for (const connection of open) {
+        if (connection.protocol === null) connection.held.push(...messages)
+        else deliver(connection, messages)
+      }
     },
     closeAll: async (code = 1012) => {
-      await Promise.all([...open].map(ws => ws.close({ code })))
+      await Promise.all([...open].map(connection => connection.ws.close({ code })))
       open.clear()
     },
     accept: (value) => { accepting = value },

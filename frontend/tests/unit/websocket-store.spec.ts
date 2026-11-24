@@ -76,43 +76,98 @@ describe('websocket store', () => {
     expect(store.disconnectedAt).toBeInstanceOf(Date)
   })
 
-  it('never asks the server for static mode, and keeps worker and failure updates flowing while the table is paused', () => {
+  it('says hello, follows batches, and keeps worker and failure updates flowing while the table is paused', async () => {
     const store = useWebSocketStore()
     latest().open()
+    expect(latest().sent).toEqual([{ type: 'hello', protocol: 2, environment: null }])
+    latest().emit({ type: 'hello_ok', protocol: 2, environment: null, batch_interval_ms: 100, heartbeat_interval_ms: 15000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.protocol).toBe(2)
+    expect(store.phase).toBe('live')
+
     const tasks = useTasksStore()
     const workers = useWorkersStore()
     const failed = useFailedTasksStore()
     tasks.setLiveMode(false)
-    workers.workers = [{ hostname: 'celery@a', status: 'online', timestamp: '2026-12-01T10:00:00Z' }]
+    workers.workers = [{ hostname: 'celery@a', status: 'online', timestamp: '2026-12-01T10:00:00Z' } as never]
 
-    latest().emit({ event_type: 'worker-heartbeat', hostname: 'celery@a', timestamp: '2026-12-01T10:01:00Z' })
-    latest().emit({ event_type: 'task-failed', task_id: 'f1', task_name: 't', timestamp: new Date().toISOString(), hostname: 'celery@a' })
+    latest().emit({ type: 'batch', messages: [
+      { event_type: 'worker-heartbeat', hostname: 'celery@a', timestamp: '2026-12-01T10:01:00Z' },
+      { event_type: 'task-failed', task_id: 'f1', task_name: 't', timestamp: new Date().toISOString(), hostname: 'celery@a' },
+    ] })
 
     expect(workers.getWorkerByHostname('celery@a')?.timestamp).toBe('2026-12-01T10:01:00Z')
     expect(failed.failedTasks.map(t => t.task_id)).toEqual(['f1'])
     expect(tasks.events).toEqual([])
-    expect(latest().sent).not.toContainEqual(expect.objectContaining({ type: 'set_mode', mode: 'static' }))
+    expect(latest().sent.map(m => (m as { type: string }).type)).toEqual(['hello'])
     expect(store.status).toBe('open')
   })
 
-  it('runs the resync hooks after every successful connect, including reconnects', async () => {
+  it('runs the loaders after every connect, holding events back until they finish', async () => {
     const store = useWebSocketStore()
-    const resync = vi.fn()
-    const stop = store.onConnected(resync)
+    let finish: () => void = () => {}
+    const loader = vi.fn(() => new Promise<void>((resolve) => {
+      finish = resolve
+    }))
+    const stop = store.onLoad(loader)
     latest().open()
-    expect(resync).toHaveBeenLastCalledWith({ reconnect: false })
+    latest().emit({ type: 'hello_ok', protocol: 2, environment: null, heartbeat_interval_ms: 15000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loader).toHaveBeenLastCalledWith({ reason: 'connect' })
+
+    const workers = useWorkersStore()
+    latest().emit({ type: 'batch', messages: [{ event_type: 'worker-online', hostname: 'celery@new', timestamp: '2026-12-01T10:00:00Z' }] })
+    expect(workers.workers).toEqual([])
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(workers.workers.map(w => w.hostname)).toEqual(['celery@new'])
 
     latest().drop()
     await vi.advanceTimersByTimeAsync(1000)
     latest().open()
-    expect(resync).toHaveBeenLastCalledWith({ reconnect: true })
-    expect(resync).toHaveBeenCalledTimes(2)
+    latest().emit({ type: 'hello_ok', protocol: 2, environment: null, heartbeat_interval_ms: 15000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loader).toHaveBeenLastCalledWith({ reason: 'reconnect' })
+    expect(loader).toHaveBeenCalledTimes(2)
 
     stop()
+    finish()
     latest().drop()
     await vi.advanceTimersByTimeAsync(2000)
     latest().open()
-    expect(resync).toHaveBeenCalledTimes(2)
+    latest().emit({ type: 'hello_ok', protocol: 2, environment: null, heartbeat_interval_ms: 15000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loader).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends a new active environment to the server and refetches once it has switched', async () => {
+    const store = useWebSocketStore()
+    const loader = vi.fn()
+    store.onLoad(loader)
+    latest().open()
+    latest().emit({ type: 'hello_ok', protocol: 2, environment: null, heartbeat_interval_ms: 15000 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    useEnvironmentStore().activeEnvironment = { id: 'prod', name: 'Production', queue_patterns: ['prod-*'], worker_patterns: [] } as never
+    await vi.advanceTimersByTimeAsync(0)
+    expect(latest().sent.at(-1)).toEqual({ type: 'set_environment', environment: { queue_patterns: ['prod-*'], worker_patterns: [] } })
+    expect(loader).toHaveBeenCalledTimes(1)
+    latest().emit({ type: 'batch', messages: [{ type: 'environment_set', environment: { queue_patterns: ['prod-*'], worker_patterns: [] } }] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(loader).toHaveBeenLastCalledWith({ reason: 'environment' })
+  })
+
+  it('filters task and worker events by the active environment itself on protocol 1', async () => {
+    useWebSocketStore()
+    useEnvironmentStore().activeEnvironment = { id: 'prod', name: 'Production', queue_patterns: [], worker_patterns: ['celery@prod-*'] } as never
+    latest().open()
+    latest().emit({ type: 'error', error: 'unsupported_protocol' })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const workers = useWorkersStore()
+    latest().emit({ event_type: 'worker-online', hostname: 'celery@dev-1', timestamp: '2026-12-01T10:00:00Z' })
+    latest().emit({ event_type: 'worker-online', hostname: 'celery@prod-1', timestamp: '2026-12-01T10:00:00Z' })
+    expect(workers.workers.map(w => w.hostname)).toEqual(['celery@prod-1'])
   })
 
   it('reconnects at once when the browser comes back online', async () => {

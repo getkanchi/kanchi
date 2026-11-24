@@ -841,19 +841,30 @@ async function fetchTaskData(options: { quiet?: boolean } = {}) {
   }
 }
 
-// Live: new events for this task update the page; after a reconnect, refetch
-// so events from the gap are not missing.
+// Live: the task's latest state shows at once. The socket may coalesce a
+// task's events into its newest one, so the event list is then refetched
+// (at most once a second) to fill in any step it skipped. After a reconnect,
+// a resync or an environment change the live stream asks for a refetch too.
 const wsStore = useWebSocketStore()
-const stopTaskEvents = wsStore.onTaskEvent((event) => {
-  if (event.task_id !== taskId.value || !task.value) return
-  const known = allEvents.value.some(e => e.event_type === event.event_type && e.timestamp === event.timestamp)
-  if (known) return
-  allEvents.value = sortNewestFirst([event, ...allEvents.value])
+let eventsRefetch: ReturnType<typeof setTimeout> | null = null
+const stopTaskEvents = wsStore.onTaskEvents((events) => {
+  const mine = events.filter(event => event.task_id === taskId.value)
+  if (!mine.length || !task.value) return
+  const known = (event: TaskEvent) => allEvents.value.some(e => e.event_type === event.event_type && e.timestamp === event.timestamp)
+  const fresh = mine.filter(event => !known(event))
+  if (!fresh.length) return
+  allEvents.value = sortNewestFirst([...fresh, ...allEvents.value])
   // Keep fields only the aggregated row carries (retry chain, resolution) when the event lacks them.
   task.value = { ...task.value, ...allEvents.value[0]! }
+  if (eventsRefetch === null) {
+    eventsRefetch = setTimeout(() => {
+      eventsRefetch = null
+      void fetchTaskData({ quiet: true })
+    }, 1_000)
+  }
 })
-const stopResync = wsStore.onConnected(({ reconnect }) => {
-  if (reconnect && task.value) void fetchTaskData({ quiet: true })
+const stopLoad = wsStore.onLoad(() => {
+  if (task.value) return fetchTaskData({ quiet: true })
 })
 
 onMounted(async () => {
@@ -862,7 +873,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopTaskEvents()
-  stopResync()
+  stopLoad()
+  if (eventsRefetch !== null) clearTimeout(eventsRefetch)
 })
 
 watch(taskId, () => {

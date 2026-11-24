@@ -30,8 +30,23 @@ export interface PaginationParams {
 
 export type PaginationInfo = TaskListPagination
 
-/** The first event Celery sends for a task; any later event is for a task already counted. */
-const NEW_TASK_EVENTS = new Set(['task-sent', 'task-received'])
+/**
+ * How long after a live event for a task the table does not show the store
+ * waits before asking the backend for the total. The WebSocket may coalesce a
+ * task's events into its latest one, so whether a task is new cannot be told
+ * from the events; the count always comes from the API, at most this often.
+ */
+export const COUNT_REFRESH_DELAY_MS = 1_500
+
+/** The last event of each task, in the order those last events arrived. */
+function latestPerTask(events: TaskEvent[]): TaskEvent[] {
+  const latest = new Map<string, TaskEvent>()
+  for (const event of events) {
+    latest.delete(event.task_id)
+    latest.set(event.task_id, event)
+  }
+  return [...latest.values()]
+}
 
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
@@ -57,13 +72,15 @@ export const useTasksStore = defineStore('tasks', () => {
 
   const lastRefreshTime = ref<Date | null>(null)
 
+  /** The total of the last full fetch, and the newest total the backend reported since. */
+  const loadedTotal = ref(0)
+  const latestTotal = ref(0)
   /**
-   * New tasks that arrived live but are not shown, because the table is on a
-   * later page, sorted by something other than newest first, or paused.
-   * The table offers "N new, refresh" for them.
+   * Tasks added since the table was loaded that it does not show, because it
+   * is on a later page, sorted by something other than newest first, or
+   * paused. The table offers "N new, refresh" for them.
    */
-  const pendingTaskIds = ref<Set<string>>(new Set())
-  const pendingNewCount = computed(() => pendingTaskIds.value.size)
+  const pendingNewCount = computed(() => (showsLiveInserts() ? 0 : Math.max(0, latestTotal.value - loadedTotal.value)))
 
   const filters = ref<TaskFilters>({})
   const paginationParams = ref<PaginationParams>({
@@ -80,9 +97,20 @@ export const useTasksStore = defineStore('tasks', () => {
   const paginatedEvents = computed(() => events.value)
 
   let recentEventsRequest = 0
+  let countRequest = 0
+  let countTimer: ReturnType<typeof setTimeout> | null = null
+
+  function cancelCountRefresh() {
+    countRequest++
+    if (countTimer !== null) {
+      clearTimeout(countTimer)
+      countTimer = null
+    }
+  }
 
   async function fetchRecentEvents(silent = false) {
     const request = ++recentEventsRequest
+    cancelCountRefresh()
     try {
       isLoading.value = !silent
       error.value = null
@@ -98,11 +126,12 @@ export const useTasksStore = defineStore('tasks', () => {
 
       events.value = response.data
       pagination.value = response.pagination
+      loadedTotal.value = response.pagination.total
+      latestTotal.value = response.pagination.total
 
       lastRefreshTime.value = new Date()
       loadedAt.value = lastRefreshTime.value
       listError.value = null
-      pendingTaskIds.value = new Set()
     } catch (err) {
       if (request !== recentEventsRequest) return
       listError.value = describeRequestError(err)
@@ -232,102 +261,127 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskEvent) {
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
+  /** The table follows live events at the top: page 0, newest first, not paused. */
+  function showsLiveInserts() {
+    return isLiveMode.value && paginationParams.value.page === 0 && showsNewestFirst()
+  }
 
-    if (!matchesEnvironment(event, environmentStore.activeEnvironment)) {
-      return
-    }
-
-    const { matchesFilters } = useEventMatcher()
-    const { queryStringToFilters } = useFilterParser()
-
-    const parsedFilters = filters.value.filters
-      ? queryStringToFilters(filters.value.filters)
-      : []
-
-    if (!matchesFilters(
-      event,
-      parsedFilters,
-      filters.value.search || undefined,
-      { start: filters.value.start_time, end: filters.value.end_time },
-    )) {
-      return
-    }
-
-    const isNewTask = NEW_TASK_EVENTS.has(event.event_type)
-    const existingTaskIndex = events.value.findIndex(e => e.task_id === event.task_id)
-    const canInsert = isLiveMode.value && paginationParams.value.page === 0 && showsNewestFirst()
-
-    if (isLiveMode.value && existingTaskIndex !== -1) {
-      // The task is on this page: show its latest state in place.
-      const newEvents = [...events.value]
-      newEvents[existingTaskIndex] = event
-      events.value = newEvents
-    } else if (canInsert) {
-      // Newest first on page 0: the task's latest event makes it the top row.
-      events.value = [event, ...events.value.slice(0, paginationParams.value.limit - 1)]
-      if (isNewTask) {
-        const total = (pagination.value.total || 0) + 1
+  /**
+   * Ask the backend how many tasks match the table now. On a live table the
+   * total follows it; otherwise the difference to the loaded total is the
+   * "N new" count.
+   */
+  async function refreshCount() {
+    const request = ++countRequest
+    countTimer = null
+    try {
+      const response = await apiService.getRecentEvents({
+        ...filters.value,
+        sort_by: paginationParams.value.sort_by,
+        sort_order: paginationParams.value.sort_order,
+        page: 0,
+        limit: 1,
+        aggregate: true,
+      })
+      if (request !== countRequest) return
+      const total = response.pagination.total
+      latestTotal.value = total
+      if (showsLiveInserts()) {
+        const limit = paginationParams.value.limit
         pagination.value = {
           ...pagination.value,
           total,
-          total_pages: Math.ceil(total / paginationParams.value.limit),
-          has_next: total > paginationParams.value.limit,
+          total_pages: Math.ceil(total / limit),
+          has_next: total > limit,
         }
       }
-    } else if (isNewTask && existingTaskIndex === -1 && !pendingTaskIds.value.has(event.task_id)) {
-      // Not shown here (later page, other sort order, or paused): count it.
-      pendingTaskIds.value = new Set(pendingTaskIds.value).add(event.task_id)
-      return
-    } else {
-      return
+    } catch {
+      // Only the count is stale; the next event or fetch tries again.
+    }
+  }
+
+  function scheduleCountRefresh() {
+    if (countTimer !== null) return
+    countTimer = setTimeout(() => {
+      void refreshCount()
+    }, COUNT_REFRESH_DELAY_MS)
+  }
+
+  /**
+   * Apply one batch of live task events (environment already filtered): rows
+   * on the page show their task's latest state; on a live table a task not on
+   * the page becomes the top row. One update of the list per batch.
+   */
+  function applyLiveEvents(batch: TaskEvent[]) {
+    if (!batch.length) return
+
+    const { matchesFilters } = useEventMatcher()
+    const { queryStringToFilters } = useFilterParser()
+    const parsedFilters = filters.value.filters ? queryStringToFilters(filters.value.filters) : []
+    const search = filters.value.search || undefined
+    const range = { start: filters.value.start_time, end: filters.value.end_time }
+
+    const insert = showsLiveInserts()
+    const limit = paginationParams.value.limit
+    let rows = events.value
+    let changed = false
+    let notShown = false
+
+    for (const event of latestPerTask(batch)) {
+      if (!matchesFilters(event, parsedFilters, search, range)) continue
+      const index = rows.findIndex(row => row.task_id === event.task_id)
+      if (isLiveMode.value && index !== -1) {
+        // The task is on this page: show its latest state in place.
+        rows = rows.map((row, i) => (i === index ? event : row))
+        changed = true
+      } else if (insert) {
+        // Newest first on page 0: the task's latest event makes it the top row.
+        rows = [event, ...rows.filter(row => row.task_id !== event.task_id)].slice(0, limit)
+        changed = true
+        notShown = true
+      } else if (index === -1) {
+        notShown = true
+      }
     }
 
-    lastRefreshTime.value = new Date()
+    if (changed) {
+      events.value = rows
+      lastRefreshTime.value = new Date()
+    }
+    // A task the table did not show before may be new; the backend knows.
+    if (notShown) scheduleCountRefresh()
+  }
+
+  function handleLiveEvent(event: TaskEvent) {
+    applyLiveEvents([event])
+  }
+
+  /** Apply live progress and steps messages; one update of the snapshots per batch. */
+  function applyProgressEvents(batch: Array<TaskProgressEvent | TaskStepsEvent>) {
+    if (!batch.length) return
+    const snapshots = { ...progressSnapshots.value }
+    for (const event of batch) {
+      const taskId = event.task_id
+      if (!taskId) continue
+      const existing: TaskProgressSnapshot = snapshots[taskId] ?? { task_id: taskId, steps: [], history: [], latest: null }
+      if (event.event_type === 'kanchi-task-steps') {
+        snapshots[taskId] = { ...existing, steps: event.steps ?? [] }
+        continue
+      }
+      const latestTs = existing.latest ? new Date(existing.latest.timestamp).getTime() : -1
+      const incomingTs = new Date(event.timestamp).getTime()
+      snapshots[taskId] = {
+        ...existing,
+        latest: incomingTs >= latestTs ? event : existing.latest,
+        // Updates may be coalesced to the newest, so this is a sample, not every step.
+        history: [event, ...(existing.history ?? [])].slice(0, 50),
+      }
+    }
+    progressSnapshots.value = snapshots
   }
 
   function handleProgressLiveEvent(event: TaskProgressEvent | TaskStepsEvent) {
-    const taskId = (event as any)?.task_id
-    if (!taskId) return
-
-    const existing = progressSnapshots.value[taskId] || {
-      task_id: taskId,
-      steps: [],
-      history: [],
-      latest: null,
-    }
-
-    if ((event as TaskProgressEvent).event_type === 'kanchi-task-progress') {
-      const progressEvent = event as TaskProgressEvent
-      const latestTs = existing.latest ? new Date(existing.latest.timestamp).getTime() : -1
-      const incomingTs = new Date(progressEvent.timestamp).getTime()
-      const history = [progressEvent, ...(existing.history || [])].slice(0, 50)
-
-      const updated = {
-        ...existing,
-        latest: incomingTs >= latestTs ? progressEvent : existing.latest,
-        history,
-      }
-
-      progressSnapshots.value = {
-        ...progressSnapshots.value,
-        [taskId]: updated,
-      }
-    }
-
-    if ((event as TaskStepsEvent).event_type === 'kanchi-task-steps') {
-      const stepsEvent = event as TaskStepsEvent
-      const updated = {
-        ...existing,
-        steps: stepsEvent.steps || [],
-      }
-      progressSnapshots.value = {
-        ...progressSnapshots.value,
-        [taskId]: updated,
-      }
-    }
+    applyProgressEvents([event])
   }
 
   return {
@@ -365,7 +419,10 @@ export const useTasksStore = defineStore('tasks', () => {
     setTimeRange,
     setLiveMode,
     toggleLiveMode,
+    applyLiveEvents,
     handleLiveEvent,
+    refreshCount,
+    applyProgressEvents,
     handleProgressLiveEvent,
   }
 })

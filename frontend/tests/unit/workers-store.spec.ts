@@ -94,16 +94,4 @@ describe('workers store: live events', () => {
     store.updateFromLiveEvent(workerEvent('worker-heartbeat', 'celery@a', { loadavg: [1, 2, 3], freq: 2, sw_ver: '5.4.0' }))
     expect(store.getWorkerByHostname('celery@a')).toMatchObject({ loadavg: [1, 2, 3], freq: 2, sw_ver: '5.4.0' })
   })
-
-  it('ignores workers outside the active environment', async () => {
-    const store = await loadWorkers([worker('celery@a', { status: 'offline' })])
-    useEnvironmentStore().activeEnvironment = {
-      id: 'prod',
-      name: 'Production',
-      worker_patterns: ['prod-*'],
-      queue_patterns: [],
-    } as never
-    store.updateFromLiveEvent(workerEvent('worker-online', 'celery@a'))
-    expect(store.getWorkerByHostname('celery@a')?.status).toBe('offline')
-  })
 })

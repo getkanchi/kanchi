@@ -13,13 +13,15 @@ test('with a custom sort, new tasks are counted and offered as a refresh instead
   await socket.connected()
   await expect(page.getByText('jobs.a')).toBeVisible()
 
+  // Two tasks arrive. The socket may coalesce a task's events, so the count
+  // comes from the API's total, not from counting events.
+  api.set('/api/events/recent', rows(['a', 'b', 'y', 'z']))
   socket.send(taskEvent('z', { task_name: 'jobs.z', event_type: 'task-received' }))
-  socket.send(taskEvent('y', { task_name: 'jobs.y', event_type: 'task-received' }))
+  socket.send(taskEvent('y', { task_name: 'jobs.y', event_type: 'task-started' }))
   const refresh = page.getByTestId('pending-new-tasks')
   await expect(refresh).toHaveText(/2 new, refresh/)
   await expect(page.getByText('jobs.z')).toHaveCount(0)
 
-  api.set('/api/events/recent', rows(['a', 'b', 'y', 'z']))
   await refresh.click()
   await expect(page.getByText('jobs.z')).toBeVisible()
   await expect(refresh).toHaveCount(0)

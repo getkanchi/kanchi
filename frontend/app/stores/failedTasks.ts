@@ -23,6 +23,13 @@ function parseTimestamp(timestamp?: string | null): number | null {
   return Number.isNaN(value) ? null : value
 }
 
+/** True when `event` is older than what is already known about its task. */
+function isOlder(event: TaskEvent, known: TaskEvent): boolean {
+  const a = parseTimestamp(event.timestamp)
+  const b = parseTimestamp(known.timestamp)
+  return a !== null && b !== null && a < b
+}
+
 export const useFailedTasksStore = defineStore('failedTasks', () => {
   const apiService = useApiService()
 
@@ -59,19 +66,6 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
       const timestamp = parseTimestamp(task.timestamp)
       return timestamp !== null && timestamp >= cutoff
     })
-  }
-
-  function upsertFailedTask(task: TaskEvent) {
-    if (!task.task_id) {
-      return
-    }
-
-    const existingIndex = failedTasks.value.findIndex(t => t.task_id === task.task_id)
-    const next = existingIndex >= 0
-      ? failedTasks.value.map((existing, idx) => (idx === existingIndex ? task : existing))
-      : [...failedTasks.value, task]
-
-    failedTasks.value = sortTasks(next).slice(0, FAILED_TASKS_LIMIT)
   }
 
   function removeFailedTask(taskId?: string | null) {
@@ -173,53 +167,56 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     }
   }
 
+  /**
+   * Apply one batch of live task events (environment already filtered). Each
+   * event is its task's latest state, and intermediate events may have been
+   * coalesced away, so membership follows state, not event counts: a task is
+   * listed while its latest event is a failure it was not retried or rerun
+   * from, and leaves when a newer event shows it moved on.
+   */
+  function applyLiveEvents(batch: TaskEvent[]) {
+    if (!batch.length) return
+    const cutoff = Date.now() - lookbackWindowMs.value
+    let list = failedTasks.value
+    let changed = false
+    for (const event of batch) {
+      if (!event.task_id) continue
+      const index = list.findIndex(task => task.task_id === event.task_id)
+      if (event.event_type === 'task-failed' && !shouldExclude(event)) {
+        const timestamp = parseTimestamp(event.timestamp)
+        if (timestamp === null || timestamp < cutoff) continue
+        list = index >= 0 ? list.map((task, i) => (i === index ? event : task)) : [...list, event]
+        changed = true
+      } else if (index >= 0 && !isOlder(event, list[index]!)) {
+        list = list.filter((_, i) => i !== index)
+        changed = true
+      }
+    }
+    if (!changed) return
+    failedTasks.value = sortTasks(list).slice(0, FAILED_TASKS_LIMIT)
+    pruneExpired()
+  }
+
   function updateFromLiveEvent(event: TaskEvent) {
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
+    applyLiveEvents([event])
+  }
 
-    if (!matchesEnvironment(event, environmentStore.activeEnvironment)) {
-      return
-    }
-
-    const eventType = event.event_type
-
-    if (eventType === 'task-failed') {
-      if (shouldExclude(event)) {
-        removeFailedTask(event.task_id)
-        return
+  /** A rerun created from a failed task takes it off the list (the rerun is a new task). */
+  function applyTaskActions(actions: TaskActionDetail[]) {
+    const rerunOf = new Set<string>()
+    for (const action of actions) {
+      if (action.action_type !== 'rerun') continue
+      for (const item of action.items) {
+        if (item.outcome === 'created') rerunOf.add(item.original_task_id)
       }
-
-      const timestamp = parseTimestamp(event.timestamp)
-      if (timestamp === null) {
-        return
-      }
-
-      const cutoff = Date.now() - lookbackWindowMs.value
-      if (timestamp < cutoff) {
-        return
-      }
-
-      upsertFailedTask(event)
-      pruneExpired()
-      return
     }
-
-    if (eventType === 'task-retried' || eventType === 'task-succeeded') {
-      removeFailedTask(event.task_id)
-      return
-    }
+    if (!rerunOf.size) return
+    const next = failedTasks.value.filter(task => !rerunOf.has(task.task_id))
+    if (next.length !== failedTasks.value.length) failedTasks.value = next
   }
 
   function updateFromTaskAction(action: TaskActionDetail) {
-    if (action.action_type !== 'rerun' || !Array.isArray(action.items)) {
-      return
-    }
-
-    for (const item of action.items) {
-      if (item.outcome === 'created') {
-        removeFailedTask(item.original_task_id)
-      }
-    }
+    applyTaskActions([action])
   }
 
   return {
@@ -236,7 +233,9 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
     fetchFailedTasks,
     setLookbackHours,
+    applyLiveEvents,
     updateFromLiveEvent,
+    applyTaskActions,
     updateFromTaskAction,
     pruneExpired,
     removeFailedTask,

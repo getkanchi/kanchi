@@ -25,7 +25,9 @@ const healthStore = useHealthStore()
 const wsStore = useWebSocketStore()
 
 // The connection status in the navbar needs the backend's view as well as the socket's.
-const stopHealthOnConnect = wsStore.onConnected(() => healthStore.refresh())
+const stopHealthOnConnect = wsStore.onLoad(() => {
+  void healthStore.refresh()
+})
 
 onMounted(async () => {
   healthStore.startPolling()

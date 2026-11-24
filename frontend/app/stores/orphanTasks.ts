@@ -109,19 +109,29 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     orphanedTasks.value = orphanedTasks.value.filter(task => task.task_id !== taskId)
   }
 
-  function updateFromLiveEvent(event: any) {
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
-
-    if (!matchesEnvironment(event as TaskEvent, environmentStore.activeEnvironment)) {
-      return
+  /**
+   * Apply one batch of live task events (environment already filtered): a task
+   * Kanchi marks orphaned joins the list, one that finished leaves it.
+   */
+  function applyLiveEvents(batch: TaskEvent[]) {
+    let list = orphanedTasks.value
+    let changed = false
+    for (const event of batch) {
+      if (!event.task_id) continue
+      const index = list.findIndex(task => task.task_id === event.task_id)
+      if (event.event_type === 'task-orphaned') {
+        list = index >= 0 ? list.map((task, i) => (i === index ? event : task)) : [...list, event]
+        changed = true
+      } else if (index >= 0 && (event.event_type === 'task-succeeded' || event.event_type === 'task-failed')) {
+        list = list.filter((_, i) => i !== index)
+        changed = true
+      }
     }
+    if (changed) orphanedTasks.value = list
+  }
 
-    if (event.event_type === 'task-orphaned' && event.task_id) {
-      addOrphanedTask(event as TaskEvent)
-    } else if (event.event_type === 'task-succeeded' || event.event_type === 'task-failed') {
-      removeOrphanedTask(event.task_id)
-    }
+  function updateFromLiveEvent(event: TaskEvent) {
+    applyLiveEvents([event])
   }
 
   return {
@@ -140,6 +150,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     updateOrphanedTasks,
     addOrphanedTask,
     removeOrphanedTask,
+    applyLiveEvents,
     updateFromLiveEvent,
     applyResolutionState,
     resolveTask,

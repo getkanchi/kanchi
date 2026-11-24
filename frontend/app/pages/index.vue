@@ -337,7 +337,7 @@ const isFirstRun = computed(() => {
   const f = tasksStore.filters
   const narrowed = Boolean(f.search || f.filters || f.start_time || f.end_time)
   return Boolean(tasksStore.loadedAt) && !tasksStore.listError && !narrowed
-    && (tasksStore.pagination.total ?? 0) === 0
+    && (tasksStore.pagination.total ?? 0) === 0 && tasksStore.events.length === 0
     && Boolean(failedTasksStore.lastFetchedAt) && failedTasksStore.failedTasks.length === 0
     && uniqueOrphanedTasks.value.length === 0
 })
@@ -556,7 +556,7 @@ function refreshAll() {
 
 async function applyStateFromUrl(state: UrlQueryState) {
   isRestoringFromUrl = true
-  let environmentChanged = Boolean(
+  const environmentChanged = Boolean(
     state.environment && state.environment !== environmentStore.activeEnvironment?.id,
   )
 
@@ -566,7 +566,6 @@ async function applyStateFromUrl(state: UrlQueryState) {
         await environmentStore.activateEnvironment(state.environment!)
       } catch {
         // Unknown or inaccessible environment in the URL: keep the active one.
-        environmentChanged = false
       }
     }
 
@@ -586,10 +585,8 @@ async function applyStateFromUrl(state: UrlQueryState) {
       sort_order: state.sortOrder || 'desc',
     })
 
+    // A changed environment also makes the live stream refetch everything (onLoad below).
     void urlQuerySync.updateQueryParams(getCurrentState.value)
-    if (environmentChanged && !isInitializing.value) {
-      return Promise.all([request, refreshSupportingData()])
-    }
     return request
   } finally {
     isRestoringFromUrl = false
@@ -607,11 +604,6 @@ watch(() => route.query, () => {
   void applyStateFromUrl(urlQuerySync.parseQueryParams())
 })
 
-watch(() => environmentStore.activeEnvironment, async () => {
-  if (isInitializing.value || isRestoringFromUrl) return
-  await Promise.allSettled([tasksStore.fetchRecentEvents(), refreshSupportingData()])
-}, { flush: 'sync' })
-
 watch(() => configStore.taskIssueLookbackHours, (hours) => {
   const normalized = normalizeLookback(hours)
   if (normalized === failedTasksStore.lookbackHours) {
@@ -623,11 +615,18 @@ watch(() => configStore.taskIssueLookbackHours, (hours) => {
   })
 })
 
-// Events that arrive while the socket is down are lost; after every
-// (re)connect, refetch what the page shows.
-const stopResync = wsStore.onConnected(() => {
-  if (isInitializing.value) return
-  void refreshAll()
+// Load, then follow: after every (re)connect, a resync from the server and an
+// environment change, the live stream holds its events back until this
+// refetch is done, then applies them on top. While the page is still loading
+// for the first time, that first load is the refetch.
+let initialLoad: Promise<unknown> | null = null
+const stopLoad = wsStore.onLoad(({ reason }) => {
+  if (isInitializing.value) return initialLoad
+  if (reason === 'environment') {
+    // Different data: show loading instead of the old environment's rows.
+    return Promise.allSettled([tasksStore.fetchRecentEvents().catch(() => {}), refreshSupportingData()])
+  }
+  return refreshAll()
 })
 
 let orphanTasksInterval: ReturnType<typeof setInterval> | null = null
@@ -663,7 +662,8 @@ onMounted(async () => {
 
   const initialState = urlQuerySync.parseQueryParams()
   const initialEnvironmentId = initialState.environment || environmentStore.activeEnvironment?.id
-  await Promise.allSettled([applyStateFromUrl(initialState), refreshSupportingData()])
+  initialLoad = Promise.allSettled([applyStateFromUrl(initialState), refreshSupportingData()])
+  await initialLoad
 
   tasksStore.setLiveMode(!opensPausedView(initialState))
 
@@ -675,7 +675,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  stopResync()
+  stopLoad()
   if (orphanTasksInterval) clearInterval(orphanTasksInterval)
   if (failedTasksInterval) clearInterval(failedTasksInterval)
   if (workerInterval) clearInterval(workerInterval)

@@ -8,8 +8,15 @@
  *   socket delivering every event twice.
  * - `nudge()` reconnects at once (the browser came back online, the tab became
  *   visible) instead of waiting out the backoff.
- * - `onConnected` runs after every successful (re)connect, so callers can
- *   refetch what they show and not lose the events from the gap.
+ * - `onConnected` runs after every successful (re)connect; the protocol on
+ *   top (liveSession.ts) says hello there and refetches what is shown.
+ * - Liveness: while open, a socket that has received nothing for
+ *   `staleAfterMs` is closed and replaced. By default the client pings every
+ *   `heartbeatMs` (version 1 has no server heartbeat); `setLiveness()` changes
+ *   both for the current socket (version 2: no pings, twice the server's
+ *   heartbeat interval).
+ * - Close code 1013 (too many connections) backs off longer; 4401 refreshes
+ *   the token first (below).
  * - Authentication: the socket opens without a token in the URL; when auth is
  *   required the first message is {"type": "auth", "token": ...} and the
  *   connection counts as open once the server answers {"type": "auth_ok"}. A
@@ -61,7 +68,7 @@ export interface LiveConnectionOptions {
   maxDelayMs?: number
   /** Give up on an authenticating socket that has not answered after this long. */
   authTimeoutMs?: number
-  /** Send a ping this often while open. */
+  /** Send a ping this often while open (until setLiveness changes it). */
   heartbeatMs?: number
   /** Close the socket when nothing has arrived for this long while open. */
   staleAfterMs?: number
@@ -70,6 +77,21 @@ export interface LiveConnectionOptions {
 
 const OPEN = 1
 export const UNAUTHORIZED_CLOSE_CODE = 4401
+export const TOO_MANY_CONNECTIONS_CLOSE_CODE = 1013
+/** After a 1013, the next retry waits as if this many attempts had failed (about 8 to 16 s). */
+const BUSY_SERVER_ATTEMPT = 4
+
+export interface Liveness {
+  /** Ping this often; null sends no pings. */
+  pingMs: number | null
+  /** Close the socket when nothing has arrived for this long. */
+  staleAfterMs: number
+}
+
+/** Pings and the stale limit when the server sends no heartbeat (protocol version 1). */
+const DEFAULT_PING_MS = 25_000
+const DEFAULT_STALE_AFTER_MS = 70_000
+export const DEFAULT_LIVENESS: Liveness = { pingMs: DEFAULT_PING_MS, staleAfterMs: DEFAULT_STALE_AFTER_MS }
 
 export class LiveConnection {
   private readonly options: Required<Omit<LiveConnectionOptions, 'onStatus' | 'onConnected' | 'onUnauthorized'>>
@@ -79,10 +101,12 @@ export class LiveConnection {
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private authTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private pingTimer: ReturnType<typeof setInterval> | null = null
   private attempt = 0
   private started = false
   private hasConnected = false
   private lastMessageAt = 0
+  private liveness: Liveness = { pingMs: null, staleAfterMs: 0 }
   /** Use the URL token for this attempt (fallback for an older backend). */
   private legacyAttempt = false
   /** The URL token worked: keep using it for this session. */
@@ -94,8 +118,8 @@ export class LiveConnection {
       baseDelayMs: 1_000,
       maxDelayMs: 30_000,
       authTimeoutMs: 10_000,
-      heartbeatMs: 25_000,
-      staleAfterMs: 70_000,
+      heartbeatMs: DEFAULT_PING_MS,
+      staleAfterMs: DEFAULT_STALE_AFTER_MS,
       random: Math.random,
       ...options,
     }
@@ -143,6 +167,17 @@ export class LiveConnection {
     this.clearRetry()
     this.attempt = 0
     this.open()
+  }
+
+  /** Change how the current socket's liveness is checked; a new socket starts with the defaults. */
+  setLiveness(liveness: Liveness) {
+    this.liveness = { ...liveness }
+    if (this.currentStatus === 'open') this.startHeartbeat()
+  }
+
+  /** Close the current socket now and reconnect after the usual backoff. */
+  drop(code = 4000, reason = 'dropped') {
+    if (this.socket && this.currentStatus === 'open') this.socket.close(code, reason)
   }
 
   send(message: unknown): boolean {
@@ -229,6 +264,9 @@ export class LiveConnection {
         return
       }
 
+      if (event.code === TOO_MANY_CONNECTIONS_CLOSE_CODE) {
+        this.attempt = Math.max(this.attempt, BUSY_SERVER_ATTEMPT)
+      }
       if (wasAuthenticating && !this.legacyConfirmed) {
         // Possibly an older backend that wants the token in the URL: try that once.
         this.legacyAttempt = true
@@ -244,6 +282,7 @@ export class LiveConnection {
     this.clearAuthTimer()
     this.attempt = 0
     this.legacyAttempt = false
+    this.liveness = { pingMs: this.options.heartbeatMs, staleAfterMs: this.options.staleAfterMs }
     this.setStatus('open')
     this.startHeartbeat()
     const reconnect = this.hasConnected
@@ -253,16 +292,19 @@ export class LiveConnection {
 
   private startHeartbeat() {
     this.stopHeartbeat()
+    const { pingMs, staleAfterMs } = this.liveness
+    if (pingMs !== null) {
+      this.pingTimer = setInterval(() => this.send({ type: 'ping' }), pingMs)
+    }
+    // Check often enough to notice a stale socket within a quarter of the limit.
     this.heartbeatTimer = setInterval(() => {
       const socket = this.socket
       if (!socket || this.currentStatus !== 'open') return
-      if (Date.now() - this.lastMessageAt > this.options.staleAfterMs) {
-        // Half-open socket (laptop sleep, proxy drop): force a reconnect.
+      if (Date.now() - this.lastMessageAt >= staleAfterMs) {
+        // Half-open socket (laptop sleep, proxy drop) or a silent server: reconnect.
         socket.close(4000, 'stale')
-        return
       }
-      this.send({ type: 'ping' })
-    }, this.options.heartbeatMs)
+    }, Math.max(250, staleAfterMs / 4))
   }
 
   private scheduleRetry() {
@@ -314,6 +356,10 @@ export class LiveConnection {
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
+    }
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer)
+      this.pingTimer = null
     }
   }
 

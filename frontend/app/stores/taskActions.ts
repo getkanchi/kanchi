@@ -186,32 +186,67 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskActionDetail) {
-    upsertSummary(event)
-    if (focusedActionId.value === event.id) {
-      focusedAction.value = event
-    }
+  /**
+   * Apply live task-action messages, one update of the list per batch. Each
+   * message is the action's full current state (earlier ones may have been
+   * coalesced away). The server marks, per recipient, the actions this
+   * client's session started; those open the drawer.
+   */
+  function applyLiveEvents(batch: TaskActionDetail[]) {
+    if (!batch.length) return
+    const latest = new Map<string, TaskActionDetail>()
+    for (const event of batch) latest.set(event.id, event)
 
-    // The server marks, per recipient, the actions this client's session started.
-    if (event.initiated_by_current_session) {
-      focusAction(event.id, { detail: event, autoOpen: true })
+    const known = new Set(actions.value.map(action => action.id))
+    const merged = actions.value.map(action => (latest.has(action.id) ? { ...action, ...latest.get(action.id)! } : action))
+    for (const event of latest.values()) {
+      if (!known.has(event.id)) merged.push(event)
+    }
+    actions.value = merged.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+
+    for (const event of latest.values()) {
+      if (event.initiated_by_current_session) {
+        focusAction(event.id, { detail: event, autoOpen: true })
+      } else if (focusedActionId.value === event.id) {
+        focusedAction.value = event
+      }
     }
   }
 
-  function handleTaskLifecycleEvent(event: TaskEvent) {
-    if (!focusedAction.value || !event.task_id) return
+  function handleLiveEvent(event: TaskActionDetail) {
+    applyLiveEvents([event])
+  }
 
-    const matchingItem = focusedAction.value.items.find(item => item.rerun_task_id === event.task_id)
-    if (!matchingItem) return
-
-    matchingItem.rerun_task = event
-    const counts: Record<string, number> = {}
-    focusedAction.value.items.forEach((item) => {
-      const eventType = item.rerun_task?.event_type
-      if (!eventType) return
-      counts[eventType] = (counts[eventType] || 0) + 1
+  /**
+   * Live events of rerun tasks update the focused action's items. The
+   * lifecycle counts are recomputed from each item's latest event, so a
+   * coalesced intermediate event changes nothing.
+   */
+  function applyTaskLifecycleEvents(batch: TaskEvent[]) {
+    const action = focusedAction.value
+    if (!action || !batch.length) return
+    const byTask = new Map<string, TaskEvent>()
+    for (const event of batch) {
+      if (event.task_id) byTask.set(event.task_id, event)
+    }
+    let changed = false
+    const items = action.items.map((item) => {
+      const event = item.rerun_task_id ? byTask.get(item.rerun_task_id) : undefined
+      if (!event) return item
+      changed = true
+      return { ...item, rerun_task: event }
     })
-    focusedAction.value.rerun_lifecycle_counts = counts
+    if (!changed) return
+    const counts: Record<string, number> = {}
+    for (const item of items) {
+      const eventType = item.rerun_task?.event_type
+      if (eventType) counts[eventType] = (counts[eventType] || 0) + 1
+    }
+    focusedAction.value = { ...action, items, rerun_lifecycle_counts: counts }
+  }
+
+  function handleTaskLifecycleEvent(event: TaskEvent) {
+    applyTaskLifecycleEvents([event])
   }
 
   return {
@@ -239,7 +274,9 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     openDrawer,
     closeDrawer,
     dismissAction,
+    applyLiveEvents,
     handleLiveEvent,
+    applyTaskLifecycleEvents,
     handleTaskLifecycleEvent,
   }
 })
