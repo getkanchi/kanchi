@@ -1,0 +1,34 @@
+"""Stored task data reads back the same on SQLite, PostgreSQL and MySQL.
+
+Run on PostgreSQL or MySQL with KANCHI_TEST_DATABASE_URL (see tests/base.py). Each test
+pins a difference that was found on a real server.
+"""
+
+from database import TaskEventDB
+from services.task_service import TaskService
+from tests.base import DatabaseTestCase
+
+
+class TestDatabasePortability(DatabaseTestCase):
+    def save(self, **fields):
+        return TaskService(self.session).save_task_event(self.create_task_event(**fields))
+
+    def test_long_traceback_and_exception_are_stored(self):
+        # MySQL's TEXT holds 64 KB; a longer traceback made the event fail to save.
+        traceback = "Traceback (most recent call last):\n" + "  File x, line 1\n" * 6000
+        exception = "ValueError: " + "y" * 70_000
+        self.save(
+            task_id="long", event_type="task-failed", traceback=traceback, exception=exception
+        )
+
+        stored = self.session.query(TaskEventDB).filter_by(task_id="long").one()
+        self.assertGreater(len(traceback), 65_535)
+        self.assertEqual(stored.traceback, traceback)
+        self.assertEqual(stored.exception, exception)
+
+    def test_runtime_keeps_double_precision(self):
+        # MySQL's FLOAT is single precision and returned 1234.57.
+        self.save(task_id="runtime", event_type="task-succeeded", runtime=1234.56789)
+
+        stored = self.session.query(TaskEventDB).filter_by(task_id="runtime").one()
+        self.assertEqual(stored.runtime, 1234.56789)

@@ -110,6 +110,14 @@ def _compile_current_timestamp_mysql(element: CurrentTimestamp, compiler: SQLCom
     return "CURRENT_TIMESTAMP(6)"
 
 
+# MySQL's TEXT holds at most 64 KB, and an event with a longer traceback or exception
+# failed to save and was lost; MEDIUMTEXT holds 16 MB. MySQL's FLOAT is single precision
+# (about seven digits: a runtime of 1234.56789 s came back as 1234.57); DOUBLE matches
+# SQLite's REAL and PostgreSQL's FLOAT. Elsewhere the types are unchanged.
+LONG_TEXT = Text().with_variant(mysql.MEDIUMTEXT(), "mysql", "mariadb")
+DOUBLE_FLOAT = Float().with_variant(mysql.DOUBLE(asdecimal=False), "mysql", "mariadb")
+
+
 def as_utc(dt: datetime | None) -> datetime | None:
     """Return ``dt`` as an aware UTC datetime; naive values are taken to be UTC."""
     if dt is None:
@@ -159,12 +167,12 @@ class TaskEventColumns:
     expires: Mapped[str | None] = mapped_column(String(50))
 
     result: Mapped[Any | None] = mapped_column(JSON)
-    runtime: Mapped[float | None] = mapped_column(Float)
-    exception: Mapped[str | None] = mapped_column(Text)
-    traceback: Mapped[str | None] = mapped_column(Text)
+    runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
+    exception: Mapped[str | None] = mapped_column(LONG_TEXT)
+    traceback: Mapped[str | None] = mapped_column(LONG_TEXT)
 
     retry_of: Mapped[str | None] = mapped_column(String(255))
-    retried_by: Mapped[str | None] = mapped_column(Text)  # JSON-serialised list of task IDs
+    retried_by: Mapped[str | None] = mapped_column(LONG_TEXT)  # JSON-serialised list of task IDs
     is_retry: Mapped[bool | None] = mapped_column(Boolean, default=False)
     has_retries: Mapped[bool | None] = mapped_column(Boolean, default=False)
     retry_count: Mapped[int | None] = mapped_column(Integer, default=0)
@@ -238,9 +246,9 @@ class TaskProgressDB(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     task_id: Mapped[str] = mapped_column(String(255))
     task_name: Mapped[str | None] = mapped_column(String(255), index=True)
-    progress: Mapped[float] = mapped_column(Float)
+    progress: Mapped[float] = mapped_column(DOUBLE_FLOAT)
     step_key: Mapped[str | None] = mapped_column(String(255))
-    message: Mapped[str | None] = mapped_column(Text)
+    message: Mapped[str | None] = mapped_column(LONG_TEXT)
     meta: Mapped[Any | None] = mapped_column(JSON)
     timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
@@ -265,9 +273,9 @@ class TaskProgressLatestDB(Base):
 
     task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
     task_name: Mapped[str | None] = mapped_column(String(255), index=True)
-    progress: Mapped[float] = mapped_column(Float)
+    progress: Mapped[float] = mapped_column(DOUBLE_FLOAT)
     step_key: Mapped[str | None] = mapped_column(String(255))
-    message: Mapped[str | None] = mapped_column(Text)
+    message: Mapped[str | None] = mapped_column(LONG_TEXT)
     meta: Mapped[Any | None] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -393,7 +401,7 @@ class TaskActionItemDB(Base):
     original_task_name: Mapped[str | None] = mapped_column(String(255))
     outcome: Mapped[str] = mapped_column(String(50), index=True)
     reason_code: Mapped[str | None] = mapped_column(String(100))
-    reason: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(LONG_TEXT)
     rerun_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
     rerun_task_name: Mapped[str | None] = mapped_column(String(255))
     attempted_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
@@ -484,7 +492,7 @@ class TaskRegistryDB(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     human_readable_name: Mapped[str | None] = mapped_column(String(255))
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(LONG_TEXT)
     tags: Mapped[Any | None] = mapped_column(JSON)  # Array of strings
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
@@ -527,13 +535,13 @@ class TaskDailyStatsDB(Base):
     orphaned: Mapped[int | None] = mapped_column(Integer, default=0)
 
     # Performance metrics
-    avg_runtime: Mapped[float | None] = mapped_column(Float)
-    min_runtime: Mapped[float | None] = mapped_column(Float)
-    max_runtime: Mapped[float | None] = mapped_column(Float)
+    avg_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
+    min_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
+    max_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
     # Never written (percentiles need every runtime of the day); not returned by the API.
-    p50_runtime: Mapped[float | None] = mapped_column(Float)
-    p95_runtime: Mapped[float | None] = mapped_column(Float)
-    p99_runtime: Mapped[float | None] = mapped_column(Float)
+    p50_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
+    p95_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
+    p99_runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
 
     # Timestamps
     first_execution: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -572,7 +580,7 @@ class EnvironmentDB(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(LONG_TEXT)
 
     # Filter patterns (JSON arrays of wildcard patterns)
     queue_patterns: Mapped[Any | None] = mapped_column(JSON)  # e.g., ["prod-*", "staging-queue-?"]
@@ -709,7 +717,7 @@ class WorkflowDB(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255))
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(LONG_TEXT)
     enabled: Mapped[bool | None] = mapped_column(Boolean, default=True)
 
     # Trigger configuration
@@ -789,8 +797,8 @@ class WorkflowExecutionDB(Base):
 
     # Results
     actions_executed: Mapped[Any | None] = mapped_column(JSON)
-    error_message: Mapped[str | None] = mapped_column(Text)
-    stack_trace: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(LONG_TEXT)
+    stack_trace: Mapped[str | None] = mapped_column(LONG_TEXT)
 
     # Performance
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -836,7 +844,7 @@ class ActionConfigDB(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(LONG_TEXT)
 
     # Action type
     action_type: Mapped[str] = mapped_column(String(50))
@@ -880,7 +888,7 @@ class AppSettingDB(Base):
     value: Mapped[Any] = mapped_column(JSON, nullable=False)
     value_type: Mapped[str] = mapped_column(String(50), default="string", server_default="string")
     label: Mapped[str | None] = mapped_column(String(255))
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(LONG_TEXT)
     category: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utc_now, server_default=CurrentTimestamp()
