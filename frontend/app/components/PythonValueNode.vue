@@ -3,7 +3,16 @@ import { ref, computed } from 'vue'
 import { AlertTriangle, ChevronRight } from 'lucide-vue-next'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { TooltipProvider, TooltipRoot, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { COLLAPSE_COLLECTIONS_OVER, RENDER_CHILDREN_LIMIT, getPlaceholderMessage, isPayloadPlaceholder } from '~/utils/payload'
+import {
+  COLLAPSE_COLLECTIONS_OVER,
+  PLACEHOLDER_REASON_LABELS,
+  RENDER_CHILDREN_LIMIT,
+  getPlaceholderMessage,
+  getPlaceholderOriginal,
+  getPlaceholderReason,
+  isPayloadPlaceholder,
+  isTypedValue,
+} from '~/utils/payload'
 
 interface Props {
   value: any
@@ -24,6 +33,7 @@ const valueType = computed(() => {
   if (props.value === null) return 'none'
   if (props.value === undefined) return 'undefined'
   if (Array.isArray(props.value)) return 'list'
+  if (isTypedValue(props.value)) return 'typed'
   if (typeof props.value === 'object') return 'dict'
   if (typeof props.value === 'string') return 'str'
   if (typeof props.value === 'number') {
@@ -36,12 +46,28 @@ const valueType = computed(() => {
 const isPlaceholder = computed(() => isPayloadPlaceholder(props.value))
 
 const placeholderMessage = computed(() => getPlaceholderMessage(props.value))
+const placeholderLabel = computed(() => PLACEHOLDER_REASON_LABELS[getPlaceholderReason(props.value)])
+/** Celery's text for the value, shortened; the full text is in the title. */
+const placeholderOriginal = computed(() => getPlaceholderOriginal(props.value))
+const ORIGINAL_PREVIEW = 80
+const placeholderOriginalPreview = computed(() => {
+  const text = placeholderOriginal.value
+  if (!text) return null
+  return text.length > ORIGINAL_PREVIEW ? `${text.slice(0, ORIGINAL_PREVIEW)}…` : text
+})
+
+/** A datetime, UUID, decimal, ... sent as {"__type__", "__value__"}: shown as the value and its type. */
+const typedType = computed(() => (isTypedValue(props.value) ? props.value.__type__ : null))
 
 const isComplex = computed(() => {
   return valueType.value === 'dict' || valueType.value === 'list'
 })
 
 const formattedValue = computed(() => {
+  if (isTypedValue(props.value)) {
+    const text = String(props.value.__value__)
+    return props.value.__type__ === 'bytes' ? `b"${text}"` : text
+  }
   if (valueType.value === 'str') return `"${props.value}"`
   if (valueType.value === 'none') return 'None'
   if (valueType.value === 'undefined') return 'undefined'
@@ -91,6 +117,7 @@ const valueColor = computed(() => {
     none: 'text-text-muted',
     list: 'text-text-primary',
     dict: 'text-text-primary',
+    typed: 'text-text-primary',
     undefined: 'text-text-muted',
     unknown: 'text-text-muted',
   }
@@ -125,7 +152,7 @@ const valueColor = computed(() => {
                 class="h-3.5 w-3.5"
                 aria-hidden="true"
               />
-              <span class="sr-only">Payload truncated</span>
+              <span class="sr-only">Value not available</span>
             </span>
           </TooltipTrigger>
           <TooltipContent class="max-w-xs text-[11px]">
@@ -133,6 +160,15 @@ const valueColor = computed(() => {
           </TooltipContent>
         </TooltipRoot>
       </TooltipProvider>
+      <span
+        class="text-status-warning"
+        data-testid="payload-placeholder"
+      >{{ placeholderLabel }}</span>
+      <code
+        v-if="placeholderOriginalPreview"
+        class="min-w-0 truncate font-mono text-text-muted"
+        :title="placeholderOriginal ?? undefined"
+      >{{ placeholderOriginalPreview }}</code>
     </div>
 
     <!-- Simple values -->
@@ -160,6 +196,11 @@ const valueColor = computed(() => {
       >
         {{ formattedValue }}
       </span>
+      <span
+        v-if="typedType"
+        class="text-[10px] text-text-muted"
+        data-testid="typed-value-type"
+      >{{ typedType }}</span>
     </div>
 
     <!-- Simple values -->

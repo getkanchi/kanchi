@@ -534,11 +534,12 @@
                   <h2 class="text-sm font-medium text-text-primary mb-4">
                     Observed positional arguments
                   </h2>
-                  <PayloadTruncationNotice
+                  <PythonValueViewer
                     :value="task.args"
-                    title="Arguments truncated before reaching Kanchi"
+                    title="args"
+                    copy-key="task-args"
+                    empty-message="No positional arguments"
                   />
-                  <pre class="text-xs font-mono bg-background-base border border-border-subtle rounded p-3 overflow-x-auto text-text-primary">{{ formatJson(task.args) }}</pre>
                 </div>
 
                 <!-- Keyword Arguments -->
@@ -546,11 +547,12 @@
                   <h2 class="text-sm font-medium text-text-primary mb-4">
                     Observed keyword arguments
                   </h2>
-                  <PayloadTruncationNotice
+                  <PythonValueViewer
                     :value="task.kwargs"
-                    title="Keyword arguments truncated before reaching Kanchi"
+                    title="kwargs"
+                    copy-key="task-kwargs"
+                    empty-message="No keyword arguments"
                   />
-                  <pre class="text-xs font-mono bg-background-base border border-border-subtle rounded p-3 overflow-x-auto text-text-primary">{{ formatJson(task.kwargs) }}</pre>
                 </div>
 
                 <!-- Result -->
@@ -563,7 +565,7 @@
                   </h2>
                   <PayloadTruncationNotice
                     :value="task.result"
-                    title="Result truncated before reaching Kanchi"
+                    subject="Result"
                   />
                   <pre class="text-xs font-mono bg-background-base border border-border-subtle rounded p-3 overflow-x-auto text-text-primary">{{ formatJson(task.result) }}</pre>
                 </div>
@@ -709,6 +711,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import UuidDisplay from '~/components/UuidDisplay.vue'
 import PayloadTruncationNotice from '~/components/PayloadTruncationNotice.vue'
+import PythonValueViewer from '~/components/PythonValueViewer.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'

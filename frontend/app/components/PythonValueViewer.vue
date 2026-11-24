@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import PythonValueNode from './PythonValueNode.vue'
 import CopyButton from './CopyButton.vue'
 import PayloadTruncationNotice from '~/components/PayloadTruncationNotice.vue'
-import { COLLAPSE_COLLECTIONS_OVER } from '~/utils/payload'
+import { COLLAPSE_COLLECTIONS_OVER, isPayloadPlaceholder } from '~/utils/payload'
 
 interface Props {
   value: any // Can be object (from API/WebSocket) or string (legacy)
@@ -56,6 +56,7 @@ const itemCount = computed(() => {
 const displayType = computed(() => {
   if (!parsedValue.value) return null
   if (Array.isArray(parsedValue.value)) return 'tuple'
+  if (isPayloadPlaceholder(parsedValue.value)) return 'placeholder'
   if (typeof parsedValue.value === 'object') return 'dict'
   return 'value'
 })
@@ -108,7 +109,7 @@ const copyValue = computed(() => {
 
     <PayloadTruncationNotice
       :value="parsedValue"
-      :title="`${title} truncated before reaching Kanchi`"
+      :subject="title"
       dense
     />
 
@@ -125,9 +126,15 @@ const copyValue = computed(() => {
       v-else
       class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto"
     >
+      <!-- One value standing for the whole payload (unreadable kwargs) -->
+      <PythonValueNode
+        v-if="displayType === 'placeholder'"
+        :value="parsedValue"
+      />
+
       <!-- Simple value (single string/number) -->
       <div
-        v-if="displayType === 'value'"
+        v-else-if="displayType === 'value'"
         class="font-mono text-xs text-text-primary"
       >
         {{ parsedValue }}
