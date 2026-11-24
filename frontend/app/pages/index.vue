@@ -27,6 +27,7 @@
       class="mb-6 flex flex-col gap-4 failure-insights-section"
     >
       <TaskIssueSummary
+        data-testid="failed-tasks-panel"
         :tasks="failedTasksStore.failedTasks"
         :count-is-lower-bound="failedTasksStore.isTruncated"
         :loaded-at="failedTasksStore.lastFetchedAt"

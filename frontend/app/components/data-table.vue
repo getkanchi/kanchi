@@ -298,7 +298,10 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
 </script>
 
 <template>
-  <div class="border border-border-subtle rounded-md bg-background-surface glow-border">
+  <div
+    class="border border-border-subtle rounded-md bg-background-surface glow-border"
+    data-testid="task-table"
+  >
     <!-- Header with search and live mode controls -->
     <div class="flex items-center border-border-subtle justify-between p-4 border-b">
       <div class="flex items-center gap-3 flex-1">

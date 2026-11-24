@@ -42,7 +42,10 @@
           <div class="text-text-muted mb-0.5">
             Processed
           </div>
-          <div class="font-mono">
+          <div
+            class="font-mono"
+            data-testid="worker-processed"
+          >
             {{ worker.processed_tasks ?? 0 }}
           </div>
         </div>

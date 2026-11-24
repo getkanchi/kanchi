@@ -331,6 +331,7 @@ watch(() => focused.value?.action_type, (actionType) => {
                         <Badge
                           :variant="taskStatusMeta(item.rerun_task).variant"
                           class="text-[10px]"
+                          data-testid="rerun-task-status"
                         >
                           {{ taskStatusMeta(item.rerun_task).label }}
                         </Badge>
