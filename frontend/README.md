@@ -32,9 +32,10 @@ Playwright needs a browser once: `npx playwright install chromium`.
 ## Other scripts
 
 - `npm run lint:fix`: apply ESLint autofixes.
-- `npm run generate:api:local`: regenerate `app/src/types/api.ts` from a
-  backend running on `localhost:8765`; `npm run generate:api -- <url>` for
-  another backend. Never edit that file by hand.
+- `npm run generate:api`: regenerate `app/src/types/api.ts` from the
+  backend's schema (no server needed; uses `../agent/.venv` or Poetry).
+  `npm run check:api` fails when the file is out of date. Never edit that
+  file by hand.
 - `npm run build` / `npm run preview`: Nuxt build and preview.
 - `npm run test:e2e:ui`: the sandbox suite in Playwright's UI mode.
 

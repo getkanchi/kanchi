@@ -11,23 +11,80 @@
  */
 
 /**
+ * TaskActionType
+ * Supported user-initiated task actions.
+ */
+export type TaskActionType = "rerun" | "resolve" | "unresolve";
+
+/**
+ * TaskActionStatus
+ * Overall persisted status for a task action.
+ */
+export type TaskActionStatus =
+  | "running"
+  | "completed"
+  | "partial_success"
+  | "failed";
+
+/**
+ * TaskActionItemOutcome
+ * Per-task outcome for a task action item.
+ */
+export type TaskActionItemOutcome =
+  | "pending"
+  | "changed"
+  | "noop"
+  | "created"
+  | "skipped_unavailable"
+  | "user_skipped"
+  | "blocked_skipped"
+  | "failed";
+
+/**
+ * RerunSubmitDecision
+ * Per-task decision made in the rerun review drawer.
+ */
+export type RerunSubmitDecision = "submit" | "user_skip" | "blocked_skip";
+
+/**
+ * RerunReviewState
+ * Availability state for a manual rerun review item.
+ */
+export type RerunReviewState = "replayable" | "repairable" | "blocked";
+
+/**
+ * RerunQueueSource
+ * How Kanchi knows the queue a rerun is sent to (see services.task_dispatcher).
+ */
+export type RerunQueueSource =
+  | "task_sent_event"
+  | "kanchi_rerun_record"
+  | "original_task"
+  | "unknown";
+
+/**
+ * RerunKind
+ * Audit category for submitted manual rerun inputs.
+ */
+export type RerunKind = "replay" | "edited_override" | "repaired_override";
+
+/**
  * ConditionOperator
  * Supported condition operators.
  */
-export enum ConditionOperator {
-  Equals = "equals",
-  NotEquals = "not_equals",
-  In = "in",
-  NotIn = "not_in",
-  Matches = "matches",
-  Gt = "gt",
-  Lt = "lt",
-  Gte = "gte",
-  Lte = "lte",
-  Contains = "contains",
-  StartsWith = "starts_with",
-  EndsWith = "ends_with",
-}
+export type ConditionOperator =
+  | "equals"
+  | "not_equals"
+  | "in"
+  | "not_in"
+  | "matches"
+  | "gt"
+  | "lt"
+  | "gte"
+  | "lte"
+  | "contains"
+  | "starts_with"
+  | "ends_with";
 
 /**
  * ActionConfig
@@ -39,7 +96,7 @@ export interface ActionConfig {
   /** Config Id */
   config_id?: string | null;
   /** Params */
-  params?: object;
+  params?: Record<string, any>;
   /**
    * Continue On Failure
    * @default true
@@ -59,7 +116,7 @@ export interface ActionConfigCreateRequest {
   /** Action Type */
   action_type: string;
   /** Config */
-  config: object;
+  config: Record<string, any>;
 }
 
 /**
@@ -76,7 +133,7 @@ export interface ActionConfigDefinition {
   /** Action Type */
   action_type: string;
   /** Config */
-  config: object;
+  config: Record<string, any>;
   /** Created At */
   created_at?: string | null;
   /** Updated At */
@@ -102,7 +159,7 @@ export interface ActionConfigUpdateRequest {
   /** Description */
   description?: string | null;
   /** Config */
-  config?: object | null;
+  config?: Record<string, any> | null;
 }
 
 /**
@@ -267,21 +324,7 @@ export interface Condition {
  * ConditionGroup
  * Group of conditions with AND/OR logic.
  */
-export interface ConditionGroupInput {
-  /**
-   * Operator
-   * @default "AND"
-   */
-  operator?: "AND" | "OR";
-  /** Conditions */
-  conditions?: Condition[];
-}
-
-/**
- * ConditionGroup
- * Group of conditions with AND/OR logic.
- */
-export interface ConditionGroupOutput {
+export interface ConditionGroup {
   /**
    * Operator
    * @default "AND"
@@ -421,6 +464,32 @@ export interface HTTPValidationError {
 }
 
 /**
+ * LegacyTaskRetryResponse
+ * Response of the deprecated POST /api/tasks/{task_id}/retry.
+ */
+export interface LegacyTaskRetryResponse {
+  /**
+   * Status
+   * @default "success"
+   */
+  status?: "success";
+  /** Message */
+  message: string;
+  /** Original Task Id */
+  original_task_id: string;
+  /** New Task Id */
+  new_task_id: string;
+  /** Task Name */
+  task_name: string;
+  /** Was Orphaned */
+  was_orphaned: boolean;
+  /** Timestamp */
+  timestamp: string;
+  /** Action Id */
+  action_id: string;
+}
+
+/**
  * LogEntry
  * Log entry from frontend
  */
@@ -432,7 +501,7 @@ export interface LogEntry {
   /** Timestamp */
   timestamp?: string | null;
   /** Context */
-  context?: object | null;
+  context?: Record<string, any> | null;
 }
 
 /**
@@ -464,6 +533,162 @@ export interface LogoutRequest {
 export interface RefreshRequest {
   /** Refresh Token */
   refresh_token: string;
+}
+
+/**
+ * RerunInputBaseline
+ * Starting rerun inputs shown to the user.
+ */
+export interface RerunInputBaseline {
+  /** Args */
+  args?: any[];
+  /** Kwargs */
+  kwargs?: Record<string, any>;
+  /**
+   * Source
+   * @default "observed_task_inputs"
+   */
+  source?: string;
+  /** Source Version */
+  source_version?: string | null;
+}
+
+/**
+ * RerunInputIssue
+ * Path-addressed rerun input issue.
+ */
+export interface RerunInputIssue {
+  /** Path */
+  path: string;
+  /** Reason Code */
+  reason_code: string;
+  /** Message */
+  message: string;
+}
+
+/**
+ * RerunPreflightItem
+ * Per-task rerun preflight result.
+ */
+export interface RerunPreflightItem {
+  /** Task Id */
+  task_id: string;
+  /** Task Name */
+  task_name?: string | null;
+  /**
+   * Ready
+   * @default false
+   */
+  ready?: boolean;
+  /**
+   * Availability state for a manual rerun review item.
+   * @default "blocked"
+   */
+  review_state?: RerunReviewState;
+  /** Reason Code */
+  reason_code?: string | null;
+  /** Reason */
+  reason?: string | null;
+  task?: TaskEvent | null;
+  /** Starting rerun inputs shown to the user. */
+  baseline?: RerunInputBaseline;
+  /** Read-only task identity and routing target for manual rerun submission. */
+  target?: RerunSubmissionTarget;
+  /** Required Replacements */
+  required_replacements?: RerunInputIssue[];
+  /** Fingerprint */
+  fingerprint?: string | null;
+}
+
+/**
+ * RerunPreflightRequest
+ * Preflight manual rerun availability for selected tasks.
+ */
+export interface RerunPreflightRequest {
+  /**
+   * Task Ids
+   * @minItems 1
+   */
+  task_ids: string[];
+}
+
+/**
+ * RerunPreflightResponse
+ * Rerun preflight summary.
+ */
+export interface RerunPreflightResponse {
+  /** Total */
+  total: number;
+  /** Ready Count */
+  ready_count: number;
+  /** Unavailable Count */
+  unavailable_count: number;
+  /**
+   * Replayable Count
+   * @default 0
+   */
+  replayable_count?: number;
+  /**
+   * Repairable Count
+   * @default 0
+   */
+  repairable_count?: number;
+  /**
+   * Blocked Count
+   * @default 0
+   */
+  blocked_count?: number;
+  /** Max Selection Size */
+  max_selection_size: number;
+  /** Items */
+  items?: RerunPreflightItem[];
+}
+
+/**
+ * RerunSubmissionTarget
+ * Read-only task identity and routing target for manual rerun submission.
+ */
+export interface RerunSubmissionTarget {
+  /** Task Name */
+  task_name?: string | null;
+  /** Queue */
+  queue?: string | null;
+  /** Routing Key */
+  routing_key?: string | null;
+  /** Exchange */
+  exchange?: string | null;
+  queue_source?: RerunQueueSource | null;
+  /** Note */
+  note?: string | null;
+}
+
+/**
+ * RerunSubmitItem
+ * A single rerun review decision submitted by the frontend.
+ */
+export interface RerunSubmitItem {
+  /** Task Id */
+  task_id: string;
+  /** Per-task decision made in the rerun review drawer. */
+  decision: RerunSubmitDecision;
+  /** Fingerprint */
+  fingerprint: string;
+  /** Args */
+  args?: any[] | null;
+  /** Kwargs */
+  kwargs?: Record<string, any> | null;
+}
+
+/**
+ * RerunSubmitRequest
+ * Submit a manual rerun review.
+ */
+export interface RerunSubmitRequest {
+  /**
+   * Items
+   * @minItems 1
+   */
+  items: RerunSubmitItem[];
 }
 
 /** ResolveTaskRequest */
@@ -613,6 +838,233 @@ export interface StepDefinition {
 }
 
 /**
+ * TaskActionConfigResponse
+ * Limits the UI needs before it builds a task action.
+ */
+export interface TaskActionConfigResponse {
+  /** Max Selection Size */
+  max_selection_size: number;
+}
+
+/**
+ * TaskActionCreateRequest
+ * Create and execute a task action.
+ */
+export interface TaskActionCreateRequest {
+  /** Supported user-initiated task actions. */
+  action_type: TaskActionType;
+  /**
+   * Task Ids
+   * @minItems 1
+   */
+  task_ids: string[];
+}
+
+/**
+ * TaskActionDetail
+ * Task action with item rows and live rerun lifecycle summary.
+ */
+export interface TaskActionDetail {
+  /** Id */
+  id: string;
+  /** Supported user-initiated task actions. */
+  action_type: TaskActionType;
+  /** Overall persisted status for a task action. */
+  status: TaskActionStatus;
+  /** Initiated By User Id */
+  initiated_by_user_id?: string | null;
+  /** Initiated By */
+  initiated_by?: string | null;
+  /**
+   * Initiated By Current Session
+   * @default false
+   */
+  initiated_by_current_session?: boolean;
+  /**
+   * Created At
+   * @format date-time
+   */
+  created_at: string;
+  /** Started At */
+  started_at?: string | null;
+  /** Completed At */
+  completed_at?: string | null;
+  /** Original Task Ids */
+  original_task_ids?: string[];
+  /**
+   * Selection Size
+   * @default 0
+   */
+  selection_size?: number;
+  /**
+   * Item Total
+   * @default 0
+   */
+  item_total?: number;
+  /**
+   * Item Changed
+   * @default 0
+   */
+  item_changed?: number;
+  /**
+   * Item Noop
+   * @default 0
+   */
+  item_noop?: number;
+  /**
+   * Item Created
+   * @default 0
+   */
+  item_created?: number;
+  /**
+   * Item Skipped
+   * @default 0
+   */
+  item_skipped?: number;
+  /**
+   * Item Failed
+   * @default 0
+   */
+  item_failed?: number;
+  /** Summary */
+  summary?: Record<string, any>;
+  /** Items */
+  items?: TaskActionItem[];
+  /** Rerun Lifecycle Counts */
+  rerun_lifecycle_counts?: Record<string, number>;
+}
+
+/**
+ * TaskActionItem
+ * Per-task action item response.
+ */
+export interface TaskActionItem {
+  /** Id */
+  id: number;
+  /** Action Id */
+  action_id: string;
+  /** Original Task Id */
+  original_task_id: string;
+  /** Original Task Name */
+  original_task_name?: string | null;
+  /** Per-task outcome for a task action item. */
+  outcome: TaskActionItemOutcome;
+  /** Reason Code */
+  reason_code?: string | null;
+  /** Reason */
+  reason?: string | null;
+  /** Rerun Task Id */
+  rerun_task_id?: string | null;
+  /** Rerun Task Name */
+  rerun_task_name?: string | null;
+  rerun_task?: TaskEvent | null;
+  /** Attempted Task Id */
+  attempted_task_id?: string | null;
+  /** Submitted Args */
+  submitted_args?: any[] | null;
+  /** Submitted Kwargs */
+  submitted_kwargs?: Record<string, any> | null;
+  rerun_kind?: RerunKind | null;
+  /** Skip Category */
+  skip_category?: string | null;
+  /** Review Fingerprint */
+  review_fingerprint?: string | null;
+  /** Target Queue */
+  target_queue?: string | null;
+  /**
+   * Created At
+   * @format date-time
+   */
+  created_at: string;
+  /**
+   * Updated At
+   * @format date-time
+   */
+  updated_at: string;
+}
+
+/**
+ * TaskActionListResponse
+ * Paginated task action list response.
+ */
+export interface TaskActionListResponse {
+  /** Data */
+  data: TaskActionSummary[];
+  /** Max Selection Size */
+  max_selection_size: number;
+}
+
+/**
+ * TaskActionSummary
+ * Compact persisted task action summary.
+ */
+export interface TaskActionSummary {
+  /** Id */
+  id: string;
+  /** Supported user-initiated task actions. */
+  action_type: TaskActionType;
+  /** Overall persisted status for a task action. */
+  status: TaskActionStatus;
+  /** Initiated By User Id */
+  initiated_by_user_id?: string | null;
+  /** Initiated By */
+  initiated_by?: string | null;
+  /**
+   * Initiated By Current Session
+   * @default false
+   */
+  initiated_by_current_session?: boolean;
+  /**
+   * Created At
+   * @format date-time
+   */
+  created_at: string;
+  /** Started At */
+  started_at?: string | null;
+  /** Completed At */
+  completed_at?: string | null;
+  /** Original Task Ids */
+  original_task_ids?: string[];
+  /**
+   * Selection Size
+   * @default 0
+   */
+  selection_size?: number;
+  /**
+   * Item Total
+   * @default 0
+   */
+  item_total?: number;
+  /**
+   * Item Changed
+   * @default 0
+   */
+  item_changed?: number;
+  /**
+   * Item Noop
+   * @default 0
+   */
+  item_noop?: number;
+  /**
+   * Item Created
+   * @default 0
+   */
+  item_created?: number;
+  /**
+   * Item Skipped
+   * @default 0
+   */
+  item_skipped?: number;
+  /**
+   * Item Failed
+   * @default 0
+   */
+  item_failed?: number;
+  /** Summary */
+  summary?: Record<string, any>;
+}
+
+/**
  * TaskDailyStatsResponse
  * Daily statistics response model
  */
@@ -665,12 +1117,6 @@ export interface TaskDailyStatsResponse {
   min_runtime?: number | null;
   /** Max Runtime */
   max_runtime?: number | null;
-  /** P50 Runtime */
-  p50_runtime?: number | null;
-  /** P95 Runtime */
-  p95_runtime?: number | null;
-  /** P99 Runtime */
-  p99_runtime?: number | null;
   /** First Execution */
   first_execution?: string | null;
   /** Last Execution */
@@ -696,7 +1142,7 @@ export interface TaskEvent {
   /** Args */
   args?: any[];
   /** Kwargs */
-  kwargs?: object;
+  kwargs?: Record<string, any>;
   /**
    * Retries
    * @default 0
@@ -727,7 +1173,7 @@ export interface TaskEvent {
   /** Parent Id */
   parent_id?: string | null;
   /** Result */
-  result?: null;
+  result?: any;
   /** Runtime */
   runtime?: number | null;
   /** Exception */
@@ -786,6 +1232,12 @@ export interface TaskEvent {
   resolved_by?: string | null;
   /** Resolved At */
   resolved_at?: string | null;
+  /** Submitted Rerun Args */
+  submitted_rerun_args?: any[] | null;
+  /** Submitted Rerun Kwargs */
+  submitted_rerun_kwargs?: Record<string, any> | null;
+  /** Submitted Rerun Kind */
+  submitted_rerun_kind?: string | null;
 }
 
 /**
@@ -800,6 +1252,32 @@ export interface TaskIssueConfig {
    * @default 24
    */
   lookback_hours?: number;
+}
+
+/** TaskListPagination */
+export interface TaskListPagination {
+  /** Page */
+  page: number;
+  /** Limit */
+  limit: number;
+  /** Total */
+  total: number;
+  /** Total Pages */
+  total_pages: number;
+  /** Has Next */
+  has_next: boolean;
+  /** Has Prev */
+  has_prev: boolean;
+}
+
+/**
+ * TaskListResponse
+ * One page of the task list (GET /api/events/recent).
+ */
+export interface TaskListResponse {
+  /** Data */
+  data: TaskEvent[];
+  pagination: TaskListPagination;
 }
 
 /**
@@ -823,7 +1301,7 @@ export interface TaskProgressEvent {
   /** Message */
   message?: string | null;
   /** Meta */
-  meta?: object | null;
+  meta?: Record<string, any> | null;
   /**
    * Event Type
    * @default "kanchi-task-progress"
@@ -996,7 +1474,7 @@ export interface TriggerConfig {
   /** Type */
   type: string;
   /** Config */
-  config?: object;
+  config?: Record<string, any>;
 }
 
 /**
@@ -1026,7 +1504,7 @@ export interface UserSessionResponse {
   /** Active Environment Id */
   active_environment_id?: string | null;
   /** Preferences */
-  preferences?: object;
+  preferences?: Record<string, any>;
   /**
    * Created At
    * @format date-time
@@ -1047,7 +1525,7 @@ export interface UserSessionUpdate {
   /** Active Environment Id */
   active_environment_id?: string | null;
   /** Preferences */
-  preferences?: object | null;
+  preferences?: Record<string, any> | null;
 }
 
 /** ValidationError */
@@ -1058,6 +1536,10 @@ export interface ValidationError {
   msg: string;
   /** Error Type */
   type: string;
+  /** Input */
+  input?: any;
+  /** Context */
+  ctx?: object;
 }
 
 /**
@@ -1112,7 +1594,7 @@ export interface WorkflowCreateRequest {
   enabled?: boolean;
   /** Base trigger configuration. */
   trigger: TriggerConfig;
-  conditions?: ConditionGroupInput | null;
+  conditions?: ConditionGroup | null;
   /** Actions */
   actions: ActionConfig[];
   /**
@@ -1148,7 +1630,7 @@ export interface WorkflowDefinition {
   enabled?: boolean;
   /** Base trigger configuration. */
   trigger: TriggerConfig;
-  conditions?: ConditionGroupOutput | null;
+  conditions?: ConditionGroup | null;
   /** Actions */
   actions: ActionConfig[];
   /**
@@ -1206,7 +1688,7 @@ export interface WorkflowExecutionRecord {
   /** Trigger Type */
   trigger_type: string;
   /** Trigger Event */
-  trigger_event: object;
+  trigger_event: Record<string, any>;
   /** Status */
   status:
     | "pending"
@@ -1216,7 +1698,7 @@ export interface WorkflowExecutionRecord {
     | "rate_limited"
     | "circuit_open";
   /** Actions Executed */
-  actions_executed?: object[] | null;
+  actions_executed?: Record<string, any>[] | null;
   /** Error Message */
   error_message?: string | null;
   /** Stack Trace */
@@ -1228,7 +1710,7 @@ export interface WorkflowExecutionRecord {
   /** Duration Ms */
   duration_ms?: number | null;
   /** Workflow Snapshot */
-  workflow_snapshot?: object | null;
+  workflow_snapshot?: Record<string, any> | null;
   /** Circuit Breaker Key */
   circuit_breaker_key?: string | null;
 }
@@ -1245,7 +1727,7 @@ export interface WorkflowUpdateRequest {
   /** Enabled */
   enabled?: boolean | null;
   trigger?: TriggerConfig | null;
-  conditions?: ConditionGroupInput | null;
+  conditions?: ConditionGroup | null;
   /** Actions */
   actions?: ActionConfig[] | null;
   /** Priority */
@@ -1298,13 +1780,12 @@ export interface ApiConfig<SecurityDataType = unknown>
   format?: ResponseType;
 }
 
-export enum ContentType {
-  Json = "application/json",
-  JsonApi = "application/vnd.api+json",
-  FormData = "multipart/form-data",
-  UrlEncoded = "application/x-www-form-urlencoded",
-  Text = "text/plain",
-}
+export type ContentType =
+  | "application/json"
+  | "application/vnd.api+json"
+  | "multipart/form-data"
+  | "application/x-www-form-urlencoded"
+  | "text/plain";
 
 export class HttpClient<SecurityDataType = unknown> {
   public instance: AxiosInstance;
@@ -1401,7 +1882,7 @@ export class HttpClient<SecurityDataType = unknown> {
     const responseFormat = format || this.format || undefined;
 
     if (
-      type === ContentType.FormData &&
+      type === "multipart/form-data" &&
       body &&
       body !== null &&
       typeof body === "object"
@@ -1410,7 +1891,7 @@ export class HttpClient<SecurityDataType = unknown> {
     }
 
     if (
-      type === ContentType.Text &&
+      type === "text/plain" &&
       body &&
       body !== null &&
       typeof body !== "string"
@@ -1493,7 +1974,7 @@ export class Api<
       },
       params: RequestParams = {},
     ) =>
-      this.request<object, HTTPValidationError>({
+      this.request<TaskListResponse, HTTPValidationError>({
         path: `/api/events/recent`,
         method: "GET",
         query: query,
@@ -1540,17 +2021,27 @@ export class Api<
       }),
 
     /**
-     * @description Get currently active tasks.
+     * @description Get currently active tasks, newest first (at most ``limit``, capped at 1000).
      *
      * @tags tasks
      * @name GetActiveTasksApiTasksActiveGet
      * @summary Get Active Tasks
      * @request GET:/api/tasks/active
      */
-    getActiveTasksApiTasksActiveGet: (params: RequestParams = {}) =>
+    getActiveTasksApiTasksActiveGet: (
+      query?: {
+        /**
+         * Limit
+         * @default 1000
+         */
+        limit?: number;
+      },
+      params: RequestParams = {},
+    ) =>
       this.request<TaskEvent[], HTTPValidationError>({
         path: `/api/tasks/active`,
         method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),
@@ -1624,7 +2115,7 @@ export class Api<
         path: `/api/tasks/${taskId}/resolve`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -1649,19 +2140,206 @@ export class Api<
       }),
 
     /**
-     * @description Retry a failed task by creating a new task with the same parameters.
+     * @description Deprecated: rerun one task with its captured inputs. Use POST /api/tasks/{task_id}/rerun, which returns the whole task action. This route takes the same path and records the same task action; it answers in its old shape.
      *
      * @tags tasks
      * @name RetryTaskApiTasksTaskIdRetryPost
      * @summary Retry Task
      * @request POST:/api/tasks/{task_id}/retry
+     * @deprecated
      */
     retryTaskApiTasksTaskIdRetryPost: (
       taskId: string,
       params: RequestParams = {},
     ) =>
-      this.request<any, HTTPValidationError>({
+      this.request<LegacyTaskRetryResponse, HTTPValidationError>({
         path: `/api/tasks/${taskId}/retry`,
+        method: "POST",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Check whether the selected tasks can be rerun, and with which inputs and queue.
+     *
+     * @tags task-actions
+     * @name PreflightRerunReviewApiTaskActionsRerunPreflightPost
+     * @summary Preflight Rerun Review
+     * @request POST:/api/task-actions/rerun/preflight
+     */
+    preflightRerunReviewApiTaskActionsRerunPreflightPost: (
+      data: RerunPreflightRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<RerunPreflightResponse, HTTPValidationError>({
+        path: `/api/task-actions/rerun/preflight`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Deprecated: the same as POST /api/task-actions/rerun/preflight.
+     *
+     * @tags task-actions
+     * @name PreflightTaskActionApiTaskActionsPreflightPost
+     * @summary Preflight Task Action
+     * @request POST:/api/task-actions/preflight
+     * @deprecated
+     */
+    preflightTaskActionApiTaskActionsPreflightPost: (
+      data: RerunPreflightRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<RerunPreflightResponse, HTTPValidationError>({
+        path: `/api/task-actions/preflight`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name SubmitRerunReviewApiTaskActionsRerunPost
+     * @summary Submit Rerun Review
+     * @request POST:/api/task-actions/rerun
+     */
+    submitRerunReviewApiTaskActionsRerunPost: (
+      data: RerunSubmitRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<TaskActionDetail, HTTPValidationError>({
+        path: `/api/task-actions/rerun`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name CreateTaskActionApiTaskActionsPost
+     * @summary Create Task Action
+     * @request POST:/api/task-actions
+     */
+    createTaskActionApiTaskActionsPost: (
+      data: TaskActionCreateRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<TaskActionDetail, HTTPValidationError>({
+        path: `/api/task-actions`,
+        method: "POST",
+        body: data,
+        type: "application/json",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name ListTaskActionsApiTaskActionsGet
+     * @summary List Task Actions
+     * @request GET:/api/task-actions
+     */
+    listTaskActionsApiTaskActionsGet: (
+      query?: {
+        /**
+         * Limit
+         * @min 1
+         * @max 100
+         * @default 20
+         */
+        limit?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<TaskActionListResponse, HTTPValidationError>({
+        path: `/api/task-actions`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name GetTaskActionConfigApiTaskActionsConfigGet
+     * @summary Get Task Action Config
+     * @request GET:/api/task-actions/config
+     */
+    getTaskActionConfigApiTaskActionsConfigGet: (params: RequestParams = {}) =>
+      this.request<TaskActionConfigResponse, any>({
+        path: `/api/task-actions/config`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name GetTaskActionApiTaskActionsActionIdGet
+     * @summary Get Task Action
+     * @request GET:/api/task-actions/{action_id}
+     */
+    getTaskActionApiTaskActionsActionIdGet: (
+      actionId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<TaskActionDetail, HTTPValidationError>({
+        path: `/api/task-actions/${actionId}`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name PreflightSingleRerunApiTasksTaskIdRerunPreflightPost
+     * @summary Preflight Single Rerun
+     * @request POST:/api/tasks/{task_id}/rerun/preflight
+     */
+    preflightSingleRerunApiTasksTaskIdRerunPreflightPost: (
+      taskId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<RerunPreflightResponse, HTTPValidationError>({
+        path: `/api/tasks/${taskId}/rerun/preflight`,
+        method: "POST",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags task-actions
+     * @name RerunSingleTaskApiTasksTaskIdRerunPost
+     * @summary Rerun Single Task
+     * @request POST:/api/tasks/{task_id}/rerun
+     */
+    rerunSingleTaskApiTasksTaskIdRerunPost: (
+      taskId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<TaskActionDetail, HTTPValidationError>({
+        path: `/api/tasks/${taskId}/rerun`,
         method: "POST",
         format: "json",
         ...params,
@@ -1762,7 +2440,7 @@ export class Api<
         path: `/api/logs/frontend`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -1828,7 +2506,7 @@ export class Api<
         path: `/api/registry/tasks/${taskName}`,
         method: "PUT",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -1968,7 +2646,7 @@ export class Api<
       },
       params: RequestParams = {},
     ) =>
-      this.request<object, HTTPValidationError>({
+      this.request<Record<string, any>, HTTPValidationError>({
         path: `/api/registry/tasks/${taskName}/trend`,
         method: "GET",
         query: query,
@@ -2027,7 +2705,7 @@ export class Api<
         path: `/api/environments`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2068,7 +2746,7 @@ export class Api<
         path: `/api/environments/${envId}`,
         method: "PATCH",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2139,7 +2817,7 @@ export class Api<
         path: `/api/sessions/me`,
         method: "PATCH",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2213,7 +2891,7 @@ export class Api<
         path: `/api/workflows`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2292,7 +2970,7 @@ export class Api<
         path: `/api/workflows/${workflowId}`,
         method: "PUT",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2390,20 +3068,20 @@ export class Api<
      */
     testWorkflowApiWorkflowsWorkflowIdTestPost: (
       workflowId: string,
-      data: object,
+      data: Record<string, any>,
       params: RequestParams = {},
     ) =>
       this.request<any, HTTPValidationError>({
         path: `/api/workflows/${workflowId}/test`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
 
     /**
-     * @description Create a new action configuration (e.g., Slack webhook).
+     * @description Create a new action configuration (e.g., Slack webhook). Slack webhook URLs must start with https://hooks.slack.com/. Responses never contain a stored webhook URL: `config.webhook_url` is masked and `config.webhook_url_set` says whether one is stored.
      *
      * @tags action-configs
      * @name CreateActionConfigApiActionConfigsPost
@@ -2418,7 +3096,7 @@ export class Api<
         path: `/api/action-configs`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2476,7 +3154,7 @@ export class Api<
       }),
 
     /**
-     * @description Update an action configuration.
+     * @description Update an action configuration. A missing, empty or masked `config.webhook_url` keeps the stored one.
      *
      * @tags action-configs
      * @name UpdateActionConfigApiActionConfigsConfigIdPut
@@ -2492,7 +3170,7 @@ export class Api<
         path: `/api/action-configs/${configId}`,
         method: "PUT",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2547,7 +3225,7 @@ export class Api<
         path: `/api/auth/basic/login`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2568,13 +3246,13 @@ export class Api<
         path: `/api/auth/refresh`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
 
     /**
-     * No description
+     * @description End the caller's own session, the one its access token belongs to. `session_id` in the body is accepted for old clients and ignored: taking it from the body let anyone end anyone's session.
      *
      * @tags auth
      * @name LogoutApiAuthLogoutPost
@@ -2582,14 +3260,14 @@ export class Api<
      * @request POST:/api/auth/logout
      */
     logoutApiAuthLogoutPost: (
-      data: LogoutRequest,
+      data: LogoutRequest | null,
       params: RequestParams = {},
     ) =>
       this.request<void, HTTPValidationError>({
         path: `/api/auth/logout`,
         method: "POST",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         ...params,
       }),
 
@@ -2652,8 +3330,6 @@ export class Api<
         state?: string | null;
         /** Error */
         error?: string | null;
-        /** Session Id */
-        session_id?: string | null;
       },
       params: RequestParams = {},
     ) =>
@@ -2733,7 +3409,7 @@ export class Api<
         path: `/api/config/settings/${key}`,
         method: "PUT",
         body: data,
-        type: ContentType.Json,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -2799,7 +3475,7 @@ export class Api<
       }),
 
     /**
-     * @description Public health endpoint without sensitive data.
+     * @description Public health endpoint: consumer state only, no URLs or platform details.
      *
      * @name HealthCheckApiHealthGet
      * @summary Health Check
@@ -2814,7 +3490,7 @@ export class Api<
       }),
 
     /**
-     * @description Detailed health information (authentication required when enabled).
+     * @description Detailed health information (authentication required when enabled). A sync handler: FastAPI runs it in the thread pool, so its database queries do not block the event loop (and with it the WebSocket broadcaster).
      *
      * @name HealthDetailsApiHealthDetailsGet
      * @summary Health Details

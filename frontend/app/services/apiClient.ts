@@ -18,11 +18,7 @@ import { useBackendUrls } from '~/composables/useBackendUrls'
 
 export type AuthProvider = 'google' | 'github'
 
-export type TaskEventResponse = TaskEvent & {
-  submitted_rerun_args?: any[] | null
-  submitted_rerun_kwargs?: Record<string, any> | null
-  submitted_rerun_kind?: RerunKind | null
-}
+export type TaskEventResponse = TaskEvent
 
 export interface UserInfoDTO {
   id: string

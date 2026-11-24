@@ -10,7 +10,7 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (163); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (161); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
@@ -99,9 +99,12 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
   pages can show loading, failure and stale data where the data would be.
 - Errors nothing handles become notifications (`stores/notifications.ts`,
   `plugins/error-handler.client.ts`); failed reads are shown in place instead.
-- Regenerate the API types after a backend schema change, with the backend
-  running: `npm run generate:api:local` (or `./generate-api-types.sh <url>`).
-  The script uses swagger-typescript-api's axios template.
+- Regenerate the API types after a backend schema change with
+  `npm run generate:api`; `npm run check:api` fails when they are stale.
+  `generate-api-types.sh` reads the schema from the backend's `create_app()`
+  (no server, broker or database; `../agent/.venv` or Poetry), or from
+  `<url>/openapi.json` when given a URL, and runs swagger-typescript-api's
+  axios template with enums as string unions.
 
 ## Configuration
 

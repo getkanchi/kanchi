@@ -151,9 +151,10 @@ starts wait for each other.
 
 ## API types for the frontend
 
-After changing a route or response model, regenerate the frontend types with the backend running
-on port 8765: `cd frontend && npm run generate:api:local`. Never edit `frontend/app/src/types/`
-by hand.
+After changing a route or response model, regenerate the frontend types:
+`cd frontend && npm run generate:api`. It builds the schema from `create_app()` in `agent/.venv`
+(or Poetry), so no server is needed. `npm run check:api` fails when the committed types are out of
+date. Never edit `frontend/app/src/types/` by hand.
 
 ## Environment variables (agent/config.py)
 
