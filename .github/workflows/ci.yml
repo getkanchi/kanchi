@@ -87,7 +87,7 @@ jobs:
 
   migrations:
     # The owner supports SQLite, PostgreSQL and MySQL; every migration must run on all three.
-    name: Migrations and boot (SQLite, PostgreSQL, MySQL), unit tests on PostgreSQL
+    name: Migrations, upgrade path, boot and backend tests (SQLite, PostgreSQL, MySQL)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -137,14 +137,45 @@ jobs:
           scripts/ci/smoke-database.sh "postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_psycopg"
       - name: MySQL with PyMySQL (mysql+pymysql://)
         run: scripts/ci/smoke-database.sh "mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi"
-      # The unit tests build their schema per test, so they get databases of their own.
-      - name: Unit tests on PostgreSQL
+      # Servers often run in the host's local time zone; Kanchi must not depend on it.
+      # Everything below runs against servers whose default zone is not UTC.
+      - name: Give the servers a time zone other than UTC
+        run: |
+          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi \
+            -c "CREATE DATABASE kanchi_tests" -c "CREATE DATABASE kanchi_upgrade" \
+            -c "ALTER DATABASE kanchi_tests SET timezone TO 'Asia/Kolkata'" \
+            -c "ALTER DATABASE kanchi_upgrade SET timezone TO 'America/New_York'"
+          mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL time_zone = '+05:30';
+            CREATE DATABASE kanchi_tests; GRANT ALL ON kanchi_tests.* TO 'kanchi'@'%';
+            CREATE DATABASE kanchi_upgrade; GRANT ALL ON kanchi_upgrade.* TO 'kanchi'@'%'"
+      # A database filled under the schema main ships, upgraded to head (timed, checked for
+      # lost rows and shifted timestamps, downgraded and upgraded again), then booted.
+      - name: Upgrade path with data on SQLite
+        run: |
+          url="sqlite:///${RUNNER_TEMP}/upgrade.db"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on PostgreSQL
+        run: |
+          url="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on MySQL
+        run: |
+          url="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      # The whole backend suite: the unit tests build their schema per test, and the
+      # migration, drift, concurrent-migration and API integration tests migrate the
+      # database KANCHI_TEST_DATABASE_URL names. Each gets a database of its own.
+      - name: Backend tests on PostgreSQL
         working-directory: agent
         run: |
-          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi -c "CREATE DATABASE kanchi_tests"
           KANCHI_TEST_DATABASE_URL="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_tests" poetry run pytest -q
-      # The unit tests do not run on MySQL yet: its DATETIME rounds to the second and its
-      # upsert skips columns, which three of them catch. They join once that is fixed.
+      - name: Backend tests on MySQL
+        working-directory: agent
+        run: |
+          KANCHI_TEST_DATABASE_URL="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_tests" poetry run pytest -q
 
   docker-changes:
     name: Detect Docker-relevant changes
