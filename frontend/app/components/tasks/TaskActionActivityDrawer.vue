@@ -24,7 +24,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '~/components/ui/sh
 import { useLogger } from '~/services/logger'
 import { cn } from '~/lib/utils'
 import TaskActionOutcomeBadge from './TaskActionOutcomeBadge.vue'
-import type { TaskEvent } from '~/services/apiClient'
+import type { TaskActionItem, TaskEvent } from '~/services/apiClient'
+import { describeRecordedQueue, sendTaskSnippet } from '~/utils/rerunTarget'
 
 const taskActionsStore = useTaskActionsStore()
 const logger = useLogger()
@@ -136,30 +137,25 @@ function rerunKindLabel(kind: string | null | undefined) {
   }
 }
 
-function submittedInputsText(item: any) {
+function submittedInputsText(item: TaskActionItem) {
   return JSON.stringify({ args: item.submitted_args || [], kwargs: item.submitted_kwargs || {} }, null, 2)
 }
 
-function submittedSnippetText(item: any) {
-  const queue = item.target_queue || 'default'
-  return `app.send_task(${pythonLiteral(item.rerun_task_name)}, args=${pythonLiteral(item.submitted_args)}, kwargs=${pythonLiteral(item.submitted_kwargs)}, queue=${pythonLiteral(queue)})`
+function submittedSnippetText(item: TaskActionItem) {
+  return sendTaskSnippet(item.rerun_task_name ?? '', item.submitted_args ?? [], item.submitted_kwargs ?? {}, {
+    queue: item.target_queue,
+  })
+}
+
+/** Items that were sent (or are being sent) as a rerun say where they went. */
+function sentQueue(item: TaskActionItem) {
+  if (!item.rerun_task_id && !item.attempted_task_id) return null
+  return describeRecordedQueue(item.target_queue)
 }
 
 function selectOutcomeFilter(value: 'all' | 'failed' | 'skipped' | 'running') {
   outcomeFilter.value = value
   outcomeFilterOpen.value = false
-}
-
-function pythonLiteral(value: any): string {
-  if (value === null) return 'None'
-  if (typeof value === 'boolean') return value ? 'True' : 'False'
-  if (typeof value === 'string') return JSON.stringify(value)
-  if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return `[${value.map(pythonLiteral).join(', ')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value).map(([key, val]) => `${JSON.stringify(key)}: ${pythonLiteral(val)}`).join(', ')}}`
-  }
-  return JSON.stringify(value)
 }
 
 watch(() => taskActionsStore.isDrawerOpen, async (open) => {
@@ -365,6 +361,17 @@ watch(() => focused.value?.action_type, (actionType) => {
                           size="sm"
                         />
                       </template>
+                      <span
+                        v-if="sentQueue(item)"
+                        data-testid="rerun-sent-queue"
+                      >
+                        queue
+                        <code
+                          v-if="sentQueue(item)!.value"
+                          class="text-text-primary"
+                        >{{ sentQueue(item)!.value }}</code>
+                        <span v-else>{{ sentQueue(item)!.detail }}</span>
+                      </span>
                     </div>
                   </div>
                   <div class="flex items-center gap-2">

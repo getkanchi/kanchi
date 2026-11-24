@@ -91,3 +91,41 @@ test('a task that reports progress shows the Progress card', async ({ page, base
   await expect(page.getByTestId('task-progress')).toContainText('40%')
   await expect(page.getByTestId('task-progress')).toContainText('Importing rows')
 })
+
+test('typed arguments read as values, and a rerun with an unknown queue says what will route it', async ({ page, baseURL }) => {
+  const args = [
+    { __type__: 'datetime', __value__: '2024-01-02T03:04:05+00:00' },
+    { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'unreadable', original: '<Order object at 0x10>', message: 'Kanchi could not rebuild this value.' },
+  ]
+  const failed = taskEvent(ID, { task_name: 'billing.capture', event_type: 'task-failed', exception: 'GatewayTimeout()', args, kwargs: {} })
+  const note = 'Kanchi has not seen which queue this task was sent to: Celery reports the queue only in task-sent events.'
+  await mockKanchi(page, baseURL!, {
+    [`/api/events/${ID}`]: [failed],
+    [`/api/tasks/${ID}/progress`]: noProgress,
+    '/api/task-actions/rerun/preflight': {
+      total: 1, ready_count: 0, unavailable_count: 0, replayable_count: 0, repairable_count: 1, blocked_count: 0, max_selection_size: 100,
+      items: [{
+        task_id: ID, task_name: 'billing.capture', ready: true, review_state: 'repairable', reason_code: null, reason: null, task: failed,
+        baseline: { args, kwargs: {}, source: 'observed_task_inputs', source_version: null },
+        target: { task_name: 'billing.capture', queue: null, routing_key: null, exchange: null, queue_source: 'unknown', note },
+        required_replacements: [{ path: '$.args[1]', reason_code: 'unreadable', message: 'Replace it.' }],
+        fingerprint: 'fp-1',
+      }],
+    },
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/tasks/${ID}`)
+  await page.getByRole('tab', { name: 'Data' }).click()
+
+  await expect(page.getByText('2024-01-02T03:04:05+00:00').first()).toBeVisible()
+  await expect(page.getByTestId('typed-value-type').first()).toHaveText('datetime')
+  await expect(page.getByTestId('payload-placeholder').first()).toHaveText('not readable')
+  const argsCard = page.locator('div.border', { has: page.getByRole('heading', { name: 'Observed positional arguments' }) })
+  await expect(argsCard).not.toContainText('__type__')
+
+  await page.getByRole('button', { name: 'Rerun' }).first().click()
+  const target = page.getByTestId('rerun-target')
+  await expect(target).toContainText('not known')
+  await expect(target).not.toContainText('default')
+  await expect(page.getByTestId('rerun-target-note')).toHaveText(note)
+})

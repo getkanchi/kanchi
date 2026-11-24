@@ -20,6 +20,7 @@ import CopyButton from '~/components/CopyButton.vue'
 import DataMetricStrip from '~/components/common/DataMetricStrip.vue'
 import RerunInputEditor from './RerunInputEditor.vue'
 import { containsTruncatedValue } from '~/utils/payload'
+import { describeRerunTarget, sendTaskSnippet } from '~/utils/rerunTarget'
 import type {
   RerunKind,
   RerunPreflightItem,
@@ -72,6 +73,8 @@ const taskMap = computed(() => new Map(props.tasks.map(task => [task.task_id, ta
 const items = computed(() => props.preflight?.items || [])
 const focusedItem = computed(() => items.value.find(item => item.task_id === focusedTaskId.value) || items.value[0] || null)
 const focusedDraft = computed(() => focusedItem.value ? drafts.value[focusedItem.value.task_id] : null)
+/** Where the focused task's rerun goes, and how Kanchi knows. */
+const focusedTarget = computed(() => focusedItem.value ? describeRerunTarget(focusedItem.value.target) : null)
 const isBusy = computed(() => props.isLoading || props.isPreflighting || taskActionsStore.isCreating)
 
 const summary = computed(() => {
@@ -327,20 +330,7 @@ function inputDiffText(item: RerunPreflightItem) {
 function celerySnippetText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft || !item.target.task_name) return ''
-  const queue = item.target.queue || item.target.routing_key || 'default'
-  return `app.send_task(${pythonLiteral(item.target.task_name)}, args=${pythonLiteral(draft.args)}, kwargs=${pythonLiteral(draft.kwargs)}, queue=${pythonLiteral(queue)})`
-}
-
-function pythonLiteral(value: any): string {
-  if (value === null) return 'None'
-  if (typeof value === 'boolean') return value ? 'True' : 'False'
-  if (typeof value === 'string') return JSON.stringify(value)
-  if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return `[${value.map(pythonLiteral).join(', ')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value).map(([key, val]) => `${JSON.stringify(key)}: ${pythonLiteral(val)}`).join(', ')}}`
-  }
-  return JSON.stringify(value)
+  return sendTaskSnippet(item.target.task_name, draft.args, draft.kwargs, item.target)
 }
 
 async function submitReview() {
@@ -486,13 +476,30 @@ async function submitReview() {
                     :truncate-length="12"
                     size="sm"
                   /></span>
-                  <span>queue <code class="text-text-primary">{{ focusedItem.target.queue || focusedItem.target.routing_key || 'default' }}</code></span>
+                  <span data-testid="rerun-target">
+                    {{ focusedTarget?.label }}
+                    <template v-if="focusedTarget?.value">
+                      <code class="text-text-primary">{{ focusedTarget.value }}</code>
+                      <span class="text-text-muted"> ({{ focusedTarget.detail }})</span>
+                    </template>
+                    <span
+                      v-else
+                      class="text-status-warning"
+                    >not known</span>
+                  </span>
                   <span>source <span class="text-text-primary">{{ baselineSourceLabel(focusedItem.baseline.source) }}</span></span>
                   <span
                     v-if="taskFor(focusedItem)?.exception"
                     class="truncate"
                   >error {{ taskFor(focusedItem)?.exception }}</span>
                 </div>
+                <p
+                  v-if="focusedTarget && !focusedTarget.known"
+                  data-testid="rerun-target-note"
+                  class="mt-2 max-w-3xl text-xs text-text-secondary"
+                >
+                  {{ focusedTarget.note || 'Kanchi does not know which queue this task ran on. The rerun is sent without a queue, so Celery\'s default routing decides.' }}
+                </p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
