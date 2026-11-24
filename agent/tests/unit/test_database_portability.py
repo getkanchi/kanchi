@@ -32,3 +32,14 @@ class TestDatabasePortability(DatabaseTestCase):
 
         stored = self.session.query(TaskEventDB).filter_by(task_id="runtime").one()
         self.assertEqual(stored.runtime, 1234.56789)
+
+    def test_search_finds_non_ascii_arguments(self):
+        # JSON was written with ensure_ascii, so SQLite and PostgreSQL stored "Z\\u00fcrich"
+        # and the search found the task only on MySQL.
+        self.save(task_id="unicode", args=["日本"], kwargs={"city": "Zürich"})
+        self.save(task_id="ascii", args=[1], kwargs={"city": "Bern"})
+
+        service = TaskService(self.session)
+        for term in ("Zürich", "日本"):
+            page = service.get_recent_events(search=term)
+            self.assertEqual([event.task_id for event in page["data"]], ["unicode"], term)

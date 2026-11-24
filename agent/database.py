@@ -1057,12 +1057,30 @@ def _use_utc_session(dbapi_connection, _connection_record, dialect_name: str) ->
     dbapi_connection.commit()
 
 
+def dumps_json(value: Any) -> str:
+    """Serialise a JSON column value with non-ASCII characters kept as they are.
+
+    The default (``ensure_ascii``) stores "Zürich" as "Z\\u00fcrich". MySQL parses JSON and
+    keeps the character, but SQLite and PostgreSQL's ``json`` keep the escaped text, so
+    searching task arguments for "Zürich" found nothing there. A value that cannot be
+    encoded as UTF-8 (a lone surrogate) keeps the escaped form.
+    """
+    text_value = json.dumps(value, ensure_ascii=False)
+    try:
+        text_value.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(value)
+    return text_value
+
+
 def create_database_engine(database_url: str, **kwargs: Any) -> Engine:
-    """Create an engine whose PostgreSQL and MySQL connections use UTC sessions.
+    """Create an engine for a Kanchi database, the same way for every caller.
 
     Every engine that touches a Kanchi database (the app, the migrations, the tests)
-    goes through here, so all of them see the same time zone.
+    goes through here, so all of them run PostgreSQL and MySQL sessions in UTC and write
+    JSON the same way.
     """
+    kwargs.setdefault("json_serializer", dumps_json)
     engine = create_engine(database_url, **kwargs)
     dialect_name = engine.dialect.name
     if dialect_name != "sqlite":
