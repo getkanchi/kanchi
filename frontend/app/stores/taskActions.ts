@@ -12,6 +12,23 @@ import type {
 } from '../services/apiClient'
 
 const DISMISSED_KEY = 'kanchi.taskActions.dismissed'
+/** How many tasks' latest live events the store remembers for actions it has not loaded yet. */
+const RECENT_TASK_EVENTS = 500
+
+function eventTime(event: TaskEvent | null | undefined): number {
+  const value = event ? Date.parse(event.timestamp) : Number.NaN
+  return Number.isFinite(value) ? value : -Infinity
+}
+
+/** Rerun lifecycle counts from each item's latest rerun task event. */
+function lifecycleCounts(items: TaskActionDetail['items']): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const item of items) {
+    const eventType = item.rerun_task?.event_type
+    if (eventType) counts[eventType] = (counts[eventType] || 0) + 1
+  }
+  return counts
+}
 
 function loadDismissed(): string[] {
   if (!import.meta.client) return []
@@ -42,6 +59,40 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
   const error = ref<string | null>(null)
   const maxSelectionSize = ref(100)
   const dismissedActionIds = ref<string[]>(loadDismissed())
+  /**
+   * The latest live event of recent tasks. A rerun can run before the request
+   * that sent it returns, so its events may arrive before the action they
+   * belong to; when that action is shown, its items take them from here.
+   */
+  const recentTaskEvents = new Map<string, TaskEvent>()
+
+  function rememberTaskEvents(batch: TaskEvent[]) {
+    for (const event of batch) {
+      if (!event.task_id) continue
+      recentTaskEvents.delete(event.task_id)
+      recentTaskEvents.set(event.task_id, event)
+    }
+    while (recentTaskEvents.size > RECENT_TASK_EVENTS) {
+      recentTaskEvents.delete(recentTaskEvents.keys().next().value!)
+    }
+  }
+
+  /** The action with each rerun item's newest known task state. */
+  function withKnownRerunTasks(action: TaskActionDetail): TaskActionDetail {
+    let changed = false
+    const items = action.items.map((item) => {
+      const known = item.rerun_task_id ? recentTaskEvents.get(item.rerun_task_id) : undefined
+      if (!known || eventTime(known) < eventTime(item.rerun_task)) return item
+      if (item.rerun_task === known) return item
+      changed = true
+      return { ...item, rerun_task: known }
+    })
+    return changed ? { ...action, items, rerun_lifecycle_counts: lifecycleCounts(items) } : action
+  }
+
+  function showFocused(action: TaskActionDetail) {
+    focusedAction.value = withKnownRerunTasks(action)
+  }
 
   const activeActions = computed(() =>
     actions.value.filter(action => !dismissedActionIds.value.includes(action.id)),
@@ -89,7 +140,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
       const detail = await apiService.getTaskAction(actionId)
       upsertSummary(detail)
       if (focusedActionId.value === actionId) {
-        focusedAction.value = detail
+        showFocused(detail)
       }
       return detail
     } catch (err) {
@@ -153,7 +204,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
   ) {
     focusedActionId.value = actionId
     if (options.detail) {
-      focusedAction.value = options.detail
+      showFocused(options.detail)
     } else {
       fetchAction(actionId).catch(() => {
         // Recorded in this store's error; the drawer shows the action once it loads.
@@ -208,7 +259,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
       if (event.initiated_by_current_session) {
         focusAction(event.id, { detail: event, autoOpen: true })
       } else if (focusedActionId.value === event.id) {
-        focusedAction.value = event
+        showFocused(event)
       }
     }
   }
@@ -223,26 +274,10 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
    * coalesced intermediate event changes nothing.
    */
   function applyTaskLifecycleEvents(batch: TaskEvent[]) {
+    if (!batch.length) return
+    rememberTaskEvents(batch)
     const action = focusedAction.value
-    if (!action || !batch.length) return
-    const byTask = new Map<string, TaskEvent>()
-    for (const event of batch) {
-      if (event.task_id) byTask.set(event.task_id, event)
-    }
-    let changed = false
-    const items = action.items.map((item) => {
-      const event = item.rerun_task_id ? byTask.get(item.rerun_task_id) : undefined
-      if (!event) return item
-      changed = true
-      return { ...item, rerun_task: event }
-    })
-    if (!changed) return
-    const counts: Record<string, number> = {}
-    for (const item of items) {
-      const eventType = item.rerun_task?.event_type
-      if (eventType) counts[eventType] = (counts[eventType] || 0) + 1
-    }
-    focusedAction.value = { ...action, items, rerun_lifecycle_counts: counts }
+    if (action) focusedAction.value = withKnownRerunTasks(action)
   }
 
   function handleTaskLifecycleEvent(event: TaskEvent) {
