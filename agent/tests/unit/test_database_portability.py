@@ -59,8 +59,10 @@ class TestDatabasePortability(DatabaseTestCase):
     )
     def test_task_names_differing_only_in_case_are_two_tasks(self):
         registry = TaskRegistryService(self.session)
-        registry.ensure_task_registered("app.tasks.SendEmail")
-        second = registry.ensure_task_registered("app.tasks.sendemail")
+        registry.record_seen_tasks({"app.tasks.SendEmail"}, set())
+        self.session.commit()
+        registry.record_seen_tasks({"app.tasks.sendemail"}, set())
+        self.session.commit()
 
-        self.assertEqual(second.name, "app.tasks.sendemail")
-        self.assertEqual(self.session.query(TaskRegistryDB).count(), 2)
+        names = {row[0] for row in self.session.query(TaskRegistryDB.name)}
+        self.assertEqual(names, {"app.tasks.SendEmail", "app.tasks.sendemail"})
