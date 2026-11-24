@@ -320,15 +320,23 @@ class TaskRegistryService:
 
         base_query = EnvironmentFilter.apply(base_query, self.active_env)
 
-        from sqlalchemy import Integer, cast, literal
+        from sqlalchemy import ColumnElement, Integer, cast, literal, literal_column
         from sqlalchemy.types import DateTime as SADateTime
 
         dialect_name = getattr(getattr(self.session.bind, "dialect", None), "name", "sqlite")
         start_time_literal = literal(start_time, type_=SADateTime(timezone=True))
 
+        # Whole seconds since the window start, rounded down: CAST rounds on PostgreSQL
+        # and MySQL (SQLite truncates), and MySQL has no julianday().
+        seconds_from_start_expr: ColumnElement[float]
         if dialect_name == "postgresql":
-            seconds_from_start_expr = func.extract("epoch", TaskEventDB.timestamp) - func.extract(
-                "epoch", start_time_literal
+            seconds_from_start_expr = func.floor(
+                func.extract("epoch", TaskEventDB.timestamp)
+                - func.extract("epoch", start_time_literal)
+            )
+        elif dialect_name in ("mysql", "mariadb"):
+            seconds_from_start_expr = func.timestampdiff(
+                literal_column("SECOND"), start_time_literal, TaskEventDB.timestamp
             )
         else:
             seconds_from_start_expr = (
@@ -343,7 +351,7 @@ class TaskRegistryService:
 
         bucket_query = (
             self.session.query(
-                cast(base_query_cte.c.seconds_from_start / bucket_seconds, Integer).label(
+                cast(base_query_cte.c.seconds_from_start // bucket_seconds, Integer).label(
                     "bucket_index"
                 ),
                 func.sum(
