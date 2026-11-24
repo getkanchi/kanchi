@@ -4,9 +4,16 @@ Run on PostgreSQL or MySQL with KANCHI_TEST_DATABASE_URL (see tests/base.py). Ea
 pins a difference that was found on a real server.
 """
 
-from database import TaskEventDB
+import os
+
+import pytest
+
+from database import TaskEventDB, TaskRegistryDB
+from services.task_registry_service import TaskRegistryService
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
+
+ON_MYSQL = os.environ.get("KANCHI_TEST_DATABASE_URL", "").startswith(("mysql", "mariadb"))
 
 
 class TestDatabasePortability(DatabaseTestCase):
@@ -43,3 +50,17 @@ class TestDatabasePortability(DatabaseTestCase):
         for term in ("Zürich", "日本"):
             page = service.get_recent_events(search=term)
             self.assertEqual([event.task_id for event in page["data"]], ["unicode"], term)
+
+    @pytest.mark.xfail(
+        ON_MYSQL,
+        strict=True,
+        reason="MySQL's default collation (utf8mb4_0900_ai_ci) compares case- and "
+        "accent-insensitively, so task names differing only in case are one task there",
+    )
+    def test_task_names_differing_only_in_case_are_two_tasks(self):
+        registry = TaskRegistryService(self.session)
+        registry.ensure_task_registered("app.tasks.SendEmail")
+        second = registry.ensure_task_registered("app.tasks.sendemail")
+
+        self.assertEqual(second.name, "app.tasks.sendemail")
+        self.assertEqual(self.session.query(TaskRegistryDB).count(), 2)
