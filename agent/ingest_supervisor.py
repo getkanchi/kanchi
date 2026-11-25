@@ -27,8 +27,20 @@ from metrics import ingest_metrics
 logger = logging.getLogger(__name__)
 
 LOCK_NAME = "kanchi_ingest"
-# PostgreSQL advisory locks take a bigint key.
+# PostgreSQL advisory locks take a bigint key. They belong to one database, so separate
+# Kanchi databases on one server never meet.
 _PG_LOCK_KEY = int.from_bytes(hashlib.sha256(LOCK_NAME.encode()).digest()[:8], "big", signed=True)
+
+
+def mysql_lock_name(database: str | None) -> str:
+    """The ``GET_LOCK`` name for one database.
+
+    MySQL's named locks belong to the whole server, so the name carries the database:
+    two installations with their own databases on one server must not wait for each
+    other. At most 64 characters.
+    """
+    digest = hashlib.sha256((database or "").encode()).hexdigest()[:16]
+    return f"{LOCK_NAME}:{digest}"
 
 
 class IngestLeadership:
@@ -37,6 +49,11 @@ class IngestLeadership:
     def __init__(self, engine):
         self.engine = engine
         self.dialect = engine.dialect.name
+        self.lock_name = (
+            mysql_lock_name(engine.url.database)
+            if self.dialect in ("mysql", "mariadb")
+            else LOCK_NAME
+        )
         self._connection = None
 
     @property
@@ -60,7 +77,7 @@ class IngestLeadership:
                 ).scalar()
             else:
                 acquired = connection.execute(
-                    text("SELECT GET_LOCK(:name, 0)"), {"name": LOCK_NAME}
+                    text("SELECT GET_LOCK(:name, 0)"), {"name": self.lock_name}
                 ).scalar()
             # End the implicit transaction; a session lock outlives it.
             connection.commit()
@@ -94,7 +111,7 @@ class IngestLeadership:
                 ).scalar()
             else:
                 held = self._connection.execute(
-                    text("SELECT IS_USED_LOCK(:name) = CONNECTION_ID()"), {"name": LOCK_NAME}
+                    text("SELECT IS_USED_LOCK(:name) = CONNECTION_ID()"), {"name": self.lock_name}
                 ).scalar()
             self._connection.commit()
         except Exception as exc:  # pylint: disable=broad-except
@@ -116,7 +133,9 @@ class IngestLeadership:
                     text("SELECT pg_advisory_unlock(:key)"), {"key": _PG_LOCK_KEY}
                 )
             else:
-                self._connection.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": LOCK_NAME})
+                self._connection.execute(
+                    text("SELECT RELEASE_LOCK(:name)"), {"name": self.lock_name}
+                )
             self._connection.commit()
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Could not release the ingest lock cleanly: %s", exc)

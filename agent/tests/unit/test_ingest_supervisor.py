@@ -51,6 +51,35 @@ def test_only_one_process_holds_the_lock(tmp_path):
         second_db.engine.dispose()
 
 
+@pytest.mark.skipif(
+    not os.getenv("KANCHI_TEST_DATABASE_URL", "").startswith("mysql"),
+    reason="needs KANCHI_TEST_DATABASE_URL pointing at MySQL",
+)
+def test_installs_with_their_own_mysql_databases_each_lead():
+    # MySQL's named locks belong to the server: two installations with separate databases
+    # on one server must not make one of them wait for ever.
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    url = make_url(os.environ["KANCHI_TEST_DATABASE_URL"])
+    other_name = f"{url.database}_other_install"
+    first_db = DatabaseManager(url.render_as_string(hide_password=False))
+    with first_db.engine.begin() as connection:
+        connection.execute(text(f"CREATE DATABASE IF NOT EXISTS `{other_name}`"))
+    second_db = DatabaseManager(url.set(database=other_name).render_as_string(hide_password=False))
+    first, second = IngestLeadership(first_db.engine), IngestLeadership(second_db.engine)
+    try:
+        assert first.try_acquire()
+        assert second.try_acquire()
+    finally:
+        first.release()
+        second.release()
+        second_db.engine.dispose()
+        with first_db.engine.begin() as connection:
+            connection.execute(text(f"DROP DATABASE IF EXISTS `{other_name}`"))
+        first_db.engine.dispose()
+
+
 def test_standby_takes_over_when_the_leader_lets_go():
     monitor = Mock()
     leadership = Mock(supported=True, dialect="postgresql")

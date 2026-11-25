@@ -180,6 +180,7 @@ jobs:
             -c "ALTER DATABASE kanchi_upgrade SET timezone TO 'America/New_York'"
           mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL time_zone = '+05:30';
             CREATE DATABASE kanchi_tests; GRANT ALL ON kanchi_tests.* TO 'kanchi'@'%';
+            GRANT ALL ON kanchi_tests_other_install.* TO 'kanchi'@'%';
             CREATE DATABASE kanchi_upgrade; GRANT ALL ON kanchi_upgrade.* TO 'kanchi'@'%'"
       # A database filled under the schema main ships, upgraded to head (timed, checked for
       # lost rows and shifted timestamps, downgraded and upgraded again), then booted.
