@@ -34,6 +34,18 @@ RETENTION_SCHEDULE_WEEKDAY_KEY = "data_retention.schedule.weekday"
 RETENTION_SCHEDULE_MONTH_DAY_KEY = "data_retention.schedule.month_day"
 RETENTION_SCHEDULE_TIMEZONE_KEY = "data_retention.schedule.timezone"
 RETENTION_LAST_RUN_KEY = "data_retention.last_run"
+# Keys Kanchi writes for itself (the installation ID, install_identity.py). They are not
+# settings: the API neither lists them nor lets anyone change or delete them.
+SYSTEM_KEY_PREFIX = "system."
+SYSTEM_KEY_REFUSAL = (
+    "Keys starting with 'system.' belong to Kanchi itself (the installation ID, which names "
+    "the RabbitMQ event queue) and cannot be changed or deleted through the API."
+)
+
+
+def is_system_key(key: str) -> bool:
+    return key.startswith(SYSTEM_KEY_PREFIX)
+
 
 DEFAULT_SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
     TASK_ISSUE_LOOKBACK_KEY: {
@@ -282,6 +294,7 @@ class AppConfigService:
         self.ensure_defaults()
         settings = (
             self.session.query(AppSettingDB)
+            .filter(~AppSettingDB.key.startswith(SYSTEM_KEY_PREFIX, autoescape=True))
             .order_by(AppSettingDB.category.nullslast(), AppSettingDB.key)
             .all()
         )

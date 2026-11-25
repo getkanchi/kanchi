@@ -3408,7 +3408,7 @@ export class Api<
       }),
 
     /**
-     * @description List all application settings.
+     * @description List the application settings (not Kanchi's own `system.*` keys).
      *
      * @tags config
      * @name ListSettingsApiConfigSettingsGet
@@ -3424,7 +3424,7 @@ export class Api<
       }),
 
     /**
-     * @description Get a single application setting.
+     * @description Get a single application setting. `system.*` keys are not settings: 404.
      *
      * @tags config
      * @name GetSettingApiConfigSettingsKeyGet
@@ -3443,7 +3443,7 @@ export class Api<
       }),
 
     /**
-     * @description Create or update an application setting.
+     * @description Create or update an application setting. `system.*` keys answer 403.
      *
      * @tags config
      * @name UpsertSettingApiConfigSettingsKeyPut
@@ -3465,7 +3465,7 @@ export class Api<
       }),
 
     /**
-     * @description Delete a setting (falls back to default).
+     * @description Delete a setting (falls back to default). `system.*` keys answer 403.
      *
      * @tags config
      * @name DeleteSettingApiConfigSettingsKeyDelete
