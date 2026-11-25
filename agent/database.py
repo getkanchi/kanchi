@@ -30,7 +30,8 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.engine import Connection, Dialect, Engine
+from sqlalchemy.engine import Connection, Dialect, Engine, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -1128,6 +1129,64 @@ def dumps_json(value: Any) -> str:
     return text_value
 
 
+# Database URL schemes Kanchi installs drivers for and is tested with. MariaDB through
+# PyMySQL works too (the MySQL code paths cover it) and is accepted without being advertised.
+SUPPORTED_DATABASE_SCHEMES = {
+    "sqlite",
+    "sqlite+pysqlite",
+    "postgresql",
+    "postgresql+psycopg2",
+    "postgresql+psycopg",
+    "mysql+pymysql",
+    "mariadb+pymysql",
+}
+SUPPORTED_DATABASE_FORMS = (
+    "sqlite:///path, postgresql:// (psycopg2), postgresql+psycopg:// (psycopg 3) "
+    "or mysql+pymysql:// (PyMySQL)"
+)
+
+
+class UnsupportedDatabaseURL(ValueError):
+    """DATABASE_URL names a database or driver Kanchi does not ship. One-line message."""
+
+
+def check_database_url(database_url: str) -> None:
+    """Raise UnsupportedDatabaseURL, naming the supported forms, for a URL that cannot work.
+
+    Without this, ``mysql://`` (SQLAlchemy's default MySQL driver, mysqlclient, is not
+    installed) and async drivers such as ``mysql+aiomysql://`` failed at start with a bare
+    ``ModuleNotFoundError``. A synchronous driver someone installed themselves keeps
+    working; Kanchi is tested only with the supported forms.
+    """
+    try:
+        url = make_url(database_url)
+    except ArgumentError as exc:
+        raise UnsupportedDatabaseURL(
+            f"DATABASE_URL is not a database URL. Use {SUPPORTED_DATABASE_FORMS}."
+        ) from exc
+    scheme = url.drivername
+    if scheme in SUPPORTED_DATABASE_SCHEMES:
+        return
+    try:
+        dialect = url.get_dialect()
+        if getattr(dialect, "is_async", False):
+            problem = "an async driver, which Kanchi cannot use"
+        else:
+            dialect.import_dbapi()
+            return
+    except Exception:  # pylint: disable=broad-except - unknown dialect or missing driver
+        problem = "a driver Kanchi does not ship"
+    family = scheme.split("+", 1)[0]
+    hint = ""
+    if family in ("mysql", "mariadb"):
+        hint = " For MySQL write mysql+pymysql:// instead."
+    elif family in ("postgresql", "postgres"):
+        hint = " For PostgreSQL write postgresql:// or postgresql+psycopg:// instead."
+    raise UnsupportedDatabaseURL(
+        f"DATABASE_URL uses {scheme}://, {problem}. Use {SUPPORTED_DATABASE_FORMS}.{hint}"
+    )
+
+
 def create_database_engine(database_url: str, **kwargs: Any) -> Engine:
     """Create an engine for a Kanchi database, the same way for every caller.
 
@@ -1135,6 +1194,7 @@ def create_database_engine(database_url: str, **kwargs: Any) -> Engine:
     goes through here, so all of them run PostgreSQL and MySQL sessions in UTC and write
     JSON the same way.
     """
+    check_database_url(database_url)
     kwargs.setdefault("json_serializer", dumps_json)
     engine = create_engine(database_url, **kwargs)
     dialect_name = engine.dialect.name

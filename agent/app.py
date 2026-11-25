@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from config import Config, mask_sensitive_url, removed_settings_in_use
 from connection_manager import ConnectionManager
-from database import DatabaseManager
+from database import DatabaseManager, UnsupportedDatabaseURL, check_database_url
 from event_handler import EventHandler
 from ingest_pipeline import IngestPipeline, IngestSettings
 from ingest_supervisor import IngestLeadership, IngestSupervisor
@@ -524,6 +524,10 @@ def start_retention_scheduler():
 def start_server():
     """Start the FastAPI server."""
     config = Config.from_env()
+    try:
+        check_database_url(config.database_url)
+    except UnsupportedDatabaseURL as exc:
+        raise SystemExit(f"Kanchi cannot start: {exc}") from None
     app = create_app()
 
     uvicorn.run(

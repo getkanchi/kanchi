@@ -167,7 +167,7 @@ date. Never edit `frontend/app/src/types/` by hand.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CELERY_BROKER_URL` | `amqp://guest:guest@localhost:5672//` | Broker the monitor reads events from (RabbitMQ or Redis). |
-| `DATABASE_URL` | `sqlite:///kanchi.db` (relative to the working directory) | `sqlite:///path`, `postgresql://` (psycopg2), `postgresql+psycopg://` (psycopg 3) or `mysql+pymysql://`. |
+| `DATABASE_URL` | `sqlite:///kanchi.db` (relative to the working directory) | `sqlite:///path`, `postgresql://` (psycopg2), `postgresql+psycopg://` (psycopg 3) or `mysql+pymysql://`. A URL whose driver is missing or async (`mysql://`, `mysql+aiomysql://`) stops `python app.py` with one line naming these (`database.check_database_url`). |
 | `WS_HOST` | `localhost` | Bind address of `python app.py` (the image sets `0.0.0.0`). |
 | `WS_PORT` | `8765` | Port of `python app.py`. |
 | `DEVELOPMENT_MODE` | `false` | `true`/`1`/`yes`: truncate and write backend and frontend logs to `LOG_FILE`; enables `POST /api/logs/frontend`. |
