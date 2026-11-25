@@ -4,14 +4,11 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import Float, Integer, and_, bindparam, case, func, insert, or_, update
-from sqlalchemy.dialects.mysql import insert as mysql_insert
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy import Float, Integer, and_, bindparam, case, func, or_, update
 from sqlalchemy.orm import Session
 
 from constants import EventType
-from database import TaskDailyStatsDB, UTCDateTime, as_utc
+from database import TaskDailyStatsDB, UTCDateTime, as_utc, insert_ignoring_duplicates
 from models import TaskDailyStatsResponse, TaskEvent
 
 logger = logging.getLogger(__name__)
@@ -276,27 +273,9 @@ class DailyStatsService:
             }
             for name, day in keys
         ]
-        dialect = self.session.get_bind().dialect.name
-        if dialect == "sqlite":
-            stmt = sqlite_insert(table).on_conflict_do_nothing(index_elements=["task_name", "date"])
-        elif dialect == "postgresql":
-            stmt = pg_insert(table).on_conflict_do_nothing(index_elements=["task_name", "date"])
-        elif dialect in ("mysql", "mariadb"):
-            insert_stmt = mysql_insert(table)
-            # A no-op update: ON DUPLICATE KEY needs one assignment.
-            stmt = insert_stmt.on_duplicate_key_update(task_name=insert_stmt.inserted.task_name)
-        else:
-            existing = {
-                (row.task_name, row.date)
-                for row in self.session.query(TaskDailyStatsDB.task_name, TaskDailyStatsDB.date)
-                .filter(TaskDailyStatsDB.task_name.in_({name for name, _ in keys}))
-                .all()
-            }
-            rows = [row for row in rows if (row["task_name"], row["date"]) not in existing]
-            if not rows:
-                return
-            stmt = insert(table)
-        self.session.execute(stmt, rows)
+        dialect_name = self.session.get_bind().dialect.name
+        statement = insert_ignoring_duplicates(table, dialect_name, ["task_name", "date"])
+        self.session.execute(statement, rows)
 
     def get_daily_stats(
         self,
