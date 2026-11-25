@@ -9,6 +9,7 @@ from config import Config
 from models import EnvironmentCreate, EnvironmentResponse, EnvironmentUpdate
 from security.dependencies import get_auth_dependency
 from services import EnvironmentService
+from services.name_conflict import DuplicateNameError
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ def create_router(app_state) -> APIRouter:
         try:
             service = EnvironmentService(session)
             return service.create_environment(env_create)
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as e:
             logger.error(f"Error creating environment: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e)) from e
@@ -78,6 +81,8 @@ def create_router(app_state) -> APIRouter:
             return env
         except HTTPException:
             raise
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as e:
             logger.error(f"Error updating environment: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e)) from e

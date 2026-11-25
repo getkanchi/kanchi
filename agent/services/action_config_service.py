@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from database import ActionConfigDB
 from models import ActionConfigCreateRequest, ActionConfigDefinition, ActionConfigUpdateRequest
+from services.name_conflict import commit_unique_name
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class ActionConfigService:
         )
 
         self.session.add(config_db)
-        self.session.commit()
+        commit_unique_name(self.session, "An action configuration", config_data.name)
 
         logger.info(f"Created action config: {config_data.name} (type={config_data.action_type})")
 
@@ -107,7 +108,7 @@ class ActionConfigService:
                 setattr(config_db, field, value)
 
         config_db.updated_at = datetime.now(UTC)
-        self.session.commit()
+        commit_unique_name(self.session, "An action configuration", str(config_db.name))
 
         logger.info(f"Updated action config: {config_id}")
 
