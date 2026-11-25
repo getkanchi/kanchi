@@ -499,7 +499,15 @@ def start_retention_scheduler():
 
     from services.retention_scheduler_service import RetentionSchedulerService
 
-    app_state.retention_scheduler = RetentionSchedulerService(app_state.db_manager)
+    ingest = app_state.ingest
+
+    def is_leader() -> bool:
+        # The ingest leader lock: one process cleans up, like one process ingests.
+        return ingest is None or ingest.role == IngestSupervisor.ROLE_LEADER
+
+    app_state.retention_scheduler = RetentionSchedulerService(
+        app_state.db_manager, is_leader=is_leader
+    )
     app_state.retention_scheduler.start()
 
 

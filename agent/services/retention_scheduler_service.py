@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from calendar import monthrange
+from collections.abc import Callable
 from datetime import UTC, datetime, time
 
 from database import DatabaseManager
@@ -18,9 +19,17 @@ logger = logging.getLogger(__name__)
 class RetentionSchedulerService:
     """Run retention cleanup automatically when the persisted schedule is due."""
 
-    def __init__(self, db_manager: DatabaseManager, poll_interval_seconds: int = 60):
+    def __init__(
+        self,
+        db_manager: DatabaseManager,
+        poll_interval_seconds: int = 60,
+        is_leader: Callable[[], bool] = lambda: True,
+    ):
         self.db_manager = db_manager
         self.poll_interval_seconds = poll_interval_seconds
+        # Only the process that holds the ingest leader lock runs scheduled cleanups; a
+        # standby would run the same cleanup at the same time (the lock here is per process).
+        self.is_leader = is_leader
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -43,6 +52,9 @@ class RetentionSchedulerService:
 
     def run_once_if_due(self, now: datetime | None = None) -> bool:
         """Run cleanup once when enabled and due. Returns True when cleanup ran."""
+        if not self.is_leader():
+            logger.debug("Retention scheduler skipped: another process holds the ingest lock")
+            return False
         now = now or datetime.now(UTC)
         with self.db_manager.get_session() as session:
             config_service = AppConfigService(session)
