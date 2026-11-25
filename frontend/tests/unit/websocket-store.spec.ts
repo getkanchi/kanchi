@@ -5,6 +5,11 @@ const api = vi.hoisted(() => ({
   getWorkers: vi.fn(async () => []),
   getEnvironments: vi.fn(async () => []),
   getAuthConfig: vi.fn(async () => ({ auth_enabled: false })),
+  refreshAuthToken: vi.fn(async (): Promise<never> => {
+    throw new Error('401: Refresh token mismatch')
+  }),
+  setAuthContext: vi.fn(),
+  registerUnauthorizedHandler: vi.fn(),
 }))
 
 vi.mock('~/services/apiClient', async importOriginal => ({
@@ -176,6 +181,32 @@ describe('websocket store', () => {
     expect(FakeSocket.all).toHaveLength(1)
     window.dispatchEvent(new Event('online'))
     expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('signs out and stops when the server ends the session and the refresh fails', async () => {
+    // The server closes a socket with 4401 when its session is signed out elsewhere,
+    // expires or reaches its maximum lifetime; the refresh then fails too.
+    const auth = useAuthStore()
+    auth.config = { auth_enabled: true } as never
+    auth.user = { id: 'u1', email: 'a@example.test' } as never
+    auth.accessToken = 'access'
+    auth.refreshToken = 'refresh'
+    const store = useWebSocketStore()
+    await vi.advanceTimersByTimeAsync(0)
+    latest().open()
+    expect(latest().sent[0]).toEqual({ type: 'auth', token: 'access' })
+    latest().emit({ type: 'auth_ok' })
+    expect(store.isConnected).toBe(true)
+
+    latest().drop(4401)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.refreshAuthToken).toHaveBeenCalledWith('refresh')
+    expect(auth.isAuthenticated).toBe(false)
+    expect(auth.refreshToken).toBeNull()
+    expect(store.status).toBe('idle')
+    const sockets = FakeSocket.all.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(FakeSocket.all).toHaveLength(sockets)
   })
 
   it('keeps retrying long after the old five-attempt limit', async () => {

@@ -127,7 +127,7 @@ export interface TaskTrendSummary {
 /** Path segments go into the URL as they are in the generated client; escape them here. */
 const segment = encodeURIComponent
 
-class ApiService {
+export class ApiService {
   private api: Api<unknown>
 
   private accessToken: string | null = null
@@ -161,7 +161,10 @@ class ApiService {
         const status = error?.response?.status
         const requestConfig = (error?.config ?? {}) as AxiosRequestConfig & { __isRetryRequest?: boolean }
 
-        if (status === 401 && this.onUnauthorized && !requestConfig.__isRetryRequest) {
+        // A refused refresh must not try to refresh again: with a dead refresh token that
+        // would call /api/auth/refresh without end.
+        const isRefresh = String(requestConfig.url ?? '').includes('/api/auth/refresh')
+        if (status === 401 && this.onUnauthorized && !requestConfig.__isRetryRequest && !isRefresh) {
           requestConfig.__isRetryRequest = true
           const refreshed = await this.onUnauthorized()
           if (refreshed) {

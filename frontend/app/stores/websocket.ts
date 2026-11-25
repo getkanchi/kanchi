@@ -182,9 +182,15 @@ export const useWebSocketStore = defineStore('websocket', () => {
       hasEverConnected.value = true
       session.connected(info)
     },
+    // 4401: the token was refused, or the session ended (signed out elsewhere, expired,
+    // past its maximum lifetime). Refresh; when that fails too, sign out, which stops
+    // the socket instead of retrying with a dead token.
     onUnauthorized: async () => {
-      if (authStore.refreshToken) {
+      if (!authStore.refreshToken) return
+      try {
         await authStore.refreshTokens()
+      } catch {
+        authStore.clearAuthState({ persist: true })
       }
     },
   })
