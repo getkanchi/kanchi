@@ -163,6 +163,27 @@ export interface ActionConfigUpdateRequest {
 }
 
 /**
+ * ActionTestRequest
+ * Send one action once, with a sample event, without saving anything.
+ */
+export interface ActionTestRequest {
+  /** Type */
+  type: string;
+  /** Params */
+  params?: Record<string, any>;
+  /**
+   * Trigger Type
+   * @default "task.failed"
+   */
+  trigger_type?: string;
+  /**
+   * Context
+   * Event fields to use instead of the sample ones
+   */
+  context?: Record<string, any> | null;
+}
+
+/**
  * AppConfigSnapshot
  * Grouped configuration snapshot returned to clients.
  */
@@ -2860,7 +2881,7 @@ export class Api<
       }),
 
     /**
-     * @description Expose supported triggers and actions.
+     * @description Supported triggers, actions (with their parameters) and condition fields. Each condition field lists the triggers that provide it and its type; the operators that apply to each type are in ``operators``.
      *
      * @tags workflows
      * @name GetWorkflowMetadataApiWorkflowsMetadataGet
@@ -2871,6 +2892,27 @@ export class Api<
       this.request<any, any>({
         path: `/api/workflows/metadata`,
         method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Send a notification action once with a sample event, to check its destination. Nothing is saved and no guard applies. Only notification actions can be tested.
+     *
+     * @tags workflows
+     * @name TestActionApiWorkflowsActionsTestPost
+     * @summary Test Action
+     * @request POST:/api/workflows/actions/test
+     */
+    testActionApiWorkflowsActionsTestPost: (
+      data: ActionTestRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<any, HTTPValidationError>({
+        path: `/api/workflows/actions/test`,
+        method: "POST",
+        body: data,
+        type: "application/json",
         format: "json",
         ...params,
       }),
@@ -3059,7 +3101,7 @@ export class Api<
       }),
 
     /**
-     * @description Test a workflow with sample data. This simulates workflow execution without actually triggering actions. Useful for debugging condition evaluation.
+     * @description Evaluate the workflow's conditions against a sample event. The body is the event context, e.g. ``{"task_name": "tasks.pay", "exception": "TimeoutError()"}``; fields left out are filled with sample values for the workflow's trigger. With ``run_actions=true`` the actions also run once when the conditions match. Test runs skip the guards and are not stored as executions.
      *
      * @tags workflows
      * @name TestWorkflowApiWorkflowsWorkflowIdTestPost
@@ -3069,11 +3111,19 @@ export class Api<
     testWorkflowApiWorkflowsWorkflowIdTestPost: (
       workflowId: string,
       data: Record<string, any>,
+      query?: {
+        /**
+         * Run Actions
+         * @default false
+         */
+        run_actions?: boolean;
+      },
       params: RequestParams = {},
     ) =>
       this.request<any, HTTPValidationError>({
         path: `/api/workflows/${workflowId}/test`,
         method: "POST",
+        query: query,
         body: data,
         type: "application/json",
         format: "json",
@@ -3081,7 +3131,7 @@ export class Api<
       }),
 
     /**
-     * @description Create a new action configuration (e.g., Slack webhook). Slack webhook URLs must start with https://hooks.slack.com/. Responses never contain a stored webhook URL: `config.webhook_url` is masked and `config.webhook_url_set` says whether one is stored.
+     * @description Create a new action configuration (e.g., Slack webhook). Responses never contain a stored webhook URL: `config.webhook_url` is masked and `config.webhook_url_set` says whether one is stored.
      *
      * @tags action-configs
      * @name CreateActionConfigApiActionConfigsPost
