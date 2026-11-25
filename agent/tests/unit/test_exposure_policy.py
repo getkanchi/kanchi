@@ -24,14 +24,32 @@ def test_loopback_detection(host, expected):
     assert is_loopback_host(host) is expected
 
 
-def test_warns_when_unauthenticated_on_a_public_address(caplog):
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "[::]"])
+def test_every_interface_warns_and_says_reachability_depends_on_publishing(caplog, host):
     caplog.set_level(logging.WARNING)
 
-    enforce_exposure_policy(Config(auth_enabled=False, ws_host="0.0.0.0", ws_port=8765))
+    enforce_exposure_policy(Config(auth_enabled=False, ws_host=host, ws_port=8765))
 
-    assert "Authentication is OFF" in caplog.text
-    assert "rerun any task" in caplog.text
-    assert "AUTH_ENABLED=true" in caplog.text
+    records = [r for r in caplog.records if "Authentication is OFF" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelno == logging.WARNING
+    text = caplog.text
+    assert "listens on every network interface" in text
+    assert "depends on how the port is" in text and "published" in text
+    assert "rerun any task" in text
+    assert "AUTH_ENABLED=true" in text
+    assert "publish the port on 127.0.0.1 only" in text
+
+
+def test_a_specific_address_warns_without_the_container_hedge(caplog):
+    caplog.set_level(logging.WARNING)
+
+    enforce_exposure_policy(Config(auth_enabled=False, ws_host="10.0.0.5", ws_port=8765))
+
+    text = caplog.text
+    assert "Kanchi listens on 10.0.0.5:8765." in text
+    assert "Anyone who can reach this address" in text
+    assert "every network interface" not in text
+    assert "rerun any task" in text
 
 
 @pytest.mark.parametrize(

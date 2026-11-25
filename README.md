@@ -222,7 +222,10 @@ control of it.** They can read every stored task's arguments, keyword arguments,
 tracebacks (which often contain secrets), rerun any task your workers have registered with
 arguments of their choosing, create workflows and Slack actions, and change or purge settings
 and data. Kanchi logs a warning at start-up when authentication is off and it listens on an
-address other than loopback.
+address other than loopback. The Docker image listens on every interface of its container
+(`WS_HOST=0.0.0.0`), so containers always log it: Kanchi cannot see how the port is published,
+and the warning says so. With the port published on `127.0.0.1` only, it is reachable from
+this machine alone.
 
 Run without authentication only on a trusted machine with the port published on `127.0.0.1`
 (write the `ports` entries in `docker-compose.yaml` as `127.0.0.1:8765:8765`; as shipped they
