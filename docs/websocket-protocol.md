@@ -337,7 +337,7 @@ connection dead, close it and reconnect.
 | 1006 | Connection lost (no close frame; also a refused handshake, e.g. a disallowed origin) | Reconnect with backoff. |
 | 1011 | Server not initialised yet (sent before the handshake completes, so a browser sees 1006) | Reconnect with backoff. |
 | 1013 | Too many connections (`MAX_WS_CLIENTS`) | Reconnect with a longer backoff. |
-| 4401 | Authentication failed or missing | Refresh the access token (or sign in), then reconnect. Do not retry with the same token. |
+| 4401 | Authentication failed or missing, or the session ended while connected: signed out (immediately), or signed out elsewhere, refresh token expired, maximum session lifetime reached or user disabled (checked every minute and at the session's end) | Refresh the access token (or sign in), then reconnect. Do not retry with the same token. If the refresh fails, the session is over: sign in again. |
 | 4408 | The client did not read fast enough | Reconnect with backoff and refetch; if it repeats, the client is doing too much work per message. |
 
 ## How a client should behave

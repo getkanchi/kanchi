@@ -152,6 +152,12 @@ def create_router(app_state) -> APIRouter:
         body let anyone end anyone's session.
         """
         auth_service.logout_session(current_user.session_id)
+        if app_state.connection_manager is not None:
+            # Live streams signed in with this session end with it; 4401 makes a client
+            # try to refresh, which now fails.
+            app_state.connection_manager.close_session(
+                current_user.session_id, code=4401, reason="Signed out"
+            )
         return Response(status_code=204)
 
     @router.get("/me", response_model=UserInfo)

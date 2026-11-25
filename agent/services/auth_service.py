@@ -115,6 +115,25 @@ class AuthService:
 
         return session_db
 
+    def session_ends_at(self, session_id: str) -> datetime | None:
+        """When a signed-in session can no longer be used; None if it already cannot.
+
+        A session lives while its refresh token can be used: not signed out, refresh token
+        not expired (its expiry never passes the session's maximum lifetime), user active.
+        """
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
+        if not session_db or not session_db.user_id or not session_db.refresh_token_hash:
+            return None
+        ends_at = self._normalize_timestamp(session_db.refresh_token_expires_at)
+        if ends_at is None or ends_at <= datetime.now(UTC):
+            return None
+        user = self.session.query(UserDB).filter(UserDB.id == session_db.user_id).first()
+        if not user or not user.is_active:
+            return None
+        return ends_at
+
     def logout_session(self, session_id: str) -> None:
         session_db = (
             self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()

@@ -40,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 
 WS_AUTH_TIMEOUT_SECONDS = 5.0
+# How often an authenticated socket checks that its session is still signed in (logout from
+# this process closes it at once; this catches other processes, expiry and disabled users).
+WS_SESSION_CHECK_SECONDS = 60.0
 MAX_STORED_EVENTS = 1000
 
 
@@ -89,6 +92,7 @@ def create_router(app_state) -> APIRouter:
             return
 
         manager = app_state.connection_manager
+        session_watch: asyncio.Task | None = None
         if len(manager.active_connections) >= max(1, config.max_clients):
             await websocket.accept()
             logger.warning("WebSocket refused: MAX_WS_CLIENTS (%d) reached", config.max_clients)
@@ -119,6 +123,7 @@ def create_router(app_state) -> APIRouter:
             if expects_auth_message:
                 await websocket.send_text(json.dumps({"type": "auth_ok"}))
             manager.register(websocket, session_id=auth_user.session_id)
+            session_watch = asyncio.create_task(watch_session(websocket, auth_user.session_id))
         else:
             await manager.connect(websocket)
 
@@ -150,6 +155,8 @@ def create_router(app_state) -> APIRouter:
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
+            if session_watch is not None:
+                session_watch.cancel()
             manager.disconnect(websocket)
 
     async def handle_v1_message(websocket: WebSocket, message: dict[str, Any]):
@@ -228,6 +235,33 @@ def create_router(app_state) -> APIRouter:
                     message_type=message_type if isinstance(message_type, str) else None,
                 ),
             )
+
+    async def watch_session(websocket: WebSocket, session_id: str) -> None:
+        """Close the socket with 4401 once its session is signed out, expired or disabled.
+
+        The token is checked once, at connect; without this an open socket outlived logout,
+        token expiry and the session's maximum lifetime. 4401 makes the client refresh its
+        token and reconnect, or sign out when the refresh fails.
+        """
+
+        def ends_at() -> datetime | None:
+            with app_state.db_manager.get_session() as session:
+                return AuthService(session, app_state.auth_manager).session_ends_at(session_id)
+
+        while True:
+            try:
+                deadline = await run_in_threadpool(ends_at)
+            except Exception as exc:  # pylint: disable=broad-except
+                # The database is unreachable: keep the socket and look again later.
+                logger.warning("Could not check a WebSocket's session: %s", exc)
+                await asyncio.sleep(WS_SESSION_CHECK_SECONDS)
+                continue
+            if deadline is None:
+                break
+            remaining = (deadline - datetime.now(UTC)).total_seconds()
+            await asyncio.sleep(max(0.0, min(WS_SESSION_CHECK_SECONDS, remaining)))
+        logger.info("Closing a WebSocket whose session has ended")
+        await app_state.connection_manager.close_client(websocket, 4401, "Session ended")
 
     async def authenticate(token: str) -> AuthenticatedUser | None:
         def check() -> AuthenticatedUser:

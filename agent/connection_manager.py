@@ -571,6 +571,29 @@ class ConnectionManager:
         ws_metrics.ws_frames_sent_total.labels(protocol=protocol).inc()
         ws_metrics.ws_messages_sent_total.labels(protocol=protocol).inc(messages)
 
+    def close_session(self, session_id: str, code: int, reason: str) -> None:
+        """Close every WebSocket of one signed-in session. Safe to call from any thread."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+
+        def close() -> None:
+            for client in list(self._clients.values()):
+                if client.session_id == session_id:
+                    loop.create_task(self.close_client(client.websocket, code, reason))
+
+        loop.call_soon_threadsafe(close)
+
+    async def close_client(self, websocket: WebSocket, code: int, reason: str) -> None:
+        """Stop delivering to a WebSocket and close it with this code."""
+        client = self._clients.get(websocket)
+        if client is not None:
+            self._drop(client)
+        try:
+            await asyncio.wait_for(websocket.close(code=code, reason=reason), CLOSE_TIMEOUT_SECONDS)
+        except Exception:  # pylint: disable=broad-except
+            pass  # already closed, or the transport is gone
+
     async def _close_slow(self, client: ClientConnection) -> None:
         logger.warning(
             "Closing a WebSocket client that did not keep up (send timeout %ss)",
