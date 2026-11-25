@@ -171,7 +171,7 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `WS_HOST` | `localhost` | Bind address of `python app.py` (the image sets `0.0.0.0`). |
 | `WS_PORT` | `8765` | Port of `python app.py`. |
 | `DEVELOPMENT_MODE` | `false` | `true`/`1`/`yes`: truncate and write backend and frontend logs to `LOG_FILE`; enables `POST /api/logs/frontend`. |
-| `LOG_LEVEL` | `INFO` | Python log level. |
+| `LOG_LEVEL` | `INFO` | Python log level, in any case (`debug`, `INFO`); an unknown level is `INFO`. |
 | `LOG_FILE` | `kanchi.log` | Unified log file in development mode, relative to the working directory. |
 | `FRONTEND_DIST_DIR` | `agent/ui` | Built SPA served at `/ui/`; skipped if the directory is missing. |
 | `NUXT_PUBLIC_API_URL` | empty (same origin) | API base URL injected into the served UI. |

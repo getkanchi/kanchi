@@ -207,6 +207,7 @@ class Config:
 
     def __post_init__(self) -> None:
         """Normalize secrets so we never operate with predictable defaults."""
+        self.log_level = normalize_log_level(self.log_level)
         self.frontend_url_prefix = _normalize_path_prefix(self.frontend_url_prefix)
         self.asgi_root_path = _normalize_path_prefix(self.asgi_root_path)
 
@@ -218,6 +219,23 @@ class Config:
         if not self.token_secret_key or self.token_secret_key == "change-me":
             # Default to the session secret to preserve existing behaviour.
             self.token_secret_key = self.session_secret_key
+
+
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def normalize_log_level(value: str | None) -> str:
+    """``LOG_LEVEL`` in any case (``debug``, `` Info ``); an unknown level is INFO."""
+    level = (value or "").strip().upper()
+    if level == "WARN":
+        level = "WARNING"
+    if level not in LOG_LEVELS:
+        if level:
+            logger.warning(
+                "LOG_LEVEL=%r is not one of %s; using INFO", value, ", ".join(LOG_LEVELS)
+            )
+        return "INFO"
+    return level
 
 
 # Settings that used to exist and no longer do anything, with the reason.
