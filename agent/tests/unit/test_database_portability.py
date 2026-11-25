@@ -4,16 +4,10 @@ Run on PostgreSQL or MySQL with KANCHI_TEST_DATABASE_URL (see tests/base.py). Ea
 pins a difference that was found on a real server.
 """
 
-import os
-
-import pytest
-
 from database import TaskEventDB, TaskRegistryDB
 from services.task_registry_service import TaskRegistryService
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
-
-ON_MYSQL = os.environ.get("KANCHI_TEST_DATABASE_URL", "").startswith(("mysql", "mariadb"))
 
 
 class TestDatabasePortability(DatabaseTestCase):
@@ -51,12 +45,8 @@ class TestDatabasePortability(DatabaseTestCase):
             page = service.get_recent_events(search=term)
             self.assertEqual([event.task_id for event in page["data"]], ["unicode"], term)
 
-    @pytest.mark.xfail(
-        ON_MYSQL,
-        strict=True,
-        reason="MySQL's default collation (utf8mb4_0900_ai_ci) compares case- and "
-        "accent-insensitively, so task names differing only in case are one task there",
-    )
+    # MySQL's default collation compares case- and accent-insensitively; identifier
+    # columns get a binary collation there (database.exact_string).
     def test_task_names_differing_only_in_case_are_two_tasks(self):
         registry = TaskRegistryService(self.session)
         registry.record_seen_tasks({"app.tasks.SendEmail"}, set())
@@ -66,3 +56,39 @@ class TestDatabasePortability(DatabaseTestCase):
 
         names = {row[0] for row in self.session.query(TaskRegistryDB.name)}
         self.assertEqual(names, {"app.tasks.SendEmail", "app.tasks.sendemail"})
+
+    def test_task_names_differing_only_in_accent_are_two_tasks(self):
+        registry = TaskRegistryService(self.session)
+        registry.record_seen_tasks({"geo.Zürich", "geo.Zurich"}, set())
+        self.session.commit()
+
+        names = {row[0] for row in self.session.query(TaskRegistryDB.name)}
+        self.assertEqual(names, {"geo.Zürich", "geo.Zurich"})
+
+    def test_task_filter_matches_the_exact_name(self):
+        self.save(task_id="upper", task_name="app.tasks.SendEmail")
+        self.save(task_id="lower", task_name="app.tasks.sendemail")
+        self.save(task_id="accent", task_name="app.tasks.sendémail")
+
+        service = TaskService(self.session)
+        for name, task_id in (
+            ("app.tasks.SendEmail", "upper"),
+            ("app.tasks.sendemail", "lower"),
+            ("app.tasks.sendémail", "accent"),
+        ):
+            page = service.get_recent_events(filters=f"task:is:{name}")
+            self.assertEqual([event.task_id for event in page["data"]], [task_id], name)
+        # "contains" searches, and searches stay case-insensitive.
+        page = service.get_recent_events(filters="task:contains:SENDEMAIL")
+        self.assertEqual({event.task_id for event in page["data"]}, {"upper", "lower"})
+
+    def test_worker_filter_matches_the_exact_host(self):
+        self.save(task_id="upper", hostname="celery@Worker-1")
+        self.save(task_id="lower", hostname="celery@worker-1")
+
+        service = TaskService(self.session)
+        for host, task_id in (("celery@Worker-1", "upper"), ("celery@worker-1", "lower")):
+            page = service.get_recent_events(filters=f"worker:is:{host}")
+            self.assertEqual([event.task_id for event in page["data"]], [task_id], host)
+            page = service.get_recent_events(filters=f"worker:in:{host}")
+            self.assertEqual([event.task_id for event in page["data"]], [task_id], host)

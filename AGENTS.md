@@ -114,15 +114,21 @@ ruff.toml                  lint and format settings for all Python in the repo
   migration in the same commit as the model change: `tests/integration/test_migrations.py` migrates
   a fresh database and fails on any difference from the models (types, nullability, server
   defaults, indexes, constraints), and `alembic check` reports none. It runs on SQLite, and CI
-  runs it on PostgreSQL and MySQL too. Alembic does not compare a MySQL `DATETIME`'s precision;
-  `tests/integration/test_timestamp_storage.py` checks that.
+  runs it on PostgreSQL and MySQL too. Alembic does not compare a MySQL `DATETIME`'s precision
+  or a collation only one side names; `tests/integration/test_timestamp_storage.py` and
+  `tests/integration/test_identifier_collation.py` check those.
 - **Use the column types in `database.py`, not the plain ones:** `UTCDateTime()` for timestamps
   (`DATETIME(6)` on MySQL, whose `DATETIME` rounds to the second), `LONG_TEXT` for text
   (`MEDIUMTEXT` on MySQL, whose `TEXT` holds 64 KB), `DOUBLE_FLOAT` for floats (MySQL's `FLOAT` is
   single precision), and `CurrentTimestamp()` as a timestamp server default. Create engines with
   `create_database_engine()`: it pins PostgreSQL and MySQL sessions to UTC and writes JSON
-  without escaping non-ASCII text. MySQL's default collation compares case- and
-  accent-insensitively (`'Foo' = 'foo'`); SQLite and PostgreSQL do not.
+  without escaping non-ASCII text.
+- **Identifiers are `exact_string(n)`, text for people is `String(n)` or `LONG_TEXT`.** MySQL's
+  default collation compares case- and accent-insensitively (`'Foo' = 'foo'`); SQLite and
+  PostgreSQL do not. `exact_string` gives MySQL a binary collation (`utf8mb4_0900_bin`), so task
+  ids and names, hosts, queues, states, keys and foreign keys compare exactly everywhere. Use
+  `ilike` to search; plain `like` is case-insensitive only on SQLite. An insert that may meet a
+  row the database already holds uses `insert_ignoring_duplicates()`.
 - **Configuration is read when `config` is first imported.** Most `Config` fields are frozen at
   import; `Config.from_env()` does not re-read them. In tests, construct `Config(...)` explicitly
   (see `tests/integration/test_api_smoke.py`), and run migrations in a subprocess with

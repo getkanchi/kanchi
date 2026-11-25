@@ -308,6 +308,25 @@ CASE_EVENTS = [
 ]
 
 
+def test_task_names_differing_only_in_case_keep_both_tasks_and_every_event(ingest, batched):
+    # MySQL's case-insensitive collation made the second name a duplicate key in
+    # task_registry, which failed the batch and dropped every event of that task.
+    db, handler, _ = ingest
+    run(handler, CASE_EVENTS, batched)
+
+    registry, stored = _names_and_events(db)
+    assert registry == ["app.tasks.SendEmail", "app.tasks.sendemail"]
+    assert stored == [
+        ("t-lower", "app.tasks.sendemail", "task-received"),
+        ("t-lower", "app.tasks.sendemail", "task-succeeded"),
+        ("t-upper", "app.tasks.SendEmail", "task-received"),
+        ("t-upper", "app.tasks.SendEmail", "task-succeeded"),
+    ]
+    assert latest(db, "t-upper").task_name == "app.tasks.SendEmail"
+    assert latest(db, "t-lower").task_name == "app.tasks.sendemail"
+    assert stats(db) == {"app.tasks.SendEmail": (1, 1, 0, 0), "app.tasks.sendemail": (1, 1, 0, 0)}
+
+
 # A collation that matches case-insensitively, per database, for the test below.
 LOOSE_COLLATION = {
     "sqlite": "NOCASE",

@@ -43,6 +43,7 @@ from sqlalchemy.orm import (
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.expression import ColumnElement, Executable, FromClause
+from sqlalchemy.types import TypeEngine
 
 
 class Base(DeclarativeBase):
@@ -121,6 +122,33 @@ def _compile_current_timestamp_mysql(element: CurrentTimestamp, compiler: SQLCom
 LONG_TEXT = Text().with_variant(mysql.MEDIUMTEXT(), "mysql", "mariadb")
 DOUBLE_FLOAT = Float().with_variant(mysql.DOUBLE(asdecimal=False), "mysql", "mariadb")
 
+# MySQL's default collation (utf8mb4_0900_ai_ci) compares text without regard to case or
+# accents: 'app.tasks.SendEmail' = 'app.tasks.sendemail' and 'Zürich' = 'zurich'. Every
+# equality, IN list, join, GROUP BY, DISTINCT and unique index on such a column merged
+# values that SQLite and PostgreSQL keep apart, and ingest lost every event of a task
+# whose name differed only in case from a registered one (a duplicate key on
+# task_registry.name). These collations compare code point by code point and do not pad
+# trailing spaces, as SQLite and PostgreSQL do; MariaDB has no utf8mb4_0900_bin.
+EXACT_COLLATIONS = {"mysql": "utf8mb4_0900_bin", "mariadb": "utf8mb4_nopad_bin"}
+
+
+def exact_string(length: int) -> TypeEngine[str]:
+    """A VARCHAR for an identifier: compared exactly on every database.
+
+    Use it for values a program writes and the database compares (task ids and names,
+    hosts, queues, states, keys, foreign keys). Text that people write and search
+    (messages, tracebacks, descriptions, display names) stays a plain ``String`` or
+    ``LONG_TEXT``, so it keeps MySQL's case-insensitive collation. Searches use
+    ``ilike``, which is case-insensitive on every database and for either kind.
+    Only MySQL and MariaDB get a collation; elsewhere this is ``String(length)``.
+    """
+    column_type: TypeEngine[str] = String(length)
+    for dialect_name, collation in EXACT_COLLATIONS.items():
+        column_type = column_type.with_variant(
+            mysql.VARCHAR(length, collation=collation), dialect_name
+        )
+    return column_type
+
 
 def as_utc(dt: datetime | None) -> datetime | None:
     """Return ``dt`` as an aware UTC datetime; naive values are taken to be UTC."""
@@ -152,30 +180,30 @@ class TaskEventColumns:
     declares its own.
     """
 
-    task_name: Mapped[str | None] = mapped_column(String(255))
-    event_type: Mapped[str] = mapped_column(String(50))
+    task_name: Mapped[str | None] = mapped_column(exact_string(255))
+    event_type: Mapped[str] = mapped_column(exact_string(50))
     timestamp: Mapped[datetime] = mapped_column(UTCDateTime())
-    hostname: Mapped[str | None] = mapped_column(String(255))
-    worker_name: Mapped[str | None] = mapped_column(String(255))
-    queue: Mapped[str | None] = mapped_column(String(255))
-    exchange: Mapped[str | None] = mapped_column(String(255))
-    routing_key: Mapped[str | None] = mapped_column(String(255))
+    hostname: Mapped[str | None] = mapped_column(exact_string(255))
+    worker_name: Mapped[str | None] = mapped_column(exact_string(255))
+    queue: Mapped[str | None] = mapped_column(exact_string(255))
+    exchange: Mapped[str | None] = mapped_column(exact_string(255))
+    routing_key: Mapped[str | None] = mapped_column(exact_string(255))
 
-    root_id: Mapped[str | None] = mapped_column(String(255))
-    parent_id: Mapped[str | None] = mapped_column(String(255))
+    root_id: Mapped[str | None] = mapped_column(exact_string(255))
+    parent_id: Mapped[str | None] = mapped_column(exact_string(255))
 
     args: Mapped[Any | None] = mapped_column(JSON)
     kwargs: Mapped[Any | None] = mapped_column(JSON)
     retries: Mapped[int | None] = mapped_column(Integer, default=0)
-    eta: Mapped[str | None] = mapped_column(String(50))
-    expires: Mapped[str | None] = mapped_column(String(50))
+    eta: Mapped[str | None] = mapped_column(exact_string(50))
+    expires: Mapped[str | None] = mapped_column(exact_string(50))
 
     result: Mapped[Any | None] = mapped_column(JSON)
     runtime: Mapped[float | None] = mapped_column(DOUBLE_FLOAT)
     exception: Mapped[str | None] = mapped_column(LONG_TEXT)
     traceback: Mapped[str | None] = mapped_column(LONG_TEXT)
 
-    retry_of: Mapped[str | None] = mapped_column(String(255))
+    retry_of: Mapped[str | None] = mapped_column(exact_string(255))
     retried_by: Mapped[str | None] = mapped_column(LONG_TEXT)  # JSON-serialised list of task IDs
     is_retry: Mapped[bool | None] = mapped_column(Boolean, default=False)
     has_retries: Mapped[bool | None] = mapped_column(Boolean, default=False)
@@ -191,7 +219,7 @@ class TaskEventDB(TaskEventColumns, Base):
     __tablename__ = "task_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[str] = mapped_column(String(255))
+    task_id: Mapped[str] = mapped_column(exact_string(255))
 
     __table_args__ = (
         Index("ix_task_events_root_id", "root_id"),
@@ -248,10 +276,10 @@ class TaskProgressDB(Base):
     __tablename__ = "task_progress_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[str] = mapped_column(String(255))
-    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255))
+    task_name: Mapped[str | None] = mapped_column(exact_string(255), index=True)
     progress: Mapped[float] = mapped_column(DOUBLE_FLOAT)
-    step_key: Mapped[str | None] = mapped_column(String(255))
+    step_key: Mapped[str | None] = mapped_column(exact_string(255))
     message: Mapped[str | None] = mapped_column(LONG_TEXT)
     meta: Mapped[Any | None] = mapped_column(JSON)
     timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
@@ -275,10 +303,10 @@ class TaskProgressLatestDB(Base):
 
     __tablename__ = "task_progress_latest"
 
-    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
-    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255), primary_key=True)
+    task_name: Mapped[str | None] = mapped_column(exact_string(255), index=True)
     progress: Mapped[float] = mapped_column(DOUBLE_FLOAT)
-    step_key: Mapped[str | None] = mapped_column(String(255))
+    step_key: Mapped[str | None] = mapped_column(exact_string(255))
     message: Mapped[str | None] = mapped_column(LONG_TEXT)
     meta: Mapped[Any | None] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
@@ -302,8 +330,8 @@ class TaskStepsDB(Base):
 
     __tablename__ = "task_steps"
 
-    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
-    task_name: Mapped[str | None] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255), primary_key=True)
+    task_name: Mapped[str | None] = mapped_column(exact_string(255), index=True)
     steps: Mapped[Any] = mapped_column(JSON, nullable=False)
     defined_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -329,7 +357,7 @@ class TaskLatestDB(TaskEventColumns, Base):
 
     __tablename__ = "task_latest"
 
-    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255), primary_key=True)
     event_id: Mapped[int] = mapped_column(Integer)
     # sort_order places these after the shared columns, where the table has them.
     resolved: Mapped[bool] = mapped_column(Boolean, default=False, sort_order=1)
@@ -349,7 +377,7 @@ class TaskResolutionDB(Base):
 
     __tablename__ = "task_resolutions"
 
-    task_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255), primary_key=True)
     resolved: Mapped[bool] = mapped_column(Boolean, default=True)
     resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     resolved_by: Mapped[str | None] = mapped_column(String(255))
@@ -362,12 +390,12 @@ class TaskActionDB(Base):
 
     __tablename__ = "task_actions"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    action_type: Mapped[str] = mapped_column(String(50))
-    status: Mapped[str] = mapped_column(String(50))
-    initiated_by_user_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)
+    action_type: Mapped[str] = mapped_column(exact_string(50))
+    status: Mapped[str] = mapped_column(exact_string(50))
+    initiated_by_user_id: Mapped[str | None] = mapped_column(exact_string(36), index=True)
     initiated_by: Mapped[str | None] = mapped_column(String(255))
-    initiated_session_id: Mapped[str | None] = mapped_column(String(36))
+    initiated_session_id: Mapped[str | None] = mapped_column(exact_string(36))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
@@ -399,22 +427,22 @@ class TaskActionItemDB(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     action_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("task_actions.id", ondelete="CASCADE"), index=True
+        exact_string(36), ForeignKey("task_actions.id", ondelete="CASCADE"), index=True
     )
-    original_task_id: Mapped[str] = mapped_column(String(255), index=True)
-    original_task_name: Mapped[str | None] = mapped_column(String(255))
-    outcome: Mapped[str] = mapped_column(String(50), index=True)
-    reason_code: Mapped[str | None] = mapped_column(String(100))
+    original_task_id: Mapped[str] = mapped_column(exact_string(255), index=True)
+    original_task_name: Mapped[str | None] = mapped_column(exact_string(255))
+    outcome: Mapped[str] = mapped_column(exact_string(50), index=True)
+    reason_code: Mapped[str | None] = mapped_column(exact_string(100))
     reason: Mapped[str | None] = mapped_column(LONG_TEXT)
-    rerun_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
-    rerun_task_name: Mapped[str | None] = mapped_column(String(255))
-    attempted_task_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    rerun_task_id: Mapped[str | None] = mapped_column(exact_string(255), index=True)
+    rerun_task_name: Mapped[str | None] = mapped_column(exact_string(255))
+    attempted_task_id: Mapped[str | None] = mapped_column(exact_string(255), index=True)
     submitted_args: Mapped[Any | None] = mapped_column(JSON)
     submitted_kwargs: Mapped[Any | None] = mapped_column(JSON)
-    rerun_kind: Mapped[str | None] = mapped_column(String(50), index=True)
-    skip_category: Mapped[str | None] = mapped_column(String(50), index=True)
-    review_fingerprint: Mapped[str | None] = mapped_column(String(128))
-    target_queue: Mapped[str | None] = mapped_column(String(255))
+    rerun_kind: Mapped[str | None] = mapped_column(exact_string(50), index=True)
+    skip_category: Mapped[str | None] = mapped_column(exact_string(50), index=True)
+    review_fingerprint: Mapped[str | None] = mapped_column(exact_string(128))
+    target_queue: Mapped[str | None] = mapped_column(exact_string(255))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
 
@@ -429,10 +457,10 @@ class TaskRerunRelationshipDB(Base):
     __tablename__ = "task_rerun_relationships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    original_task_id: Mapped[str] = mapped_column(String(255))
-    rerun_task_id: Mapped[str] = mapped_column(String(255), unique=True)
+    original_task_id: Mapped[str] = mapped_column(exact_string(255))
+    rerun_task_id: Mapped[str] = mapped_column(exact_string(255), unique=True)
     action_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True
+        exact_string(36), ForeignKey("task_actions.id", ondelete="SET NULL"), index=True
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
     created_by: Mapped[str | None] = mapped_column(String(255))
@@ -446,10 +474,10 @@ class WorkerEventDB(Base):
     __tablename__ = "worker_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    hostname: Mapped[str] = mapped_column(String(255))
-    event_type: Mapped[str] = mapped_column(String(50))
+    hostname: Mapped[str] = mapped_column(exact_string(255))
+    event_type: Mapped[str] = mapped_column(exact_string(50))
     timestamp: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
-    status: Mapped[str | None] = mapped_column(String(50))
+    status: Mapped[str | None] = mapped_column(exact_string(50))
     active_tasks: Mapped[Any | None] = mapped_column(JSON)
     processed: Mapped[int | None] = mapped_column(Integer, default=0)
 
@@ -476,8 +504,8 @@ class RetryRelationshipDB(Base):
     __tablename__ = "retry_relationships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
-    original_id: Mapped[str] = mapped_column(String(255), index=True)
+    task_id: Mapped[str] = mapped_column(exact_string(255), unique=True, index=True)
+    original_id: Mapped[str] = mapped_column(exact_string(255), index=True)
     retry_chain: Mapped[Any | None] = mapped_column(JSON)  # List of task IDs in retry chain
     total_retries: Mapped[int | None] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), default=utc_now)
@@ -493,8 +521,8 @@ class TaskRegistryDB(Base):
 
     __tablename__ = "task_registry"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
-    name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)  # UUID
+    name: Mapped[str] = mapped_column(exact_string(255), unique=True, index=True)
     human_readable_name: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(LONG_TEXT)
     tags: Mapped[Any | None] = mapped_column(JSON)  # Array of strings
@@ -526,7 +554,7 @@ class TaskDailyStatsDB(Base):
     __tablename__ = "task_daily_stats"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_name: Mapped[str] = mapped_column(String(255))
+    task_name: Mapped[str] = mapped_column(exact_string(255))
     date: Mapped[dt.date] = mapped_column(Date, index=True)
 
     # Execution counts
@@ -582,7 +610,7 @@ class EnvironmentDB(Base):
 
     __tablename__ = "environments"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     description: Mapped[str | None] = mapped_column(LONG_TEXT)
 
@@ -625,11 +653,11 @@ class UserDB(Base):
 
     __tablename__ = "users"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)
+    email: Mapped[str] = mapped_column(exact_string(255), unique=True, index=True)
     name: Mapped[str | None] = mapped_column(String(255))
-    provider: Mapped[str] = mapped_column(String(50))
-    provider_account_id: Mapped[str | None] = mapped_column(String(255))
+    provider: Mapped[str] = mapped_column(exact_string(50))
+    provider_account_id: Mapped[str | None] = mapped_column(exact_string(255))
     avatar_url: Mapped[str | None] = mapped_column(String(512))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
@@ -666,22 +694,22 @@ class UserSessionDB(Base):
 
     __tablename__ = "user_sessions"
 
-    session_id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    session_id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)  # UUID
 
     user_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL")
+        exact_string(36), ForeignKey("users.id", ondelete="SET NULL")
     )
-    auth_provider: Mapped[str | None] = mapped_column(String(50))
+    auth_provider: Mapped[str | None] = mapped_column(exact_string(50))
 
-    access_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
-    refresh_token_hash: Mapped[str | None] = mapped_column(String(128), index=True)
+    access_token_hash: Mapped[str | None] = mapped_column(exact_string(128), index=True)
+    refresh_token_hash: Mapped[str | None] = mapped_column(exact_string(128), index=True)
     access_token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     refresh_token_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     token_scopes: Mapped[Any | None] = mapped_column(JSON, default=list)
 
     # User preferences
     active_environment_id: Mapped[str | None] = mapped_column(
-        String(36), index=True
+        exact_string(36), index=True
     )  # FK to environments.id (nullable)
     preferences: Mapped[Any | None] = mapped_column(
         JSON, default=dict
@@ -719,13 +747,13 @@ class WorkflowDB(Base):
 
     __tablename__ = "workflows"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(LONG_TEXT)
     enabled: Mapped[bool | None] = mapped_column(Boolean, default=True)
 
     # Trigger configuration
-    trigger_type: Mapped[str] = mapped_column(String(50), index=True)
+    trigger_type: Mapped[str] = mapped_column(exact_string(50), index=True)
     trigger_config: Mapped[Any | None] = mapped_column(JSON)
 
     # Condition filters (JSON)
@@ -787,16 +815,16 @@ class WorkflowExecutionDB(Base):
     __tablename__ = "workflow_executions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    workflow_id: Mapped[str] = mapped_column(String(36))
+    workflow_id: Mapped[str] = mapped_column(exact_string(36))
 
     # Trigger context
     triggered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, index=True)
-    trigger_type: Mapped[str] = mapped_column(String(50), index=True)
+    trigger_type: Mapped[str] = mapped_column(exact_string(50), index=True)
     trigger_event: Mapped[Any] = mapped_column(JSON, nullable=False)
 
     # Execution status
     status: Mapped[str] = mapped_column(
-        String(20)
+        exact_string(20)
     )  # "pending", "running", "completed", "failed", "rate_limited"
 
     # Results
@@ -808,7 +836,7 @@ class WorkflowExecutionDB(Base):
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     completed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     duration_ms: Mapped[int | None] = mapped_column(Integer)
-    circuit_breaker_key: Mapped[str | None] = mapped_column(String(255))
+    circuit_breaker_key: Mapped[str | None] = mapped_column(exact_string(255))
 
     # Context for debugging
     workflow_snapshot: Mapped[Any | None] = mapped_column(JSON)
@@ -846,12 +874,12 @@ class ActionConfigDB(Base):
 
     __tablename__ = "action_configs"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)  # UUID
+    id: Mapped[str] = mapped_column(exact_string(36), primary_key=True)  # UUID
     name: Mapped[str] = mapped_column(String(255), unique=True)
     description: Mapped[str | None] = mapped_column(LONG_TEXT)
 
     # Action type
-    action_type: Mapped[str] = mapped_column(String(50))
+    action_type: Mapped[str] = mapped_column(exact_string(50))
 
     # Configuration (encrypted sensitive fields)
     config: Mapped[Any] = mapped_column(JSON, nullable=False)
@@ -888,12 +916,14 @@ class AppSettingDB(Base):
 
     __tablename__ = "app_settings"
 
-    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    key: Mapped[str] = mapped_column(exact_string(255), primary_key=True)
     value: Mapped[Any] = mapped_column(JSON, nullable=False)
-    value_type: Mapped[str] = mapped_column(String(50), default="string", server_default="string")
+    value_type: Mapped[str] = mapped_column(
+        exact_string(50), default="string", server_default="string"
+    )
     label: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(LONG_TEXT)
-    category: Mapped[str | None] = mapped_column(String(100))
+    category: Mapped[str | None] = mapped_column(exact_string(100))
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), default=utc_now, server_default=CurrentTimestamp()
     )
