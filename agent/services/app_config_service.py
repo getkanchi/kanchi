@@ -295,7 +295,8 @@ class AppConfigService:
         settings = (
             self.session.query(AppSettingDB)
             .filter(~AppSettingDB.key.startswith(SYSTEM_KEY_PREFIX, autoescape=True))
-            .order_by(AppSettingDB.category.nullslast(), AppSettingDB.key)
+            # Settings without a category last. Not NULLS LAST: MySQL has no such syntax.
+            .order_by(AppSettingDB.category.is_(None), AppSettingDB.category, AppSettingDB.key)
             .all()
         )
         return [self._db_to_model(setting) for setting in settings]

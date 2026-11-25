@@ -56,3 +56,19 @@ def test_ordinary_settings_still_change(client_and_id):
 
     assert client.put(f"/api/config/settings/{key}", json={"value": 12}).status_code == 200
     assert client.get(f"/api/config/settings/{key}").json()["value"] == 12
+
+
+def test_settings_are_listed_by_category_with_uncategorised_ones_last(client_and_id):
+    from app import app_state
+
+    client, _ = client_and_id
+    with app_state.db_manager.get_session() as session:
+        session.add(AppSettingDB(key="zz.loose", value=1, value_type="number", category=None))
+        session.commit()
+
+    keys = [item["key"] for item in client.get("/api/config/settings").json()]
+
+    assert keys[-1] == "zz.loose"
+    categories = [item["category"] for item in client.get("/api/config/settings").json()]
+    named = [c for c in categories if c is not None]
+    assert named == sorted(named)
