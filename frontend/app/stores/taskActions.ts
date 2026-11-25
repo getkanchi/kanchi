@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { compareEvents } from '~/utils/eventOrder'
 import type {
   RerunPreflightResponse,
   RerunSubmitItem,
@@ -14,11 +15,6 @@ import type {
 const DISMISSED_KEY = 'kanchi.taskActions.dismissed'
 /** How many tasks' latest live events the store remembers for actions it has not loaded yet. */
 const RECENT_TASK_EVENTS = 500
-
-function eventTime(event: TaskEvent | null | undefined): number {
-  const value = event ? Date.parse(event.timestamp) : Number.NaN
-  return Number.isFinite(value) ? value : -Infinity
-}
 
 /** Rerun lifecycle counts from each item's latest rerun task event. */
 function lifecycleCounts(items: TaskActionDetail['items']): Record<string, number> {
@@ -82,7 +78,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
     let changed = false
     const items = action.items.map((item) => {
       const known = item.rerun_task_id ? recentTaskEvents.get(item.rerun_task_id) : undefined
-      if (!known || eventTime(known) < eventTime(item.rerun_task)) return item
+      if (!known || (item.rerun_task && compareEvents(known, item.rerun_task) < 0)) return item
       if (item.rerun_task === known) return item
       changed = true
       return { ...item, rerun_task: known }

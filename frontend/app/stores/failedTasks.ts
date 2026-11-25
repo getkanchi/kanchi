@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
+import { isOlderEvent } from '~/utils/eventOrder'
 import type { TaskActionDetail, TaskEvent } from '../services/apiClient'
 
 const DEFAULT_LOOKBACK_HOURS = 24
@@ -25,9 +26,7 @@ function parseTimestamp(timestamp?: string | null): number | null {
 
 /** True when `event` is older than what is already known about its task. */
 function isOlder(event: TaskEvent, known: TaskEvent): boolean {
-  const a = parseTimestamp(event.timestamp)
-  const b = parseTimestamp(known.timestamp)
-  return a !== null && b !== null && a < b
+  return isOlderEvent(event, known)
 }
 
 export const useFailedTasksStore = defineStore('failedTasks', () => {

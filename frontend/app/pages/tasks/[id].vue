@@ -719,6 +719,7 @@ import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
 import { useCopy } from '~/composables/useCopy'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import { describeRequestError, type RequestErrorInfo, type RequestErrorKind } from '~/utils/requestError'
+import { compareEvents } from '~/utils/eventOrder'
 
 const route = useRoute()
 const tasksStore = useTasksStore()
@@ -787,7 +788,7 @@ function getEventVariant(eventType: string): BadgeVariants['variant'] {
 }
 
 function sortNewestFirst(events: TaskEvent[]) {
-  return [...events].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+  return [...events].sort((a, b) => compareEvents(b, a))
 }
 
 function describeLoadFailure(err: unknown) {
