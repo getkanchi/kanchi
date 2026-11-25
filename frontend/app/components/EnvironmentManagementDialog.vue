@@ -1,8 +1,8 @@
 <template>
   <Dialog v-model:open="isOpen">
     <DialogContent class="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col bg-background-surface border-border-subtle p-0">
-      <DialogHeader class="px-6 pt-6 pb-4 border-b border-border">
-        <div class="flex items-center justify-between">
+      <DialogHeader class="pl-6 pr-12 pt-6 pb-4 border-b border-border">
+        <div class="flex items-center justify-between gap-4">
           <div>
             <DialogTitle class="text-lg font-semibold text-text-primary">
               Environments
@@ -97,7 +97,10 @@
                     class="w-2 h-2 rounded-full bg-primary shadow-glow-sm animate-pulse-subtle"
                   />
 
-                  <h3 class="text-sm font-mono font-medium text-text-primary truncate">
+                  <h3
+                    class="text-sm font-mono font-medium text-text-primary truncate"
+                    :title="env.name"
+                  >
                     {{ env.name }}
                   </h3>
 
@@ -120,6 +123,7 @@
                 <p
                   v-if="env.description"
                   class="text-xs text-text-muted line-clamp-1 font-mono"
+                  :title="env.description"
                 >
                   {{ env.description }}
                 </p>
