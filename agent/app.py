@@ -520,7 +520,9 @@ def start_server():
         app,
         host=config.ws_host,
         port=config.ws_port,
-        root_path=normalize_url_prefix(config.asgi_root_path),
+        # No root_path here: create_app() gives it to FastAPI, which serves paths with and
+        # without the prefix. Uvicorn would prepend it to every path, so a proxy that keeps
+        # the prefix would reach /prefix/prefix/... and get 404.
         log_level=config.log_level.lower(),
         reload=False,
     )

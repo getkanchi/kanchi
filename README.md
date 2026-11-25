@@ -45,6 +45,8 @@ export KANCHI_ROOT_PATH=/kanchi
 With the defaults above, that makes the frontend use `/kanchi/api/...`,
 `/kanchi/ws`, and `/kanchi/ui/...`, generated assets use
 `/kanchi/ui/_nuxt/...`, and FastAPI treats `/kanchi` as the ASGI root path.
+The proxy may pass the prefix on (`/kanchi/api/...`) or strip it (`/api/...`); Kanchi
+answers both.
 `NUXT_PUBLIC_URL_PREFIX` is still supported for existing deployments and also
 configures the root path when `KANCHI_ROOT_PATH` is not set.
 

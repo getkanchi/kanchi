@@ -207,7 +207,8 @@ def test_url_prefix_configures_root_path_for_backwards_compatibility(monkeypatch
     assert headers["location"] == "/kanchi/ui/"
 
 
-def test_start_server_passes_normalized_root_path(monkeypatch):
+def test_start_server_leaves_the_root_path_to_fastapi(monkeypatch):
+    """Uvicorn would prepend it to every path (see test_root_path_server.py)."""
     captured = {}
 
     monkeypatch.setenv("KANCHI_ROOT_PATH", "kanchi")
@@ -219,4 +220,4 @@ def test_start_server_passes_normalized_root_path(monkeypatch):
 
     app_module.start_server()
 
-    assert captured["root_path"] == "/kanchi"
+    assert "root_path" not in captured
