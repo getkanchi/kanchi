@@ -1,6 +1,7 @@
 <template>
-  <div class="flex min-h-screen bg-background-base">
-    <div class="mx-auto grid min-h-screen w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
+  <!-- The bar above (3rem and a 1px border) and the layout's padding (2.5rem) take part of the screen. -->
+  <div class="flex min-h-[calc(100dvh-5.5rem-1px)] bg-background-base">
+    <div class="mx-auto grid min-h-[calc(100dvh-5.5rem-1px)] w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
       <div class="hidden w-full max-w-lg flex-col gap-6 lg:flex">
         <Badge
           variant="outline"
