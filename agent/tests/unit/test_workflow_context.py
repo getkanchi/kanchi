@@ -154,6 +154,7 @@ def test_exception_type(text, expected):
 
 
 def test_task_url_needs_a_public_url(monkeypatch):
+    monkeypatch.delenv("NUXT_PUBLIC_FRONTEND_URL", raising=False)
     monkeypatch.delenv("KANCHI_PUBLIC_URL", raising=False)
     monkeypatch.delenv("OAUTH_REDIRECT_BASE_URL", raising=False)
     assert task_url("abc") is None
@@ -161,3 +162,11 @@ def test_task_url_needs_a_public_url(monkeypatch):
     assert task_url("abc") == "https://kanchi.example.com/ui/tasks/abc"
     monkeypatch.setenv("KANCHI_PUBLIC_URL", "https://ops.example.com/kanchi")
     assert task_url("a/b") == "https://ops.example.com/kanchi/ui/tasks/a%2Fb"
+
+
+def test_an_absolute_frontend_url_is_the_ui(monkeypatch):
+    monkeypatch.setenv("KANCHI_PUBLIC_URL", "https://ops.example.com/kanchi")
+    monkeypatch.setenv("NUXT_PUBLIC_FRONTEND_URL", "https://ui.example.com/kanchi/ui/")
+    assert task_url("t1") == "https://ui.example.com/kanchi/ui/tasks/t1"
+    monkeypatch.setenv("NUXT_PUBLIC_FRONTEND_URL", "/console")
+    assert task_url("t1") == "https://ops.example.com/kanchi/console/tasks/t1"

@@ -100,13 +100,25 @@ def public_base_url() -> str | None:
     return base.rstrip("/") or None
 
 
-def task_url(task_id: str | None) -> str | None:
-    """A link to the task in the UI, when a public URL is configured."""
+def ui_base_url() -> str | None:
+    """Where the UI is, without a trailing slash: ``NUXT_PUBLIC_FRONTEND_URL`` when it is
+    an absolute URL, else the public URL followed by that path (``/ui`` by default). None
+    when neither says where Kanchi is reached."""
+    frontend = (os.getenv("NUXT_PUBLIC_FRONTEND_URL") or "/ui").strip()
+    if "://" in frontend:
+        return frontend.rstrip("/")
     base = public_base_url()
-    if not base or not task_id:
+    if not base:
         return None
-    ui = "/" + (os.getenv("NUXT_PUBLIC_FRONTEND_URL") or "/ui").strip("/")
-    return f"{base}{ui}/tasks/{quote(str(task_id), safe='')}"
+    return f"{base}/{frontend.strip('/')}".rstrip("/")
+
+
+def task_url(task_id: str | None) -> str | None:
+    """A link to the task in the UI, when Kanchi knows where the UI is."""
+    ui = ui_base_url()
+    if not ui or not task_id:
+        return None
+    return f"{ui}/tasks/{quote(str(task_id), safe='')}"
 
 
 def build_event_context(

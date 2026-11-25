@@ -203,7 +203,7 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `REFRESH_TOKEN_LIFETIME_HOURS` | `24` | Refresh token lifetime. |
 | `SESSION_MAX_LIFETIME_HOURS` | `168` | Absolute session lifetime from sign-in; refreshing cannot extend it. |
 | `METRICS_AUTH_TOKEN` | unset, meaning `/metrics` is public | When set, `/metrics` requires `Authorization: Bearer <token>`. |
-| `KANCHI_PUBLIC_URL` | unset, then `OAUTH_REDIRECT_BASE_URL` | URL users open Kanchi at, without `/ui` (e.g. `https://ops.example.com/kanchi`); workflow messages link to `<url>/ui/tasks/<id>`. No link when neither is set. Read when a workflow runs. |
+| `KANCHI_PUBLIC_URL` | unset, then `OAUTH_REDIRECT_BASE_URL` | URL users open Kanchi at, without `/ui` (e.g. `https://ops.example.com/kanchi`); workflow messages link to `<url>/ui/tasks/<id>` (the path is `NUXT_PUBLIC_FRONTEND_URL`; when that is an absolute URL, links start with it instead). No link when neither is set. Read when a workflow runs. |
 | `TASK_ACTION_MAX_SELECTION` | `100` | Most tasks one bulk action may select. |
 | `MAX_WS_CLIENTS` | `100` | Most WebSocket connections; more are closed with code 1013. |
 | `WS_BATCH_INTERVAL_MS` | `100` | How long messages for a protocol 2 WebSocket client are collected into one frame (`docs/websocket-protocol.md`). |
