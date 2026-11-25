@@ -447,11 +447,13 @@ def start_monitor(config: Config):
         return
 
     logger.info(f"Starting Celery monitor with broker: {mask_sensitive_url(config.broker_url)}")
+    from install_identity import event_queue_identity
+
     settings = IngestSettings.from_env().for_broker(config.broker_url)
     monitor = CeleryEventMonitor(
         broker_url=config.broker_url,
         settings=settings,
-        queue_identity=mask_sensitive_url(config.database_url),
+        queue_identity=event_queue_identity(app_state.db_manager.engine, config.database_url),
     )
     app_state.monitor_instance = monitor
 

@@ -215,7 +215,8 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `KANCHI_INGEST_WHEN_FULL` | `block` | `block`: a full queue stops reading from the broker (events wait there); `drop`: drop and count. |
 | `KANCHI_INGEST_MAX_BLOCK_SECONDS` | RabbitMQ: the queue TTL; others: `2` | After waiting this long for room the receiver drops (and counts) events until there is room. Redis closes a pub/sub subscriber that falls a few MB behind, losing events uncounted. |
 | `KANCHI_EVENT_QUEUE_TTL_SECONDS` | `300` | Message TTL of Kanchi's event queue on the broker (Celery's default is 5). RabbitMQ only. |
-| `KANCHI_EVENT_QUEUE_EXPIRES_SECONDS` | `3600` | RabbitMQ: Kanchi's event queue gets a stable name and survives disconnects for this long, so a reconnect or restart resumes it. `0`: a new auto-delete queue per connection. |
+| `KANCHI_EVENT_QUEUE_EXPIRES_SECONDS` | `3600` | RabbitMQ: Kanchi's event queue gets a stable name (from the installation ID stored in the database, and the database URL) and survives disconnects for this long, so a reconnect or restart resumes it. `0`: a new auto-delete queue per connection. |
+| `KANCHI_EVENT_QUEUE_NAME` | unset | RabbitMQ: name Kanchi's event queue `celeryev.<name>` instead. Only needed when two installations on one broker share a copied database reached by the same URL (they would split the events). |
 | `KANCHI_EVENT_CLOCK_SKEW_SECONDS` | `300` | An event stamped further ahead of Kanchi's clock (or over a day behind) gets Kanchi's receive time instead. |
 | `KANCHI_HEALTH_MAX_LAG_SECONDS` | `60` | `/api/health` reports `degraded` when events wait longer than this to be written. |
 

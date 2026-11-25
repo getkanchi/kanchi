@@ -336,6 +336,8 @@ class CeleryEventMonitor:
 
     def queue_name(self) -> str | None:
         """Stable node id of Kanchi's event queue, or None for a random one."""
+        if self.settings.event_queue_name:
+            return self.settings.event_queue_name
         if not self.queue_identity:
             return None
         seed = "|".join(
@@ -356,10 +358,11 @@ class CeleryEventMonitor:
         On RabbitMQ the queue also gets a stable name, is not deleted when Kanchi
         disconnects and expires after ``event_queue_expires_seconds`` without a
         consumer: a reconnect or a restart resumes the same queue, so events from the
-        gap are delivered instead of lost. The name derives from the database URL and
-        the queue arguments, so separate Kanchi installations never share a queue (two
-        consumers of one queue would each get half the events) and changed arguments
-        never meet an existing queue declared with others. Other transports keep a new
+        gap are delivered instead of lost. The name derives from the installation ID
+        stored in the database (install_identity.py), the database URL and the queue
+        arguments, so separate Kanchi installations never share a queue (two consumers
+        of one queue would each get half the events) and changed arguments never meet
+        an existing queue declared with others. Other transports keep a new
         auto-delete queue per connection: Redis delivers Celery events by pub/sub,
         which keeps nothing for a subscriber that is not connected, so a stable name
         would gain nothing there.

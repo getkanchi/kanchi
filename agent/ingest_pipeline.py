@@ -91,6 +91,9 @@ class IngestSettings:
     # stable name, so a reconnect resumes it. 0 restores a new auto-delete queue per
     # connection.
     event_queue_expires_seconds: float = 3600.0
+    # RabbitMQ: the event queue's name (``celeryev.<name>``) instead of one derived from the
+    # installation ID; for two installations that share a copied database and its URL.
+    event_queue_name: str | None = None
     # A sender clock further ahead of Kanchi's than this is not believed.
     clock_skew_seconds: float = 300.0
     # /api/health reports "degraded" when events wait longer than this to be written.
@@ -126,6 +129,7 @@ class IngestSettings:
             event_queue_expires_seconds=_env_float(
                 "KANCHI_EVENT_QUEUE_EXPIRES_SECONDS", cls.event_queue_expires_seconds
             ),
+            event_queue_name=os.getenv("KANCHI_EVENT_QUEUE_NAME", "").strip() or None,
             clock_skew_seconds=_env_float(
                 "KANCHI_EVENT_CLOCK_SKEW_SECONDS", cls.clock_skew_seconds
             ),
