@@ -6,7 +6,10 @@
     <!-- Task Name & Last Seen -->
     <div class="flex items-start justify-between mb-3">
       <div class="flex-1 min-w-0">
-        <h3 class="text-sm font-mono font-medium text-text-primary truncate mb-1">
+        <h3
+          class="text-sm font-mono font-medium text-text-primary truncate mb-1"
+          :title="task.human_readable_name || task.name"
+        >
           {{ task.human_readable_name || task.name }}
         </h3>
         <p
