@@ -182,6 +182,7 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `NUXT_PUBLIC_URL_PREFIX` | empty | Legacy public prefix for UI assets; root path when the two above are empty. |
 | `ALLOWED_ORIGINS` | empty, meaning every origin | Comma-separated origins allowed to call the API from a browser (CORS). |
 | `ALLOWED_HOSTS` | empty, meaning no host check | Comma-separated `Host` header allow-list. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Proxies (addresses, networks or `*`) whose `X-Forwarded-For` and `X-Forwarded-Proto` Uvicorn believes; the client address then counts for sign-in limits. Through an untrusted proxy the per-address sign-in limit is skipped and a warning names this setting. |
 | `CORS_ALLOW_CREDENTIALS` | `true` | CORS `allow_credentials`. |
 | `AUTH_ENABLED` | `false` | Require sign-in for the API, WebSocket and API docs. Off on a non-loopback `WS_HOST` logs a start-up warning. |
 | `AUTH_BASIC_ENABLED` | `false` | Username and password sign-in. |

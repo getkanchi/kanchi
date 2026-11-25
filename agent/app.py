@@ -525,6 +525,8 @@ def start_server():
         # the prefix would reach /prefix/prefix/... and get 404.
         log_level=config.log_level.lower(),
         reload=False,
+        proxy_headers=True,
+        forwarded_allow_ips=config.forwarded_allow_ips,
     )
 
 

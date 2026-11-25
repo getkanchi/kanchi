@@ -27,6 +27,9 @@ the ingress and SQLite on a persistent volume.
   seccomp profile, and no service account token.
 - **Host check.** `ALLOWED_HOSTS` accepts the ingress host and `localhost` (the probes send
   `Host: localhost`, and `kubectl port-forward` uses it).
+- **Client addresses.** `FORWARDED_ALLOW_IPS` names the ingress controller's pod network, so
+  sign-in limits count per client instead of per ingress pod. Replace `{{YOUR_POD_CIDR}}`
+  (for example `10.244.0.0/16`).
 
 These templates have not been run against a cluster as part of their last change; check
 `kubectl apply --dry-run=server` against yours before applying.
@@ -49,6 +52,8 @@ The manifests use **placeholders** in double curly braces, for example
 - **`{{YOUR_KANCHI_USER}}`**: user name for basic authentication.
 - **`{{YOUR_KANCHI_HOST}}`**: the DNS name Kanchi is served under (also used for
   `ALLOWED_HOSTS` and `OAUTH_REDIRECT_BASE_URL`).
+- **`{{YOUR_POD_CIDR}}`**: the cluster's pod network, where the ingress controller's
+  requests come from (`FORWARDED_ALLOW_IPS`).
 - To use PostgreSQL or MySQL instead of SQLite, add `DATABASE_URL` to `kanchi-secret` and
   replace the plain `DATABASE_URL` value with a `secretKeyRef`, for example
   `postgresql://user:pass@host:5432/kanchi` or `mysql+pymysql://user:pass@host:3306/kanchi`.

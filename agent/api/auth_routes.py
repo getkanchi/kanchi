@@ -30,7 +30,7 @@ from security.auth import (
     AuthenticatedUser,
     AuthError,
 )
-from security.rate_limit import LoginRateLimiter
+from security.rate_limit import LoginRateLimiter, sign_in_address
 from security.tokens import TokenError
 from services import AuthService
 
@@ -102,9 +102,9 @@ def create_router(app_state) -> APIRouter:
         if not config.auth_basic_enabled:
             raise HTTPException(status_code=404, detail="Basic authentication disabled")
 
-        address = request.client.host if request.client else "unknown"
+        address, shared = sign_in_address(request)
         username = payload.username.strip()
-        wait = login_limiter().retry_after(address, username)
+        wait = login_limiter().retry_after(address, username, shared_address=shared)
         if wait is not None:
             logger.warning("Basic login rate limited for client %s", log_safe(address))
             raise HTTPException(
@@ -120,7 +120,7 @@ def create_router(app_state) -> APIRouter:
                 session_id=payload.session_id,
             )
         except AuthError as exc:
-            login_limiter().record_failure(address, username)
+            login_limiter().record_failure(address, username, shared_address=shared)
             # Never log the user name: people type their password into it by mistake.
             logger.warning("Basic login failed from client %s", log_safe(address))
             raise HTTPException(status_code=401, detail=str(exc)) from exc

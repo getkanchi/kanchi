@@ -65,6 +65,11 @@ spec:
         # below and for kubectl port-forward.
         - name: ALLOWED_HOSTS
           value: "{{YOUR_KANCHI_HOST}},localhost,127.0.0.1"
+        # The ingress controller's pods: Kanchi takes the client's address (sign-in limits)
+        # and scheme from their X-Forwarded-For and X-Forwarded-Proto. Use your cluster's
+        # pod network; the Service is ClusterIP, so only in-cluster clients reach Kanchi.
+        - name: FORWARDED_ALLOW_IPS
+          value: "{{YOUR_POD_CIDR}}"
         - name: OAUTH_REDIRECT_BASE_URL
           value: "https://{{YOUR_KANCHI_HOST}}"
         - name: NUXT_PUBLIC_API_URL

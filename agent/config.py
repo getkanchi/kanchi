@@ -151,6 +151,11 @@ class Config:
         default_factory=lambda: _split_csv(os.getenv("ALLOWED_ORIGINS"))
     )
     allowed_hosts: list[str] = field(default_factory=lambda: _split_csv(os.getenv("ALLOWED_HOSTS")))
+    # Proxies whose X-Forwarded-For and X-Forwarded-Proto Uvicorn believes (addresses or
+    # networks, comma-separated, or *). Uvicorn's own variable and default.
+    forwarded_allow_ips: str = field(
+        default_factory=lambda: os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1")
+    )
     cors_allow_credentials: bool = _as_bool(
         os.getenv("CORS_ALLOW_CREDENTIALS", "true"), default=True
     )

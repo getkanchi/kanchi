@@ -253,8 +253,13 @@ route and the WebSocket then require a valid access token.
 
 2. Set `AUTH_ENABLED=true`, `AUTH_BASIC_ENABLED=true`, `BASIC_AUTH_USERNAME`, and `BASIC_AUTH_PASSWORD_HASH` (or `BASIC_AUTH_PASSWORD` for local testing only).
 
-Failed password sign-ins are rate limited per client address and user name (5 in 5 minutes,
-and 20 per address); further attempts get `429` with `Retry-After`.
+Failed password sign-ins are rate limited in a 5-minute window: 5 per client address and user
+name, 50 per user name from any address, and 20 per client address; further attempts get `429`
+with `Retry-After`. Behind a reverse proxy or an ingress, set `FORWARDED_ALLOW_IPS` to the
+proxy's address or network (Uvicorn's setting; default `127.0.0.1,::1`) so Kanchi takes the
+client's address from `X-Forwarded-For`. Until then every client has the proxy's address, so
+Kanchi does not apply the per-address limit to such requests (the per-user limits still apply)
+and logs once what to set.
 
 #### OAuth (Google, GitHub)
 
@@ -289,7 +294,7 @@ public. `/metrics` is public unless you set `METRICS_AUTH_TOKEN`; then scrapers 
   rebinding attacks against an instance on a private network.
 - **Headers.** Every response carries `X-Content-Type-Options`, `Referrer-Policy` and
   `X-Frame-Options`, and `Strict-Transport-Security` when the request came over HTTPS (send
-  `X-Forwarded-Proto` from your proxy). The UI's content security policy allows only its own
+  `X-Forwarded-Proto` from a proxy listed in `FORWARDED_ALLOW_IPS`). The UI's content security policy allows only its own
   scripts, by hash; it allows inline styles, Google Fonts, and images from any HTTPS host
   (sign-in avatars).
 - **Slack webhooks.** The API never returns a stored webhook URL, only a masked form; leave

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from security.auth import AuthError
 from security.dependencies import get_auth_dependency
+from security.rate_limit import sign_in_address
 
 DOCS_REALM = 'Basic realm="Kanchi API docs", charset="UTF-8"'
 
@@ -28,12 +29,12 @@ def install_protected_docs(app: FastAPI, app_state) -> None:
         if header.startswith("Basic ") and basic_on:
             manager = app_state.auth_manager
             limiter = app_state.login_limiter
-            address = request.client.host if request.client else "unknown"
+            address, shared = sign_in_address(request)
             try:
                 username, password = manager.parse_basic_authorization(header)
             except AuthError:
                 username, password = "", ""
-            if limiter and limiter.retry_after(address, username) is not None:
+            if limiter and limiter.retry_after(address, username, shared_address=shared):
                 raise HTTPException(status_code=429, detail="Too many failed attempts")
             try:
                 verified = bool(username) and manager.verify_basic_credentials(username, password)
@@ -44,7 +45,7 @@ def install_protected_docs(app: FastAPI, app_state) -> None:
                     limiter.record_success(address, username)
                 return username
             if limiter:
-                limiter.record_failure(address, username)
+                limiter.record_failure(address, username, shared_address=shared)
         raise HTTPException(
             status_code=401,
             detail="Authentication required",
