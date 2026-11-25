@@ -23,8 +23,9 @@ npm run lint            # ESLint, ~2 s
 npm run typecheck       # vue-tsc via nuxt typecheck, ~2-5 s
 npm run test:unit       # Vitest, ~2 s
 npm run generate        # production build into .output/public, ~3 s
-npm run test:e2e:mocked # Playwright with the API mocked, starts its own dev server, ~10 s
-npm run test:e2e        # Playwright against the full local sandbox, needs Docker, ~1 min
+npm run test:e2e:mocked # Playwright with the API mocked, starts its own dev server, ~1 min
+npm run check:api       # fails when app/src/types/api.ts is stale against the backend
+make -C .. test-e2e     # Playwright against the full local sandbox (Redis from Docker or redis-server), ~1 min
 ```
 
 Playwright needs a browser once: `npx playwright install chromium`.

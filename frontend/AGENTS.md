@@ -14,11 +14,13 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
-| `npm run test:e2e:mocked` | Playwright against a `nuxt dev` server it starts on a free port; specs in `tests/e2e-mocked` mock every `/api` call. No backend or Docker. | ~10 s |
-| `npm run test:e2e` | Playwright against the full local sandbox (`../scripts/local.py`: Redis in Docker, Celery worker, FastAPI, Nuxt, local OAuth fixture). Specs in `tests/e2e`. Needs Docker running. | ~1 min |
+| `npm run test:e2e:mocked` | Playwright against a `nuxt dev` server it starts on a free port; specs in `tests/e2e-mocked` mock every `/api` call. No backend or Docker. | ~1 min |
+| `npm run check:api` | Regenerates the API types into a temporary folder and fails when `app/src/types/api.ts` differs (needs `../agent/.venv` or Poetry). | ~3 s |
+| `make test-e2e` (repository root) | Playwright against the full local sandbox (`../scripts/local.py`: Redis from Docker or a local `redis-server`, a Celery worker, FastAPI with sign-in, Nuxt, local OAuth fixture). Specs in `tests/e2e`; helpers for signing in and submitting sample tasks in `tests/e2e/support/sandbox.ts`. Set `KANCHI_LOCAL_{UI,API,OAUTH,REDIS}_PORT` when another sandbox uses the defaults. | ~1 min |
 
-Run the first five before you commit; run `test:e2e` too when you touch login,
-the WebSocket or anything that needs the real backend. Browsers for Playwright:
+Run the first five and `check:api` before you commit; run `make test-e2e` too
+when you touch login, the WebSocket, reruns or anything that needs the real
+backend. Browsers for Playwright:
 `npx playwright install chromium`. Times are from a recent laptop; first runs
 after `npm ci` are slower.
 
@@ -62,7 +64,9 @@ app/
     common/       shared custom components; index.ts exports Pill, Tag, IconButton, Select, TimeInput
   stores/         Pinia setup stores (tasks, workers, websocket, environment, ...)
   services/       apiClient.ts (API wrapper), logger.ts
-  composables/    filter parser and matcher, time formatting, backend URLs, ...
+  composables/    filter parser and matcher, environment matcher, time formatting, backend URLs, ...
+  utils/          no Vue: liveConnection and liveSession (WebSocket), payload (typed
+                  values and markers), rerunTarget (where a rerun goes), requestError
   plugins/        auth.client.ts loads the auth config and session before the app renders
   middleware/     auth.global.ts
   types/          hand-written types: live.ts (WebSocket messages), workflow.ts
@@ -71,6 +75,7 @@ tests/
   unit/           Vitest
   e2e-mocked/     Playwright, API mocked (playwright.mocked.config.ts)
   e2e/            Playwright, full sandbox (playwright.config.ts)
+scripts/openapi-schema.py  prints the backend's schema for generate-api-types.sh
 ```
 
 Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
@@ -114,6 +119,16 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
   table asks for its total, at most every 1.5 s, after events for tasks it
   does not show). The client never sends `set_mode`, `subscribe` or
   `get_stored`; pausing the task table is only `tasksStore.isLiveMode`.
+- Task arguments arrive as JSON, as typed values (`{"__type__": "datetime",
+  "__value__": "..."}` for datetime, date, time, uuid, decimal and bytes) and
+  as markers for values Kanchi could not rebuild (`__kanchi_placeholder__`
+  with `reason` truncated or unreadable, and Celery's `original` text).
+  `utils/payload.ts` recognises both; the value viewer and the rerun editor
+  show them as values, and an edited typed value goes back in exactly that
+  two-key shape (the backend's `utils/task_payload.py` reads it).
+- A rerun's queue may be unknown (`target.queue` null, `queue_source`
+  "unknown"): the backend then sends it without a queue and Celery's default
+  routing decides. Say that (`utils/rerunTarget.ts`); never print "default".
 - Every status the UI shows has three values: known good, known bad and not
   known. Not known is never drawn as good. `stores/health.ts` reads
   `GET /api/health` (a missing field is not known), `composables/useSystemStatus.ts`
