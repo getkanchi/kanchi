@@ -39,7 +39,6 @@ db-mysql = ["pymysql"]
 db-mysql-native = ["mysqlclient"]
 
 [tool.poetry.scripts]
-celery-monitor = "main:main"
 celery-monitor-server = "app:start_server"
 
 [build-system]
