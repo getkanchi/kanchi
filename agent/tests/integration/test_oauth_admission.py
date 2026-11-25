@@ -173,3 +173,22 @@ def test_google_authorization_does_not_request_offline_access(make_client):
 
     assert "access_type" not in query
     assert query.get("prompt") != ["consent"]
+
+
+def test_email_patterns_do_not_lock_out_the_basic_auth_user(make_client):
+    client = make_client(
+        **OAUTH,
+        auth_basic_enabled=True,
+        basic_auth_username="admin",
+        basic_auth_password="correct horse",
+        allowed_email_patterns=["*@corp.test"],
+    )
+
+    signed_in = client.post(
+        "/api/auth/basic/login", json={"username": "admin", "password": "correct horse"}
+    )
+    wrong = client.post("/api/auth/basic/login", json={"username": "admin", "password": "nope"})
+
+    assert signed_in.status_code == 200, signed_in.text
+    assert signed_in.json()["user"]["email"] == "admin"
+    assert wrong.status_code == 401

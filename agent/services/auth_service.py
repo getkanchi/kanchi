@@ -156,9 +156,9 @@ class AuthService:
         if not self.auth_manager.verify_basic_credentials(username, password):
             raise AuthError("Invalid username or password")
 
+        # ALLOWED_EMAIL_PATTERNS restricts OAuth accounts only: the basic-auth user is the
+        # one the operator configured, and its name need not look like an email address.
         email = username.lower()
-        if not self.auth_manager.is_email_allowed(email):
-            raise AuthError("Email not allowed")
 
         user = self._get_or_create_user(
             provider="basic",
