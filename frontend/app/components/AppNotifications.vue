@@ -31,7 +31,7 @@ const tone = {
         aria-hidden="true"
       />
       <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium text-text-primary">
+        <p class="text-sm font-medium text-text-primary [overflow-wrap:anywhere]">
           {{ item.title }}
           <span
             v-if="item.count > 1"
@@ -40,14 +40,14 @@ const tone = {
         </p>
         <p
           v-if="item.message"
-          class="mt-0.5 break-words text-xs text-text-secondary"
+          class="mt-0.5 text-xs text-text-secondary [overflow-wrap:anywhere]"
         >
           {{ item.message }}
         </p>
       </div>
       <button
         type="button"
-        class="rounded p-0.5 text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class="shrink-0 rounded p-0.5 text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         aria-label="Dismiss"
         @click="notifications.dismiss(item.id)"
       >
