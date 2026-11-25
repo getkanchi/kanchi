@@ -8,13 +8,16 @@
    with microseconds, arguments and results), their task_latest snapshots, worker
    heartbeats, and a few hundred rows in every other table. It writes the way the
    released version did: aware UTC datetimes through a session in the server's default
-   time zone.
+   time zone. Some task names and hosts differ only in case or accent, and so do some
+   task_registry names where the released schema allows it (not on MySQL, whose
+   case-insensitive unique index refused them).
 2. Upgrades one migration at a time to head and prints how long each took.
 3. Checks that every table kept its rows and every timestamp its instant, read back
    through a session in a time zone far from UTC, and that the task list answers. Before
    the upgrade, PostgreSQL's columns without a time zone hold wall-clock time in the
    database's default zone, so that is how they are read (as migration 2f2c708b40e6
-   converts them).
+   converts them). Each name or host that differs only in case or accent must find
+   exactly its own rows, and task_registry must accept the spellings it refused before.
 4. Downgrades to --from one migration at a time, upgrades again, and checks again.
 
 Works on SQLite, PostgreSQL and MySQL. The database must be empty, or pass --reset to
@@ -70,10 +73,16 @@ OTHER_TIME_ZONE = {
     "mysql": "SET time_zone = '+05:30'",
 }
 
-TASK_NAMES = [f"app.tasks.{name}" for name in ("charge_card", "send_email", "build_report")] + [
-    f"app.tasks.job_{i}" for i in range(37)
-]
-HOSTS = [f"celery@worker-{i}" for i in range(12)]
+# Names and hosts that differ only in case or accent: one value on MySQL before
+# migration dfbf8a47aa12, which gives identifier columns a binary collation.
+CASE_NAMES = ["app.tasks.SendEmail", "app.tasks.sendemail", "app.tasks.sendémail"]
+CASE_HOSTS = ["celery@worker-0", "celery@Worker-0"]
+TASK_NAMES = (
+    [f"app.tasks.{name}" for name in ("charge_card", "send_email", "build_report")]
+    + [f"app.tasks.job_{i}" for i in range(37)]
+    + CASE_NAMES
+)
+HOSTS = [f"celery@worker-{i}" for i in range(12)] + CASE_HOSTS[1:]
 QUEUES = ["default", "high", "low", "payments", "reports"]
 NOW = datetime.now(UTC)
 
@@ -211,11 +220,16 @@ def insert(engine: Engine, table: Table, rows: list[dict]) -> None:
             connection.execute(table.insert(), chunk)
 
 
-def fill(engine: Engine, events: int) -> dict[str, int]:
+def fill(engine: Engine, events: int) -> dict[str, Any]:
+    """Fill every table; return how many events each case-variant name and host has."""
     metadata = reflect(engine)
     tables = metadata.tables
     task_count = max(events // 4, 1)
     event_list, latest_list = event_rows(task_count)
+    expected = {
+        "task_name": {n: sum(r["task_name"] == n for r in event_list) for n in CASE_NAMES},
+        "hostname": {h: sum(r["hostname"] == h for r in event_list) for h in CASE_HOSTS},
+    }
 
     insert(engine, tables["task_events"], event_list)
     with engine.connect() as connection:
@@ -254,6 +268,12 @@ def fill(engine: Engine, events: int) -> dict[str, int]:
         "task_action_items": {"action_id": lambda i: action_ids[i % len(action_ids)]},
         "task_rerun_relationships": {"action_id": lambda i: action_ids[i % len(action_ids)]},
     }
+    # task_registry.name is unique: MySQL's released schema holds one of the spellings.
+    registry = CASE_NAMES[:1] if engine.dialect.name in ("mysql", "mariadb") else CASE_NAMES
+    references["task_registry"] = {
+        "name": lambda i: registry[i] if i < len(registry) else f"name-{i}"
+    }
+    expected["registry"] = registry
     done = {
         "task_events",
         "task_latest",
@@ -266,7 +286,7 @@ def fill(engine: Engine, events: int) -> dict[str, int]:
         if name not in done:
             insert(engine, table, generic_rows(table, OTHER_ROWS, **references.get(name, {})))
 
-    return counts(engine)
+    return expected
 
 
 # --- checks -----------------------------------------------------------------------------
@@ -358,6 +378,43 @@ def compare(label: str, before_counts, before_instants, url: str, engine: Engine
     print(f"== {label}: {sum(after_counts.values())} rows and {values} timestamps unchanged")
 
 
+def check_exact_names(label: str, engine: Engine, expected: dict[str, Any]) -> None:
+    """Each case-variant name and host finds exactly its own rows; the registry takes
+    every spelling (the ones added here are removed again, so the counts stay)."""
+    metadata = reflect(engine)
+    events, registry = metadata.tables["task_events"], metadata.tables["task_registry"]
+    with engine.begin() as connection:
+        for column in ("task_name", "hostname"):
+            for value, count in expected[column].items():
+                found = connection.execute(
+                    select(func.count()).select_from(events).where(events.c[column] == value)
+                ).scalar_one()
+                if found != count:
+                    raise SystemExit(f"{label}: {count} events with {column} {value!r}, {found}")
+        missing = [name for name in CASE_NAMES if name not in expected["registry"]]
+        if missing:
+            connection.execute(
+                registry.insert(),
+                [
+                    {**generic_rows(registry, 1)[0], "id": f"case-{i}", "name": name}
+                    for i, name in enumerate(missing)
+                ],
+            )
+        for name in CASE_NAMES:
+            found = (
+                connection.execute(select(registry.c.name).where(registry.c.name == name))
+                .scalars()
+                .all()
+            )
+            if found != [name]:
+                raise SystemExit(f"{label}: task_registry name {name!r} found {found}")
+        connection.execute(registry.delete().where(registry.c.id.like("case-%")))
+    print(
+        f"== {label}: {len(CASE_NAMES)} task names and {len(CASE_HOSTS)} hosts that differ "
+        "only in case or accent find exactly their own rows"
+    )
+
+
 def list_tasks(url: str, expected_tasks: int) -> None:
     from services.task_service import TaskService
 
@@ -409,7 +466,9 @@ def main() -> None:
     print(f"== released schema built in {seconds:.1f} s")
     # A plain engine, as the released version used: its sessions take the server's zone.
     released_engine = create_engine(url)
-    seconds = timed(lambda: fill(released_engine, options.events))
+    start = time.perf_counter()
+    expected = fill(released_engine, options.events)
+    seconds = time.perf_counter() - start
     released_engine.dispose()
     before_counts = counts(engine)
     print(
@@ -423,6 +482,7 @@ def main() -> None:
         print(f"   upgrade   {revision}  {seconds:7.2f} s")
     assert current_revision(engine) == steps[-1]
     compare("upgrade", before_counts, before_instants, url, engine)
+    check_exact_names("upgrade", engine, expected)
     list_tasks(url, before_counts["task_latest"])
 
     for revision in reversed([options.from_revision, *steps[:-1]]):
@@ -432,6 +492,7 @@ def main() -> None:
         seconds = timed(command.upgrade, config, revision)
         print(f"   upgrade   {revision}  {seconds:7.2f} s")
     compare("downgrade and upgrade again", before_counts, before_instants, url, engine)
+    check_exact_names("downgrade and upgrade again", engine, expected)
     list_tasks(url, before_counts["task_latest"])
     engine.dispose()
     print("== ok")
