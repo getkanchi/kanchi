@@ -105,13 +105,17 @@
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 mb-0.5">
-                  <h3 class="text-sm font-medium text-text-primary truncate">
+                  <h3
+                    class="text-sm font-medium text-text-primary truncate"
+                    :title="workflow.name"
+                  >
                     {{ workflow.name }}
                   </h3>
                 </div>
                 <p
                   v-if="workflow.description"
                   class="text-xs text-text-muted mb-2 line-clamp-1"
+                  :title="workflow.description"
                 >
                   {{ workflow.description }}
                 </p>

@@ -16,13 +16,14 @@
         </Button>
       </NuxtLink>
 
-      <div class="flex items-start justify-between gap-4">
-        <div class="flex-1 min-w-0">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0 flex-1 basis-64">
           <div class="flex items-center gap-3 mb-1">
-            <h1 class="text-xl font-semibold text-text-primary">
+            <h1 class="min-w-0 text-xl font-semibold text-text-primary [overflow-wrap:anywhere]">
               {{ workflowStore.currentWorkflow.name }}
             </h1>
             <StatusDot
+              class="shrink-0"
               :status="workflowStore.currentWorkflow.enabled ? 'online' : 'offline'"
               :pulse="workflowStore.currentWorkflow.enabled"
             />
@@ -35,7 +36,7 @@
           </p>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -45,7 +46,10 @@
             <Power class="h-3.5 w-3.5 mr-1.5" />
             {{ workflowStore.currentWorkflow.enabled ? 'Disable' : 'Enable' }}
           </Button>
-          <NuxtLink :to="`/workflows/${route.params.id}/edit`">
+          <NuxtLink
+            :to="`/workflows/${route.params.id}/edit`"
+            class="inline-flex"
+          >
             <Button
               variant="outline"
               size="sm"
@@ -89,7 +93,10 @@
                 </h2>
 
                 <!-- Trigger -->
-                <div class="mb-4">
+                <div
+                  v-if="workflowStore.currentWorkflow.trigger"
+                  class="mb-4"
+                >
                   <div class="text-[10px] uppercase tracking-wider font-medium text-text-muted mb-2">
                     Trigger
                   </div>
@@ -115,7 +122,7 @@
                     <div
                       v-for="(condition, idx) in workflowStore.currentWorkflow.conditions.conditions"
                       :key="idx"
-                      class="text-xs font-mono border border-border-subtle px-2 py-1.5 rounded"
+                      class="text-xs font-mono border border-border-subtle px-2 py-1.5 rounded [overflow-wrap:anywhere]"
                     >
                       {{ condition.field }} {{ condition.operator }} {{ condition.value }}
                     </div>

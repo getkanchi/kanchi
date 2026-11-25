@@ -50,7 +50,7 @@
           class="border border-border-subtle rounded-lg p-3 bg-background-raised"
         >
           <div class="flex items-start gap-2">
-            <div class="flex-1 grid grid-cols-[1fr_auto_1fr] gap-2 items-center">
+            <div class="grid min-w-0 flex-1 grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
               <!-- Field -->
               <Select
                 :model-value="condition.field"
@@ -79,7 +79,7 @@
               <Select
                 :model-value="condition.operator"
                 aria-label="Condition operator"
-                class="h-8 text-xs w-32"
+                class="h-8 w-full text-xs sm:w-32"
                 size="sm"
                 @update:model-value="updateConditionOperator(index, String($event))"
               >
@@ -97,7 +97,7 @@
                 :value="Array.isArray(condition.value) ? condition.value.join(', ') : condition.value"
                 :placeholder="valuePlaceholder(condition)"
                 :aria-label="`Value for ${fieldInfo(condition.field)?.label || condition.field}`"
-                class="h-8 text-xs"
+                class="h-8 w-full text-xs"
                 @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
               />
             </div>

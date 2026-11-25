@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-5xl mx-auto">
     <!-- Header -->
-    <div class="mb-10 flex items-center justify-between">
+    <div class="mb-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
       <div>
         <Button
           variant="ghost"
