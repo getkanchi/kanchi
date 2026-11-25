@@ -49,6 +49,39 @@ jobs:
       - name: pytest
         run: poetry run pytest
 
+  api-types:
+    # The frontend's API types are generated from the backend's schema; a route or model change
+    # without `npm run generate:api` fails here.
+    name: Generated API types are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: agent/poetry.lock
+      - name: Install backend dependencies
+        working-directory: agent
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction --without dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+      - name: npm run check:api
+        working-directory: frontend
+        run: npm run check:api
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest

@@ -17,7 +17,7 @@
     "test:e2e": "playwright test",
     "test:e2e:mocked": "playwright test --config playwright.mocked.config.ts",
     "test:e2e:ui": "playwright test --ui",
-    "lint": "eslint . --max-warnings 114",
+    "lint": "eslint . --max-warnings 112",
     "lint:fix": "eslint . --fix",
     "typecheck": "nuxt typecheck",
     "test:unit": "vitest run"

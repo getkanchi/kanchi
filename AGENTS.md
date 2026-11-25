@@ -12,7 +12,7 @@ Run these from the repository root before you commit. Times are for a warm machi
 
 | What changed | Command | Time |
 |---|---|---|
-| Anything | `make check` (ruff check, ruff format --check, frontend lint and typecheck) | ~30 s |
+| Anything | `make check` (ruff check, ruff format --check, frontend lint and typecheck, generated API types current) | ~40 s |
 | Anything | `make test` (backend pytest, frontend unit tests) | ~15 s |
 | Backend only | `make test-backend` and `make check-backend` | ~5 s |
 | A single backend test | `cd agent && .venv/bin/pytest tests/unit/test_retry_chain.py -k chain` | ~2 s |
