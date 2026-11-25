@@ -54,7 +54,7 @@
                   class="h-5 w-5 text-status-error"
                 />
                 <AlertCircle
-                  v-else-if="execution.status === 'rate_limited'"
+                  v-else-if="execution.status === 'rate_limited' || execution.status === 'circuit_open'"
                   class="h-5 w-5 text-status-warning"
                 />
                 <Loader2
