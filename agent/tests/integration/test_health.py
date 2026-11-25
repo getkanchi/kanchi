@@ -149,3 +149,39 @@ def test_health_details_report_the_pipeline(client, monkeypatch):
     assert ingest["events_dropped"] == {}
     assert ingest["event_queue"] is None
     assert {"lag_seconds", "oldest_wait_seconds", "last_commit_at", "falling_behind"} <= set(ingest)
+
+
+def metric(client, name):
+    for line in client.get("/metrics").text.splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[1])
+    raise AssertionError(f"{name} not exposed")
+
+
+@pytest.mark.parametrize(
+    ("thread_alive", "consuming", "expected"),
+    [(True, True, 1.0), (True, False, 0.0), (False, True, 0.0)],
+)
+def test_metrics_say_whether_the_broker_is_connected_as_health_does(
+    client, monkeypatch, thread_alive, consuming, expected
+):
+    attach_monitor(monkeypatch, thread_alive=thread_alive, consuming=consuming)
+
+    assert metric(client, "kanchi_broker_connected") == expected
+    assert client.get("/api/health").json()["broker_connected"] is bool(expected)
+
+
+def test_metrics_show_how_long_the_oldest_event_has_waited(client, monkeypatch):
+    attach_monitor(monkeypatch)
+    supervisor = attach_ingest(monkeypatch)
+    assert metric(client, "kanchi_ingest_oldest_wait_seconds") == 0.0
+
+    # The writer is not running, so a submitted event waits; the gauge grows with it.
+    from services.ingest_service import Envelope
+
+    supervisor.pipeline.submit(
+        Envelope(item={"type": "task-received"}, received_at=time.time() - 90)
+    )
+    waited = metric(client, "kanchi_ingest_oldest_wait_seconds")
+    assert 89 < waited < 120
+    assert metric(client, "kanchi_ingest_leader") in (0.0, 1.0)

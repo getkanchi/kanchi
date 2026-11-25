@@ -320,6 +320,18 @@ class IngestMetrics:
             "kanchi_ingest_leader",
             "1 while this process holds the ingest lock and consumes events.",
         )
+        self.oldest_wait_seconds = Gauge(
+            "kanchi_ingest_oldest_wait_seconds",
+            "How long the oldest event in the ingest queue has waited to be written; 0 when "
+            "the queue is empty. Above KANCHI_HEALTH_MAX_LAG_SECONDS /api/health reports "
+            "degraded. Unlike kanchi_ingest_lag_seconds it grows while nothing commits.",
+        )
+        self.broker_connected = Gauge(
+            "kanchi_broker_connected",
+            "1 while this process's event receiver runs and is attached to the broker, the "
+            "rule /api/health uses. 0 while connecting or reconnecting, when the broker is "
+            "down, and on a process without the ingest lock (kanchi_ingest_leader 0).",
+        )
         for reason in ("queue_full", "write_error", "shutdown", "invalid"):
             self.events_dropped_total.labels(reason=reason)
 

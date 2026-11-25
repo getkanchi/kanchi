@@ -234,6 +234,7 @@ class IngestPipeline:
         self._completed = 0
         ingest_metrics.queue_capacity.set(self.settings.queue_size)
         ingest_metrics.queue_depth.set_function(lambda: self._events)
+        ingest_metrics.oldest_wait_seconds.set_function(self.oldest_wait_seconds)
 
     # ------------------------------------------------------------------ lifecycle
 

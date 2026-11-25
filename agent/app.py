@@ -24,6 +24,7 @@ from database import DatabaseManager
 from event_handler import EventHandler
 from ingest_pipeline import IngestPipeline, IngestSettings
 from ingest_supervisor import IngestLeadership, IngestSupervisor
+from metrics import ingest_metrics
 from monitor import CeleryEventMonitor
 from security.auth import AuthManager
 from security.dependencies import build_auth_dependencies, get_auth_dependency
@@ -227,13 +228,22 @@ def create_app() -> FastAPI:
         """Mask credentials in every URL of a (failover) broker URL."""
         return mask_sensitive_url(broker_url_full)
 
-    def monitor_status() -> dict[str, Any]:
-        """What the event consumer is doing now; cheap, no database access."""
+    def consumer_attached() -> bool:
+        """The event receiver thread runs and is attached to the broker."""
         monitor = app_state.monitor_instance
         ingest = app_state.ingest
         thread = ingest.monitor_thread if ingest else app_state.monitor_thread
         thread_alive = bool(thread and thread.is_alive())
-        consuming = bool(monitor and thread_alive and monitor.is_consuming())
+        return bool(monitor and thread_alive and monitor.is_consuming())
+
+    # /metrics reads the same rule as /api/health, at scrape time.
+    ingest_metrics.broker_connected.set_function(lambda: 1 if consumer_attached() else 0)
+
+    def monitor_status() -> dict[str, Any]:
+        """What the event consumer is doing now; cheap, no database access."""
+        monitor = app_state.monitor_instance
+        ingest = app_state.ingest
+        consuming = consumer_attached()
         falling_behind = ingest.pipeline.falling_behind() if ingest else None
         workers = monitor.get_workers_info() if monitor else {}
         last_event_at = monitor.last_event_at if monitor else None
