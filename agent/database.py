@@ -2,10 +2,10 @@
 
 import datetime as dt
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import (
     JSON,
@@ -17,6 +17,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Table,
     Text,
     TypeDecorator,
     UniqueConstraint,
@@ -26,6 +27,9 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection, Dialect, Engine
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import (
@@ -38,7 +42,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.pool import NullPool
 from sqlalchemy.sql.compiler import SQLCompiler
-from sqlalchemy.sql.expression import ColumnElement
+from sqlalchemy.sql.expression import ColumnElement, Executable, FromClause
 
 
 class Base(DeclarativeBase):
@@ -1055,6 +1059,27 @@ def _use_utc_session(dbapi_connection, _connection_record, dialect_name: str) ->
     finally:
         cursor.close()
     dbapi_connection.commit()
+
+
+def insert_ignoring_duplicates(
+    table: FromClause, dialect_name: str, key: Sequence[str]
+) -> Executable:
+    """An INSERT for ``table`` that skips each row whose unique ``key`` already exists.
+
+    The database decides what "exists" means, by the key's collation, so a caller that
+    checked for the row in Python first cannot fail on a duplicate it did not foresee.
+    On MySQL the existing row is left exactly as it was (a no-op assignment of the key's
+    first column to itself), never given the new row's spelling.
+    """
+    # Callers pass a model's __table__, which SQLAlchemy types as FromClause.
+    table = cast(Table, table)
+    if dialect_name == "sqlite":
+        return sqlite_insert(table).on_conflict_do_nothing(index_elements=list(key))
+    if dialect_name == "postgresql":
+        return postgresql_insert(table).on_conflict_do_nothing(index_elements=list(key))
+    if dialect_name in ("mysql", "mariadb"):
+        return mysql_insert(table).on_duplicate_key_update({key[0]: table.c[key[0]]})
+    raise NotImplementedError(f"no insert that ignores duplicates for {dialect_name}")
 
 
 def dumps_json(value: Any) -> str:

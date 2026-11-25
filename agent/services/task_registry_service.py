@@ -13,6 +13,7 @@ from database import (
     TaskEventDB,
     TaskRegistryDB,
     TaskRerunRelationshipDB,
+    insert_ignoring_duplicates,
 )
 from models import (
     TaskRegistryResponse,
@@ -66,13 +67,19 @@ class TaskRegistryService:
         the cache are looked up once, inserted when new and refreshed when found.
         Returns the names to add to the cache once the transaction has committed:
         adding them earlier would hide a name whose insert was rolled back.
+
+        The insert skips a name the database already holds, whatever Python thought:
+        under a case-insensitive collation the lookup for "app.tasks.sendemail" returns
+        "app.tasks.SendEmail", and a plain insert failed with a duplicate key, which
+        failed the whole ingest batch and lost every event of that task.
         """
         with TaskRegistryService._cache_lock:
             unknown = {name for name in names if name not in TaskRegistryService._cache}
         now = datetime.now(UTC)
         stored: set[str] = set()
         if unknown:
-            stored = {
+            # Compare in Python as well: the database may match more loosely than ``==``.
+            stored = unknown & {
                 row[0]
                 for row in self.session.query(TaskRegistryDB.name)
                 .filter(TaskRegistryDB.name.in_(unknown))
@@ -80,8 +87,9 @@ class TaskRegistryService:
             }
             new = sorted(unknown - stored)
             if new:
+                dialect_name = self.session.get_bind().dialect.name
                 self.session.execute(
-                    TaskRegistryDB.__table__.insert(),
+                    insert_ignoring_duplicates(TaskRegistryDB.__table__, dialect_name, ["name"]),
                     [
                         {
                             "id": str(uuid.uuid4()),

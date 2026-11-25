@@ -28,7 +28,7 @@ from sqlalchemy import bindparam, or_, select, update
 from sqlalchemy.orm import Session
 
 from constants import EventType
-from database import TaskEventDB, TaskLatestDB, as_utc
+from database import TaskEventDB, TaskLatestDB, as_utc, insert_ignoring_duplicates
 from ingest_rules import supersedes
 from models import TaskEvent, TaskProgressEvent, TaskStepsEvent, WorkerEvent
 from services.daily_stats_service import DailyStatsService
@@ -452,7 +452,13 @@ class IngestService:
 
         table = TaskLatestDB.__table__
         if inserts:
-            self.session.execute(table.insert(), inserts)
+            # A task the lookup missed but the database already holds (task ids differing
+            # only in case, under a case-insensitive collation) keeps its row; failing
+            # here would fail the batch and lose its events.
+            dialect_name = self.session.get_bind().dialect.name
+            self.session.execute(
+                insert_ignoring_duplicates(table, dialect_name, ["task_id"]), inserts
+            )
         if updates:
             statement = (
                 update(table)

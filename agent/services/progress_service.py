@@ -6,7 +6,12 @@ from typing import Any
 from sqlalchemy import bindparam, select, update
 from sqlalchemy.orm import Session
 
-from database import TaskProgressDB, TaskProgressLatestDB, TaskStepsDB
+from database import (
+    TaskProgressDB,
+    TaskProgressLatestDB,
+    TaskStepsDB,
+    insert_ignoring_duplicates,
+)
 from models import StepDefinition, TaskProgressEvent, TaskStepsEvent
 from utils.payload_sanitizer import sanitize_payload
 
@@ -92,7 +97,11 @@ class ProgressService:
             ):
                 updates.append({f"v_{key}": value for key, value in latest.items()})
         if inserts:
-            self.session.execute(table.insert(), inserts)
+            # See IngestService._write_latest: a row the lookup missed must not fail the batch.
+            dialect_name = self.session.get_bind().dialect.name
+            self.session.execute(
+                insert_ignoring_duplicates(table, dialect_name, ["task_id"]), inserts
+            )
         if updates:
             self.session.execute(_by_task_id(table, updates[0]), updates)
 
@@ -125,7 +134,11 @@ class ProgressService:
             if task_id in stored
         ]
         if inserts:
-            self.session.execute(table.insert(), inserts)
+            # See IngestService._write_latest: a row the lookup missed must not fail the batch.
+            dialect_name = self.session.get_bind().dialect.name
+            self.session.execute(
+                insert_ignoring_duplicates(table, dialect_name, ["task_id"]), inserts
+            )
         if updates:
             self.session.execute(_by_task_id(table, updates[0]), updates)
 

@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import MetaData, String, text
+from sqlalchemy.exc import DBAPIError
 
 from database import (
     TaskDailyStatsDB,
@@ -287,3 +289,79 @@ def test_stats_land_on_the_day_of_the_event(ingest):
             for row in session.query(TaskDailyStatsDB)
         }
     assert days == {"2026-12-01": (1, 0), "2026-12-02": (0, 1)}
+
+
+def _names_and_events(db):
+    with db.get_session() as session:
+        registry = sorted(row[0] for row in session.query(TaskRegistryDB.name))
+        stored = sorted(
+            (row.task_id, row.task_name, row.event_type) for row in session.query(TaskEventDB)
+        )
+    return registry, stored
+
+
+CASE_EVENTS = [
+    event("task-received", task_id="t-upper", at=0, name="app.tasks.SendEmail"),
+    event("task-succeeded", task_id="t-upper", at=1),
+    event("task-received", task_id="t-lower", at=2, name="app.tasks.sendemail"),
+    event("task-succeeded", task_id="t-lower", at=3),
+]
+
+
+# A collation that matches case-insensitively, per database, for the test below.
+LOOSE_COLLATION = {
+    "sqlite": "NOCASE",
+    "mysql": "utf8mb4_0900_ai_ci",
+    "postgresql": "kanchi_test_case_insensitive",
+}
+
+
+def _loosen(engine, model, column_name):
+    """Recreate ``model``'s (empty) table with a case-insensitive ``column_name``."""
+    dialect = engine.dialect.name
+    if dialect == "postgresql":
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "CREATE COLLATION IF NOT EXISTS kanchi_test_case_insensitive "
+                        "(provider = icu, locale = 'und-u-ks-level2', deterministic = false)"
+                    )
+                )
+        except DBAPIError:
+            pytest.skip("this PostgreSQL has no ICU collations")
+    table = model.__table__.to_metadata(MetaData())
+    column = table.c[column_name]
+    column.type = String(column.type.length, collation=LOOSE_COLLATION[dialect])
+    model.__table__.drop(engine)
+    table.create(engine)
+    return table, model
+
+
+def test_a_database_that_compares_loosely_still_keeps_every_event(ingest, batched):
+    # Whatever the collation, a name or task id the database already holds under another
+    # spelling must not fail the batch: the events are what matters.
+    db, handler, _ = ingest
+    loosened = []
+    try:
+        for model, column in ((TaskRegistryDB, "name"), (TaskLatestDB, "task_id")):
+            loosened.append(_loosen(db.engine, model, column))
+        _run_loosely(db, handler, batched)
+    finally:
+        # Later tests on this database expect the real tables (create_all skips them).
+        for table, model in loosened:
+            table.drop(db.engine)
+            model.__table__.create(db.engine)
+
+
+def _run_loosely(db, handler, batched):
+    events = [
+        *CASE_EVENTS,
+        event("task-received", task_id="T-UPPER-2", at=4, name="app.tasks.SENDEMAIL"),
+        event("task-received", task_id="t-upper-2", at=5, name="app.tasks.SendEmail"),
+    ]
+    run(handler, events, batched)
+
+    registry, stored = _names_and_events(db)
+    assert len(registry) == 1  # the database holds one name for all three spellings
+    assert len(stored) == len(events)
