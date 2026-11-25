@@ -98,7 +98,7 @@ class TaskService:
         events_db = (
             self.session.query(TaskEventDB)
             .filter_by(task_id=task_id)
-            .order_by(TaskEventDB.timestamp)
+            .order_by(TaskEventDB.timestamp, TaskEventDB.id)
             .all()
         )
 
