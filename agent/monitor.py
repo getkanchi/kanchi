@@ -2,21 +2,55 @@
 
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from celery import Celery
 
-from models import TaskEvent, WorkerEvent
-from models import TaskProgressEvent, TaskStepsEvent
-from constants import EventType
 from config import mask_sensitive_url
+from constants import EventType
+from models import TaskEvent, TaskProgressEvent, TaskStepsEvent, WorkerEvent
 
 logger = logging.getLogger(__name__)
 
-_RECONNECT_BASE_DELAY = 1    # seconds
-_RECONNECT_MAX_DELAY  = 60   # seconds
+_RECONNECT_BASE_DELAY = 1  # seconds
+_RECONNECT_MAX_DELAY = 60  # seconds
 _RECONNECT_MULTIPLIER = 2
+# AMQP heartbeat for the event connection. Without one a half-open TCP connection (a
+# broker that vanished without a FIN) is never noticed and the monitor waits forever.
+# Detection takes about two intervals. Transports without heartbeats ignore it.
+_BROKER_HEARTBEAT_SECONDS = 60
+_HEARTBEAT_CHECK_INTERVAL = 1.0  # seconds
+
+
+def _check_heartbeats_while_consuming(receiver, on_ready: Callable[[], None] | None = None) -> None:
+    """Call ``heartbeat_check`` about once a second for as long as ``receiver`` consumes.
+
+    kombu's consume loop only checks heartbeats when no message arrived for a second.
+    Under a steady event stream that never happens, so no heartbeat would be sent and
+    the broker would drop the connection after two intervals.
+    """
+    state: dict[str, Any] = {"connection": None, "checked_at": 0.0}
+    on_consume_ready = receiver.on_consume_ready
+
+    def remember_connection(connection, channel, consumers, **kwargs):
+        state["connection"] = connection
+        result = on_consume_ready(connection, channel, consumers, **kwargs)
+        if on_ready is not None:
+            on_ready()
+        return result
+
+    def check(*_args, **_kwargs):
+        now = time.monotonic()
+        if state["connection"] is not None and now - state["checked_at"] >= (
+            _HEARTBEAT_CHECK_INTERVAL
+        ):
+            state["checked_at"] = now
+            state["connection"].heartbeat_check()
+
+    receiver.on_consume_ready = remember_connection
+    receiver.on_iteration = check
 
 
 class CeleryEventMonitor:
@@ -44,12 +78,16 @@ class CeleryEventMonitor:
             )
 
         self.state = None
-        self.task_callback: Optional[Callable] = None
-        self.worker_callback: Optional[Callable] = None
-        self.progress_callback: Optional[Callable] = None
-        self.steps_callback: Optional[Callable] = None
-        self.workers: Dict[str, Dict[str, Any]] = {}
+        self.task_callback: Callable | None = None
+        self.worker_callback: Callable | None = None
+        self.progress_callback: Callable | None = None
+        self.steps_callback: Callable | None = None
+        self.workers: dict[str, dict[str, Any]] = {}
         self._stop = False
+        # Read by /api/health. connected: the event consumer is attached to the broker
+        # and consuming. last_event_at: time.time() of the last event received.
+        self.connected = False
+        self.last_event_at: float | None = None
 
     def set_task_callback(self, callback: Callable[[TaskEvent], None]):
         """Set callback for task events."""
@@ -67,21 +105,23 @@ class CeleryEventMonitor:
         """Set callback for task steps events."""
         self.steps_callback = callback
 
-    def _handle_task_event(self, event: Dict[str, Any]):
+    def _handle_task_event(self, event: dict[str, Any]):
         """Handle task events."""
+        self.last_event_at = time.time()
         try:
             if self.state:
                 self.state.event(event)
 
-            task_name = event.get("name", "unknown")
+            task_name = event.get("name")
             task_id = event.get("uuid", "")
             event_type = event.get("type", "")
-            
 
-            if self.state and task_id:
+            # Only task-sent and task-received carry the name; Celery's State remembers
+            # it for recent tasks. When neither knows it, the event handler recovers the
+            # name stored for the task instead of renaming it "unknown".
+            if not task_name and self.state and task_id:
                 task = self.state.tasks.get(task_id)
-                if task and hasattr(task, "name"):
-                    task_name = task.name
+                task_name = getattr(task, "name", None) if task else None
 
             task_event = TaskEvent.from_celery_event(event, task_name)
 
@@ -93,8 +133,9 @@ class CeleryEventMonitor:
         except Exception as e:
             logger.error(f"Error handling task event: {e}", exc_info=True)
 
-    def _handle_progress_event(self, event: Dict[str, Any]):
+    def _handle_progress_event(self, event: dict[str, Any]):
         """Handle custom task progress events."""
+        self.last_event_at = time.time()
         try:
             progress_event = TaskProgressEvent.from_celery_event(event)
             if self.progress_callback:
@@ -102,15 +143,16 @@ class CeleryEventMonitor:
         except Exception as exc:
             logger.error(f"Error handling progress event: {exc}", exc_info=True)
 
-    def _handle_steps_event(self, event: Dict[str, Any]):
+    def _handle_steps_event(self, event: dict[str, Any]):
         """Handle custom task steps events."""
+        self.last_event_at = time.time()
         try:
             steps = event.get("steps") or []
             ts_value = event.get("timestamp")
             if isinstance(ts_value, (int, float)):
-                ts = datetime.fromtimestamp(ts_value, tz=timezone.utc)
+                ts = datetime.fromtimestamp(ts_value, tz=UTC)
             else:
-                ts = datetime.now(timezone.utc)
+                ts = datetime.now(UTC)
             steps_event = TaskStepsEvent(
                 task_id=event.get("task_id", ""),
                 task_name=event.get("task_name", ""),
@@ -122,11 +164,12 @@ class CeleryEventMonitor:
         except Exception as exc:
             logger.error(f"Error handling steps event: {exc}", exc_info=True)
 
-    def _handle_worker_event(self, event: Dict[str, Any], event_type: str):
+    def _handle_worker_event(self, event: dict[str, Any], event_type: str):
         """Handle worker events."""
+        self.last_event_at = time.time()
         try:
             hostname = event.get("hostname", "unknown")
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
             if hostname not in self.workers:
                 self.workers[hostname] = {}
@@ -168,7 +211,30 @@ class CeleryEventMonitor:
         except Exception as e:
             logger.error(f"Error handling worker event: {e}", exc_info=True)
 
-    def get_workers_info(self) -> Dict[str, Dict[str, Any]]:
+    def mark_worker_offline(self, hostname: str) -> None:
+        """Record that a worker stopped sending heartbeats (called by the health monitor)."""
+        worker = self.workers.get(hostname)
+        if worker is not None:
+            worker["status"] = "offline"
+
+    def prune_offline_workers(self, offline_since: datetime) -> list[str]:
+        """Forget workers that are offline and were last seen before ``offline_since``.
+
+        Without this the list (and every per-worker metric series) grows with every pod
+        name a cluster ever had. Returns the hostnames removed.
+        """
+        removed = [
+            hostname
+            for hostname, worker in list(self.workers.items())
+            if worker.get("status") == "offline"
+            and isinstance(worker.get("timestamp"), datetime)
+            and worker["timestamp"] < offline_since
+        ]
+        for hostname in removed:
+            self.workers.pop(hostname, None)
+        return removed
+
+    def get_workers_info(self) -> dict[str, dict[str, Any]]:
         """Get current worker states."""
         return self.workers.copy()
 
@@ -178,7 +244,7 @@ class CeleryEventMonitor:
 
     def _run_once(self):
         """Open one broker connection and capture events until it closes."""
-        with self.app.connection() as connection:
+        with self.app.connection(heartbeat=_BROKER_HEARTBEAT_SECONDS) as connection:
             handlers = {
                 EventType.TASK_SENT.value: self._handle_task_event,
                 EventType.TASK_RECEIVED.value: self._handle_task_event,
@@ -200,8 +266,19 @@ class CeleryEventMonitor:
                 EventType.TASK_STEPS.value: self._handle_steps_event,
             }
             recv = self.app.events.Receiver(connection, handlers=handlers)
-            logger.info("Monitoring Celery events...")
-            recv.capture(limit=None, timeout=None, wakeup=True)
+            _check_heartbeats_while_consuming(recv, on_ready=self._on_consuming)
+            try:
+                recv.capture(limit=None, timeout=None, wakeup=True)
+            finally:
+                self.connected = False
+
+    def _on_consuming(self):
+        self.connected = True
+        logger.info("Monitoring Celery events...")
+
+    def is_consuming(self) -> bool:
+        """True while the event consumer is attached to the broker."""
+        return self.connected
 
     def start_monitoring(self):
         """Start monitoring Celery events, reconnecting automatically on broker disconnects.

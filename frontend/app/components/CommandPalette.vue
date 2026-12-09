@@ -4,27 +4,22 @@ import {
   Activity,
   Pause,
   RotateCcw,
-  Search,
-} from "lucide-vue-next"
+} from 'lucide-vue-next'
 
 import {
   Command,
   CommandEmpty,
   CommandGroup,
   CommandInput,
-  CommandItem,
   CommandList,
-  CommandSeparator, CommandShortcut,
-} from "~/components/ui/command"
-import Pill from "~/components/common/Pill.vue"
-import StatusPill from "~/components/StatusPill.vue"
-import {Badge} from "~/components/ui/badge";
+} from '~/components/ui/command'
+import { Badge } from '~/components/ui/badge'
 import { useBackendUrls } from '~/composables/useBackendUrls'
 
 const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
 const { apiUrl } = useBackendUrls()
 
-const props = defineProps<{
+defineProps<{
   isLiveMode?: boolean
 }>()
 
@@ -34,7 +29,7 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
-const commandRef = ref<HTMLElement | null>(null)
+const commandRef = ref<{ $el: HTMLElement } | null>(null)
 const justOpened = ref(false)
 const isFiltering = ref(false)
 const isRerunMode = ref(false)
@@ -108,7 +103,7 @@ const handleKeydown = (e: KeyboardEvent) => {
     }
     return
   }
-  
+
   // Arrow key navigation
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && open.value) {
     e.preventDefault()
@@ -119,7 +114,7 @@ const handleKeydown = (e: KeyboardEvent) => {
     }
     return
   }
-  
+
   // Enter key
   if (e.key === 'Enter' && open.value) {
     e.preventDefault()
@@ -130,7 +125,7 @@ const handleKeydown = (e: KeyboardEvent) => {
     }
     return
   }
-  
+
   // Command palette toggle
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     e.preventDefault()
@@ -154,7 +149,7 @@ const handleMouseMove = (e: MouseEvent) => {
     const rect = commandRef.value.$el.getBoundingClientRect()
     const x = e.clientX - rect.left
     const y = e.clientY - rect.top
-    
+
     commandRef.value.$el.style.setProperty('--mouse-x', `${x}px`)
     commandRef.value.$el.style.setProperty('--mouse-y', `${y}px`)
   }
@@ -163,7 +158,7 @@ const handleMouseMove = (e: MouseEvent) => {
 const handleInputChange = (value: string) => {
   searchQuery.value = value
   isFiltering.value = value.length > 0
-  
+
   if (isRerunMode.value && value.length > 0) {
     lookupTask(value)
   } else {
@@ -179,7 +174,7 @@ const lookupTask = async (taskId: string) => {
       selectedTask.value = null
       return
     }
-    
+
     const response = await fetch(`${apiUrl}/api/events/recent?limit=1000`)
     if (response.ok) {
       const responseData = await response.json()
@@ -200,7 +195,7 @@ const lookupTask = async (taskId: string) => {
         // Try multiple possible field names and matching strategies
         const taskIdFields = [event.task_id, event.taskId, event.id, event.task]
         return taskIdFields.some(field =>
-          field && field.toString().toLowerCase().includes(cleanTaskId.toLowerCase())
+          field && field.toString().toLowerCase().includes(cleanTaskId.toLowerCase()),
         )
       })
 
@@ -217,11 +212,11 @@ const formatTimestamp = (timestamp: string) => {
   const date = new Date(timestamp)
   const now = new Date()
   const diff = now.getTime() - date.getTime()
-  
+
   const seconds = Math.floor(diff / 1000)
   const minutes = Math.floor(seconds / 60)
   const hours = Math.floor(minutes / 60)
-  
+
   if (hours > 0) return `${hours}h ago`
   if (minutes > 0) return `${minutes}m ago`
   if (seconds > 0) return `${seconds}s ago`
@@ -241,62 +236,88 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="command-palette" appear>
-      <div v-if="open" class="fixed inset-0 z-50 bg-black/30" @click.self="open = false">
-        <div class="absolute left-1/2 top-[25vh] transform -translate-x-1/2 w-full max-w-md mx-4" @click.stop>
-          <Command 
+    <Transition
+      name="command-palette"
+      appear
+    >
+      <div
+        v-if="open"
+        class="fixed inset-0 z-50 bg-black/30"
+        @click.self="open = false"
+      >
+        <div
+          class="absolute left-1/2 top-[25vh] transform -translate-x-1/2 w-full max-w-md mx-4"
+          @click.stop
+        >
+          <Command
             ref="commandRef"
             :class="[
               'command-palette-container',
               'relative bg-background-surface border border-border-subtle shadow-2xl',
               'rounded-xl overflow-hidden backdrop-blur-sm',
-              justOpened ? 'glow-border-animate' : 'glow-border'
+              justOpened ? 'glow-border-animate' : 'glow-border',
             ]"
           >
-              <CommandInput
-                :placeholder="isRerunMode ? 'Enter task ID to rerun...' : 'Type a command or search...'" 
-                class="command-input bg-transparent border-0 text-text-primary placeholder-text-tertiary focus:ring-0 px-4 py-3 text-sm"
-                :model-value="searchQuery"
-                @update:model-value="handleInputChange"
-              />
+            <CommandInput
+              :placeholder="isRerunMode ? 'Enter task ID to rerun...' : 'Type a command or search...'"
+              class="command-input bg-transparent border-0 text-text-primary placeholder-text-tertiary focus:ring-0 px-4 py-3 text-sm"
+              :model-value="searchQuery"
+              @update:model-value="handleInputChange"
+            />
             <CommandList class="command-list bg-transparent pt-1">
               <!-- Normal mode commands -->
               <template v-if="!isRerunMode">
-                <CommandEmpty class="text-text-secondary py-4 text-center text-sm">No results found.</CommandEmpty>
-                <CommandGroup heading="Actions" class="command-group text-text-secondary">
+                <CommandEmpty class="text-text-secondary py-4 text-center text-sm">
+                  No results found.
+                </CommandEmpty>
+                <CommandGroup
+                  heading="Actions"
+                  class="command-group text-text-secondary"
+                >
                   <div
-                    @click="toggleLiveMode"
                     :class="[
                       'command-item cursor-pointer',
-                      { 'bg-background-surface/40 border-border': selectedIndex === 0 }
+                      { 'bg-background-surface/40 border-border': selectedIndex === 0 },
                     ]"
+                    @click="toggleLiveMode"
                   >
-                    <Activity v-if="isLiveMode" class="w-4 h-4 text-status-success" />
-                    <Pause v-else class="w-4 h-4 text-text-secondary" />
+                    <Activity
+                      v-if="isLiveMode"
+                      class="w-4 h-4 text-status-success"
+                    />
+                    <Pause
+                      v-else
+                      class="w-4 h-4 text-text-secondary"
+                    />
                     <span class="text-text-primary">{{ isLiveMode ? 'Disable Live Mode' : 'Enable Live Mode' }}</span>
                   </div>
-                  <div 
-                    @click="enterRerunMode"
+                  <div
                     :class="[
                       'command-item cursor-pointer',
-                      { 'bg-background-surface/40 border-border': selectedIndex === 1 }
+                      { 'bg-background-surface/40 border-border': selectedIndex === 1 },
                     ]"
+                    @click="enterRerunMode"
                   >
                     <RotateCcw class="w-4 h-4 text-text-secondary" />
                     <span class="text-text-primary">Rerun Task...</span>
                   </div>
                 </CommandGroup>
               </template>
-              
+
               <!-- Rerun mode task details -->
               <template v-else>
-                <div v-if="selectedTask" class="px-4 py-3 border-t border-border/30">
+                <div
+                  v-if="selectedTask"
+                  class="px-4 py-3 border-t border-border/30"
+                >
                   <div class="flex items-center justify-between mb-2">
                     <div class="flex items-center gap-2">
                       <Badge
                         :variant="getStatusVariant(eventTypeToStatus(selectedTask.event_type))"
                         class="text-xs"
-                      >{{ formatStatus(eventTypeToStatus(selectedTask.event_type)) }}</Badge>
+                      >
+                        {{ formatStatus(eventTypeToStatus(selectedTask.event_type)) }}
+                      </Badge>
                     </div>
                   </div>
                   <div class="text-xs text-text-secondary space-y-1">
@@ -305,13 +326,21 @@ onUnmounted(() => {
                     <div><span class="text-text-muted">Time:</span> {{ formatTimestamp(selectedTask.timestamp) }}</div>
                   </div>
                   <div class="mt-3 pt-2 border-t border-border/20">
-                    <div class="text-xs text-text-muted">Press Enter to rerun this task</div>
+                    <div class="text-xs text-text-muted">
+                      Press Enter to rerun this task
+                    </div>
                   </div>
                 </div>
-                <div v-else-if="searchQuery.length > 0" class="px-4 py-3 text-text-secondary text-sm text-center">
+                <div
+                  v-else-if="searchQuery.length > 0"
+                  class="px-4 py-3 text-text-secondary text-sm text-center"
+                >
                   No task found with ID "{{ searchQuery }}"
                 </div>
-                <div v-else class="px-4 py-3 text-text-secondary text-sm text-center">
+                <div
+                  v-else
+                  class="px-4 py-3 text-text-secondary text-sm text-center"
+                >
                   Enter a task ID to search...
                 </div>
               </template>

@@ -38,11 +38,11 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: any]
-  remove: []
-  duplicate: []
-  moveUp: []
-  moveDown: []
-  rename: [key: string]
+  'remove': []
+  'duplicate': []
+  'moveUp': []
+  'moveDown': []
+  'rename': [key: string]
 }>()
 
 const open = ref(true)
@@ -71,7 +71,7 @@ const entries = computed(() => {
 
 const issueHere = computed(() => props.issuePaths.includes(props.path))
 const descendantIssue = computed(() =>
-  props.issuePaths.some(path => path !== props.path && path.startsWith(props.path))
+  props.issuePaths.some(path => path !== props.path && path.startsWith(props.path)),
 )
 
 const searchText = computed(() => props.search.trim().toLowerCase())
@@ -139,8 +139,7 @@ function removeChild(key: string | number) {
     emit('update:modelValue', props.modelValue.filter((_: any, index: number) => index !== key))
     return
   }
-  const next = { ...(props.modelValue || {}) }
-  delete next[String(key)]
+  const { [String(key)]: _removed, ...next } = props.modelValue || {}
   emit('update:modelValue', next)
 }
 
@@ -217,7 +216,7 @@ function setKind(nextKind: JsonKind) {
   emit('update:modelValue', nextValueByKind[nextKind])
 }
 
-function setNumber(value: string | number) {
+function setNumber(value: string | number | undefined) {
   if (props.disabled) return
   numberDraft.value = String(value)
   const parsed = Number(value)
@@ -252,9 +251,15 @@ function resetValue() {
         class="flex h-6 w-6 items-center justify-center rounded text-text-muted hover:bg-background-hover-subtle hover:text-text-primary"
         @click="open = !open"
       >
-        <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': !open }" />
+        <ChevronDown
+          class="h-3.5 w-3.5 transition-transform"
+          :class="{ '-rotate-90': !open }"
+        />
       </button>
-      <span v-else class="h-6 w-6" />
+      <span
+        v-else
+        class="h-6 w-6"
+      />
 
       <Input
         v-if="typeof label === 'string' && !root"
@@ -263,10 +268,16 @@ function resetValue() {
         class="h-7 w-36 shrink-0 font-mono text-xs"
         @change="emit('rename', keyDraft)"
       />
-      <div v-else-if="label !== undefined && !root" class="w-16 shrink-0 font-mono text-xs text-text-muted">
+      <div
+        v-else-if="label !== undefined && !root"
+        class="w-16 shrink-0 font-mono text-xs text-text-muted"
+      >
         [{{ label }}]
       </div>
-      <div v-else class="min-w-24 shrink-0 text-xs font-medium text-text-secondary">
+      <div
+        v-else
+        class="min-w-24 shrink-0 text-xs font-medium text-text-secondary"
+      >
         {{ label || 'value' }}
       </div>
 
@@ -276,12 +287,24 @@ function resetValue() {
         class="h-7 rounded border border-border-subtle bg-background-base px-2 text-xs text-text-primary"
         @change="setKind(($event.target as HTMLSelectElement).value as JsonKind)"
       >
-        <option value="string">string</option>
-        <option value="number">number</option>
-        <option value="boolean">boolean</option>
-        <option value="null">null</option>
-        <option value="array">array</option>
-        <option value="object">object</option>
+        <option value="string">
+          string
+        </option>
+        <option value="number">
+          number
+        </option>
+        <option value="boolean">
+          boolean
+        </option>
+        <option value="null">
+          null
+        </option>
+        <option value="array">
+          array
+        </option>
+        <option value="object">
+          object
+        </option>
       </select>
 
       <Input
@@ -299,23 +322,35 @@ function resetValue() {
         inputmode="decimal"
         @update:model-value="setNumber"
       />
-      <label v-else-if="kind === 'boolean'" class="flex items-center gap-2 text-xs text-text-secondary">
+      <label
+        v-else-if="kind === 'boolean'"
+        class="flex items-center gap-2 text-xs text-text-secondary"
+      >
         <input
           type="checkbox"
           :checked="Boolean(modelValue)"
           :disabled="disabled"
           class="h-4 w-4 rounded border-border-subtle"
           @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
-        />
+        >
         {{ modelValue ? 'true' : 'false' }}
       </label>
-      <code v-else-if="kind === 'null'" class="text-xs text-text-muted">null</code>
-      <code v-else class="text-xs text-text-muted">
+      <code
+        v-else-if="kind === 'null'"
+        class="text-xs text-text-muted"
+      >null</code>
+      <code
+        v-else
+        class="text-xs text-text-muted"
+      >
         {{ kind === 'array' ? `${entries.length} items` : `${entries.length} keys` }}
       </code>
 
       <div class="ml-auto flex shrink-0 items-center gap-1">
-        <AlertTriangle v-if="issueHere || isPayloadPlaceholder(modelValue)" class="h-3.5 w-3.5 text-status-warning" />
+        <AlertTriangle
+          v-if="issueHere || isPayloadPlaceholder(modelValue)"
+          class="h-3.5 w-3.5 text-status-warning"
+        />
         <Button
           v-if="typeof label === 'number'"
           type="button"
@@ -349,16 +384,35 @@ function resetValue() {
         >
           <RotateCcw class="h-3.5 w-3.5" />
         </Button>
-        <Button v-if="!root" type="button" variant="ghost" size="icon" :disabled="disabled" title="Duplicate value" @click="emit('duplicate')">
+        <Button
+          v-if="!root"
+          type="button"
+          variant="ghost"
+          size="icon"
+          :disabled="disabled"
+          title="Duplicate value"
+          @click="emit('duplicate')"
+        >
           <CopyPlus class="h-3.5 w-3.5" />
         </Button>
-        <Button v-if="!root" type="button" variant="ghost" size="icon" :disabled="disabled" title="Remove value" @click="emit('remove')">
+        <Button
+          v-if="!root"
+          type="button"
+          variant="ghost"
+          size="icon"
+          :disabled="disabled"
+          title="Remove value"
+          @click="emit('remove')"
+        >
           <Trash2 class="h-3.5 w-3.5" />
         </Button>
       </div>
     </div>
 
-    <div v-if="issueHere" class="px-10 pb-2 text-xs text-status-warning">
+    <div
+      v-if="issueHere"
+      class="px-10 pb-2 text-xs text-status-warning"
+    >
       Replace this value
     </div>
 
@@ -383,7 +437,13 @@ function resetValue() {
         />
 
         <div class="flex items-center gap-1 px-2 py-2">
-          <Button type="button" variant="outline" size="xs" :disabled="disabled" @click="addChild">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="disabled"
+            @click="addChild"
+          >
             <Plus class="h-3.5 w-3.5" />
             Add value
           </Button>

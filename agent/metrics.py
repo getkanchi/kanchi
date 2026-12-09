@@ -1,27 +1,40 @@
 import threading
-from datetime import datetime, timezone
-from typing import Dict, Tuple, Optional
+import time
+from datetime import UTC, datetime
 
 from prometheus_client import Counter, Gauge, Histogram
 
-from constants import EventType, COMPLETED_EVENT_TYPES
+from constants import COMPLETED_EVENT_TYPES, EventType
 from models import TaskEvent, WorkerEvent
 
 
-def _timestamp(dt: Optional[datetime]) -> float:
+def _timestamp(dt: datetime | None) -> float:
     """Convert datetime to UTC timestamp."""
     if dt is None:
-        return datetime.now(timezone.utc).timestamp()
+        return datetime.now(UTC).timestamp()
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt.timestamp()
 
 
-def _safe_task_name(task_name: Optional[str]) -> str:
+# Received/started times are kept until the task finishes; a task that never sends a
+# terminal event (lost worker, purged queue) is forgotten after this long.
+_TRACKING_MAX_AGE_SECONDS = 24 * 3600
+_TRACKING_MAX_ENTRIES = 200_000
+
+
+def _remove_series(metric, *labelvalues: str) -> None:
+    try:
+        metric.remove(*labelvalues)
+    except KeyError:
+        pass
+
+
+def _safe_task_name(task_name: str | None) -> str:
     return task_name or "unknown"
 
 
-def _safe_worker(worker: Optional[str]) -> str:
+def _safe_worker(worker: str | None) -> str:
     return worker or "unknown"
 
 
@@ -42,10 +55,12 @@ class MetricsCollector:
             "Number of tasks currently prefetched (reserved) by a worker.",
             ["task_name", "worker"],
         )
+        # Labelled by task only: one series set per task name. A worker label multiplied
+        # the series by every pod name ever seen (260k series in a modest test).
         self.task_execution_duration_seconds = Histogram(
             "kanchi_task_execution_duration_seconds",
             "Duration of actual task execution.",
-            ["task_name", "worker"],
+            ["task_name"],
         )
         self.worker_status = Gauge(
             "kanchi_worker_status",
@@ -58,10 +73,14 @@ class MetricsCollector:
             ["worker"],
         )
 
-        self._received_at: Dict[str, float] = {}
-        self._started_at: Dict[str, float] = {}
-        self._prefetched_counts: Dict[Tuple[str, str], int] = {}
-        self._active_counts: Dict[str, int] = {}
+        # task_id -> event time, in insertion order. Entries of tasks that never send a
+        # terminal event are dropped after _TRACKING_MAX_AGE_SECONDS.
+        self._received_at: dict[str, float] = {}
+        self._started_at: dict[str, float] = {}
+        self._prefetched_counts: dict[tuple[str, str], int] = {}
+        self._active_counts: dict[str, int] = {}
+        # worker -> task names it has (task_name, worker) gauge series for.
+        self._worker_task_names: dict[str, set[str]] = {}
         self._lock = threading.Lock()
 
     def record_task_event(self, task_event: TaskEvent):
@@ -91,9 +110,15 @@ class MetricsCollector:
         if task_event.event_type in COMPLETED_EVENT_TYPES or (
             task_event.event_type == EventType.TASK_RETRIED.value
         ):
+            with self._lock:
+                # task-started already moved a started task from prefetched to active.
+                was_prefetched = task_event.task_id in self._received_at
+                was_started = task_event.task_id in self._started_at
             self._record_execution_duration(task_event, task_name, worker, ts)
-            self._update_active(worker, delta=-1)
-            self._update_prefetch(task_name, worker, delta=-1)
+            if was_started:
+                self._update_active(worker, delta=-1)
+            if was_prefetched:
+                self._update_prefetch(task_name, worker, delta=-1)
             self._clear_tracking(task_event.task_id)
 
     def record_worker_event(self, worker_event: WorkerEvent):
@@ -110,9 +135,7 @@ class MetricsCollector:
             self._set_active(worker, 0)
             self._reset_prefetch_for_worker(worker)
 
-    def _record_queue_wait(
-        self, task_id: str, task_name: str, worker: str, started_ts: float
-    ):
+    def _record_queue_wait(self, task_id: str, task_name: str, worker: str, started_ts: float):
         with self._lock:
             received_ts = self._received_at.pop(task_id, None)
 
@@ -120,6 +143,7 @@ class MetricsCollector:
             return
 
         wait_seconds = max(0.0, started_ts - received_ts)
+        self._note_worker_task(worker, task_name)
         self.task_queue_wait_seconds.labels(
             task_name=task_name,
             worker=worker,
@@ -140,18 +164,45 @@ class MetricsCollector:
         if duration is None:
             return
 
-        self.task_execution_duration_seconds.labels(
-            task_name=task_name,
-            worker=worker,
-        ).observe(max(0.0, duration))
+        self.task_execution_duration_seconds.labels(task_name=task_name).observe(max(0.0, duration))
 
     def _track_received(self, task_id: str, ts: float):
-        with self._lock:
-            self._received_at[task_id] = ts
+        self._remember(self._received_at, task_id, ts)
 
     def _track_started(self, task_id: str, ts: float):
+        self._remember(self._started_at, task_id, ts)
+
+    def _remember(self, store: dict[str, float], task_id: str, ts: float):
+        """Record ``ts`` for ``task_id`` and drop entries that are too old or too many."""
+        cutoff = time.time() - _TRACKING_MAX_AGE_SECONDS
         with self._lock:
-            self._started_at[task_id] = ts
+            store.pop(task_id, None)
+            store[task_id] = ts
+            # Oldest first (insertion order), so this stops at the first entry to keep.
+            while store:
+                oldest = next(iter(store))
+                if store[oldest] >= cutoff and len(store) <= _TRACKING_MAX_ENTRIES:
+                    break
+                del store[oldest]
+
+    def _note_worker_task(self, worker: str, task_name: str):
+        with self._lock:
+            self._worker_task_names.setdefault(worker, set()).add(task_name)
+
+    def forget_worker(self, worker: str):
+        """Remove every series labelled with a worker that is gone for good."""
+        worker = _safe_worker(worker)
+        with self._lock:
+            task_names = self._worker_task_names.pop(worker, set())
+            for key in [key for key in self._prefetched_counts if key[1] == worker]:
+                self._prefetched_counts.pop(key, None)
+            self._active_counts.pop(worker, None)
+
+        for task_name in task_names:
+            for gauge in (self.worker_prefetch_count, self.task_queue_wait_seconds):
+                _remove_series(gauge, task_name, worker)
+        for gauge in (self.worker_status, self.worker_active_tasks):
+            _remove_series(gauge, worker)
 
     def _clear_tracking(self, task_id: str):
         with self._lock:
@@ -168,6 +219,7 @@ class MetricsCollector:
                 self._prefetched_counts.pop(key, None)
             else:
                 self._prefetched_counts[key] = new_value
+            self._worker_task_names.setdefault(worker, set()).add(task_name)
 
         self.worker_prefetch_count.labels(
             task_name=task_name,

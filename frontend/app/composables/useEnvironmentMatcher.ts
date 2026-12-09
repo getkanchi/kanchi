@@ -30,7 +30,7 @@ export const useEnvironmentMatcher = () => {
 
   const matchesEnvironment = (
     target: EnvironmentMatchTarget,
-    environment: Environment | null
+    environment: Environment | null,
   ): boolean => {
     if (!environment) {
       return true
@@ -62,6 +62,6 @@ export const useEnvironmentMatcher = () => {
   }
 
   return {
-    matchesEnvironment
+    matchesEnvironment,
   }
 }
