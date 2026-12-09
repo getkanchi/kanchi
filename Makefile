@@ -1,35 +1,93 @@
-.PHONY: dev logs backend frontend build-ui seed demo-data help
+.PHONY: help test test-backend test-frontend check check-backend check-frontend e2e \
+	local local-down local-tasks test-e2e dev backend frontend build-ui logs seed
+
+# Backend commands run from agent/ in agent/.venv when it exists (uv or venv), else through Poetry.
+ifneq ($(wildcard agent/.venv/bin/python),)
+AGENT_RUN := env PATH="$(CURDIR)/agent/.venv/bin:$$PATH"
+else
+AGENT_RUN := poetry run
+endif
+
+# Ports for make dev / backend / frontend; override like `make dev API_PORT=18765`.
+API_PORT ?= 8765
+UI_PORT ?= 3000
 
 help:
-	@echo "Kanchi Development Commands"
-	@echo "==========================="
-	@echo "make dev      - Start both backend and frontend in development mode"
-	@echo "make logs     - Tail unified log file (last 100 lines and follow)"
-	@echo "make backend  - Start backend only"
-	@echo "make frontend - Start frontend only"
-	@echo "make build-ui - Build frontend assets for backend hosting"
-	@echo "make seed     - Seed database with marketing/demo data (clears existing data)"
-	@echo "make demo-data - Seed database with full demo dataset (clears existing data)"
+	@echo "Kanchi development commands"
+	@echo ""
+	@echo "Verify a change:"
+	@echo "  make test       Backend pytest and frontend unit tests"
+	@echo "  make check      ruff check, ruff format --check, frontend lint and typecheck"
+	@echo "  make e2e        Browser tests against a mocked API (no Docker)"
+	@echo "  make test-e2e   Browser tests against the full sandbox (needs Docker)"
+	@echo ""
+	@echo "Run Kanchi:"
+	@echo "  make local      Isolated sandbox: Redis, worker, backend, frontend, local OAuth (needs Docker)"
+	@echo "  make local-tasks  Submit sample success, failure and progress tasks to the sandbox"
+	@echo "  make local-down Stop the sandbox Redis container (Ctrl-C stops the local processes)"
+	@echo "  make dev        Backend and frontend with hot reload against your own broker"
+	@echo "  make backend    Backend only, on API_PORT (default 8765)"
+	@echo "  make frontend   Frontend dev server only, on UI_PORT (default 3000), proxying /api"
+	@echo "  make build-ui   Build the frontend into agent/ui for the backend to serve"
+	@echo "  make logs       Tail agent/kanchi.log (written when DEVELOPMENT_MODE=true)"
+	@echo "  make seed       Replace the database contents with demo data (asks first)"
+
+test: test-backend test-frontend
+
+test-backend:
+	cd agent && $(AGENT_RUN) pytest
+
+test-frontend:
+	cd frontend && npm run test:unit
+
+check: check-backend check-frontend
+
+check-backend:
+	cd agent && $(AGENT_RUN) ruff check . ../scripts
+	cd agent && $(AGENT_RUN) ruff format --check . ../scripts
+
+check-frontend:
+	cd frontend && npm run lint
+	cd frontend && npm run typecheck
+
+e2e:
+	cd frontend && npm run test:e2e:mocked
+
+local:
+	python3 scripts/local.py serve
+
+local-down:
+	python3 scripts/local.py down
+
+local-tasks:
+	python3 scripts/local.py tasks
+
+test-e2e:
+	python3 scripts/local.py test
+
+# The frontend calls the API on its own origin; KANCHI_LOCAL_BACKEND_URL makes the Nuxt dev
+# server proxy /api to the backend and point the WebSocket at it (see frontend/nuxt.config.ts).
+FRONTEND_DEV = cd frontend && KANCHI_LOCAL_BACKEND_URL=http://127.0.0.1:$(API_PORT) \
+	NUXT_APP_BASE_URL=/ui/ npm run dev -- --host 127.0.0.1 --port $(UI_PORT)
+BACKEND_DEV = cd agent && WS_HOST=127.0.0.1 WS_PORT=$(API_PORT) $(AGENT_RUN) python app.py
 
 dev:
-	@echo "Starting Kanchi in development mode..."
-	@echo "Backend will run on http://localhost:8765"
-	@echo "Frontend will run on http://localhost:3000"
-	@echo "Unified logging enabled at agent/kanchi.log"
-	@echo ""
+	@echo "Backend:  http://127.0.0.1:$(API_PORT)  broker: $${CELERY_BROKER_URL:-amqp://guest:guest@localhost:5672//}"
+	@echo "Frontend: http://127.0.0.1:$(UI_PORT)/ui/"
+	@echo "Database: $${DATABASE_URL:-sqlite:///kanchi.db (agent/kanchi.db)}; logs: agent/kanchi.log"
+	@echo "No broker? Use make local instead."
 	@trap 'kill 0' EXIT; \
-	(cd agent && DEVELOPMENT_MODE=true poetry run python app.py) & \
-	(cd frontend && npm run dev) & \
+	(export DEVELOPMENT_MODE=true; $(BACKEND_DEV)) & \
+	($(FRONTEND_DEV)) & \
 	wait
 
 backend:
-	@echo "Starting backend on http://localhost:8765..."
-	@echo "To enable unified logging, set DEVELOPMENT_MODE=true"
-	cd agent && poetry run python app.py
+	@echo "Starting backend on http://127.0.0.1:$(API_PORT); set DEVELOPMENT_MODE=true for agent/kanchi.log"
+	$(BACKEND_DEV)
 
 frontend:
-	@echo "Starting frontend on http://localhost:3000..."
-	cd frontend && npm run dev
+	@echo "Starting frontend on http://127.0.0.1:$(UI_PORT)/ui/, proxying /api to port $(API_PORT)"
+	$(FRONTEND_DEV)
 
 build-ui:
 	@echo "Building frontend assets for backend hosting..."
@@ -43,23 +101,11 @@ logs:
 	tail -n 100 -f agent/kanchi.log
 
 seed:
-	@echo "Seeding database with marketing/demo data..."
-	@echo "This will clear existing data and populate with sample data for screenshots/demos."
-	@read -p "Continue? [y/N] " -n 1 -r; \
-	echo; \
-	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
-		cd agent && poetry run python seed_database.py --days 7; \
-	else \
-		echo "Cancelled."; \
-	fi
-
-demo-data:
-	@echo "Seeding database with full demo dataset..."
-	@echo "This will clear existing data and populate comprehensive demo data."
-	@read -p "Continue? [y/N] " -n 1 -r; \
-	echo; \
-	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
-		cd agent && poetry run python generate_demo_data.py --days 7 --tasks-per-day 40; \
-	else \
-		echo "Cancelled."; \
-	fi
+	@echo "Seeding the database at $${DATABASE_URL:-agent/kanchi.db} with demo data."
+	@echo "This clears existing data and fills it with sample data for screenshots and demos."
+	@printf "Continue? [y/N] "; \
+	read reply; \
+	case "$$reply" in \
+		[Yy]*) cd agent && $(AGENT_RUN) python seed_database.py --days 7 ;; \
+		*) echo "Cancelled." ;; \
+	esac

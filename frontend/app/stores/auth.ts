@@ -49,7 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function persistTokens() {
-    if (!process.client) return
+    if (!import.meta.client) return
     if (accessToken.value) {
       localStorage.setItem(ACCESS_TOKEN_KEY, accessToken.value)
     } else {
@@ -73,7 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
     apiService.setAuthContext(null, null)
     apiService.registerUnauthorizedHandler(null)
 
-    if (persist && process.client) {
+    if (persist && import.meta.client) {
       localStorage.removeItem(ACCESS_TOKEN_KEY)
       localStorage.removeItem(REFRESH_TOKEN_KEY)
     }
@@ -112,7 +112,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       let storedSessionId: string | null = null
 
-      if (process.client) {
+      if (import.meta.client) {
         accessToken.value = localStorage.getItem(ACCESS_TOKEN_KEY)
         refreshToken.value = localStorage.getItem(REFRESH_TOKEN_KEY)
         storedSessionId = localStorage.getItem(SESSION_ID_KEY)

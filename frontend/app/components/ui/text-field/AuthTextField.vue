@@ -1,6 +1,9 @@
 <template>
   <label class="block">
-    <span v-if="label" class="mb-2 block text-sm font-medium text-text-secondary">
+    <span
+      v-if="label"
+      class="mb-2 block text-sm font-medium text-text-secondary"
+    >
       {{ label }}
     </span>
     <div class="group relative">
@@ -14,9 +17,12 @@
         :class="inputClasses"
         :value="modelValue"
         @input="onInput"
-      />
+      >
     </div>
-    <p v-if="hint" class="mt-2 text-xs text-text-muted">
+    <p
+      v-if="hint"
+      class="mt-2 text-xs text-text-muted"
+    >
       {{ hint }}
     </p>
   </label>

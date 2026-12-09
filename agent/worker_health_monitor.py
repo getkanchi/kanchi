@@ -3,11 +3,11 @@
 import logging
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from database import DatabaseManager
 from event_handler import EventHandler
-from services import OrphanDetectionService
+from metrics import metrics_collector
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,12 @@ class WorkerHealthMonitor:
         self.check_interval = 15
         self.worker_timeout = 30
         self.orphan_grace_period = 2
+        # Offline workers are dropped from the worker list and the metrics after this long.
+        self.offline_worker_retention = timedelta(hours=1)
+        # When Kanchi itself stopped consuming events: None while it consumes.
+        self._blind_since: datetime | None = None
+        # Workers are not judged until this moment, so they can send a heartbeat first.
+        self._judge_after: datetime | None = None
 
     def start(self):
         """Start the health monitor in a background thread."""
@@ -59,58 +65,58 @@ class WorkerHealthMonitor:
 
     def _check_worker_health(self):
         """Check all workers for staleness and mark offline workers."""
-        current_time = datetime.now(timezone.utc)
+        current_time = datetime.now(UTC)
+        if not self._can_judge_workers(current_time):
+            return
         timeout_threshold = current_time - timedelta(seconds=self.worker_timeout)
 
         workers = self.monitor_instance.get_workers_info()
         offline_workers = []
 
         for hostname, worker_data in workers.items():
-            last_seen = worker_data.get('timestamp')
-            current_status = worker_data.get('status', 'unknown')
+            last_seen = worker_data.get("timestamp")
+            current_status = worker_data.get("status", "unknown")
 
             if last_seen and isinstance(last_seen, datetime):
-                if last_seen < timeout_threshold and current_status == 'online':
+                if last_seen < timeout_threshold and current_status == "online":
                     logger.warning(f"Worker {hostname} appears offline (last seen: {last_seen})")
 
-                    workers[hostname]['status'] = 'offline'
+                    self.monitor_instance.mark_worker_offline(hostname)
                     offline_workers.append(hostname)
-                    self._mark_worker_tasks_as_orphaned(hostname, current_time)
+                    self.event_handler.handle_worker_lost(hostname, current_time)
 
         if offline_workers:
             logger.info(f"Marked {len(offline_workers)} workers as offline: {offline_workers}")
 
-    def _mark_worker_tasks_as_orphaned(self, hostname: str, orphaned_at: datetime):
+        self._prune_gone_workers(current_time)
+
+    def _can_judge_workers(self, current_time: datetime) -> bool:
+        """Whether missing heartbeats say something about the workers.
+
+        While Kanchi is not consuming events (broker down, reconnecting), every worker looks
+        silent. Declaring them offline then would orphan running tasks and fire workflows for an
+        outage that is Kanchi's own. After consumption resumes, workers get one timeout to be heard.
         """
-        Mark all running tasks on a worker as orphaned.
+        if not self.monitor_instance.is_consuming():
+            if self._blind_since is None:
+                self._blind_since = current_time
+                logger.warning("Not consuming broker events; worker health checks are paused")
+            return False
+        if self._blind_since is not None:
+            self._blind_since = None
+            self._judge_after = current_time + timedelta(seconds=self.worker_timeout)
+            logger.info("Consuming broker events again; worker health checks resume shortly")
+        if self._judge_after is not None:
+            if current_time < self._judge_after:
+                return False
+            self._judge_after = None
+        return True
 
-        Note: This method is called by the health monitor when it detects a worker
-        has not sent a heartbeat within the timeout period. Unlike the event handler,
-        the health monitor waits before calling this method, so the grace period has
-        already passed.
-
-        Args:
-            hostname: Worker hostname
-            orphaned_at: Timestamp when worker was detected as offline
-        """
-        try:
-            with self.db_manager.get_session() as session:
-                orphan_service = OrphanDetectionService(session)
-
-                orphaned_tasks = orphan_service.find_and_mark_orphaned_tasks(
-                    hostname=hostname,
-                    orphaned_at=orphaned_at,
-                    grace_period_seconds=self.orphan_grace_period
-                )
-
-                if orphaned_tasks:
-                    orphan_service.broadcast_orphan_events(
-                        orphaned_tasks, orphaned_at, self.event_handler.connection_manager,
-                        self.event_handler.workflow_engine
-                    )
-
-        except Exception as e:
-            logger.error(
-                f"Error marking tasks as orphaned for worker {hostname}: {e}",
-                exc_info=True
-            )
+    def _prune_gone_workers(self, current_time: datetime):
+        removed = self.monitor_instance.prune_offline_workers(
+            current_time - self.offline_worker_retention
+        )
+        for hostname in removed:
+            metrics_collector.forget_worker(hostname)
+        if removed:
+            logger.info(f"Forgot {len(removed)} workers offline for over an hour: {removed}")

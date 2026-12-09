@@ -30,14 +30,14 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
-const actions: Array<{ value: BulkTaskAction; label: string; icon: any }> = [
+const actions: Array<{ value: BulkTaskAction, label: string, icon: any }> = [
   { value: 'rerun', label: 'Rerun', icon: RefreshCw },
   { value: 'resolve', label: 'Resolve', icon: CheckCircle2 },
   { value: 'unresolve', label: 'Unresolve', icon: Undo2 },
 ]
 
 const selectedAction = computed(() =>
-  actions.find(action => action.value === props.modelValue) ?? actions[0]
+  actions.find(action => action.value === props.modelValue) ?? actions[0]!,
 )
 
 function selectAction(value: BulkTaskAction) {
@@ -65,7 +65,9 @@ function selectAction(value: BulkTaskAction) {
     >
       <Command class="bg-background-surface text-text-primary">
         <CommandList class="max-h-none">
-          <CommandEmpty class="text-text-muted">No action found.</CommandEmpty>
+          <CommandEmpty class="text-text-muted">
+            No action found.
+          </CommandEmpty>
           <CommandGroup class="text-text-primary">
             <CommandItem
               v-for="action in actions"
@@ -80,7 +82,10 @@ function selectAction(value: BulkTaskAction) {
                   modelValue === action.value ? 'visible' : 'invisible',
                 )"
               />
-              <component :is="action.icon" class="h-4 w-4 text-text-muted" />
+              <component
+                :is="action.icon"
+                class="h-4 w-4 text-text-muted"
+              />
               {{ action.label }}
             </CommandItem>
           </CommandGroup>

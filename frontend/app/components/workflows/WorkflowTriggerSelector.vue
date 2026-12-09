@@ -6,11 +6,18 @@
       @click="showSelector = true"
     >
       <Target class="h-8 w-8 text-text-muted mx-auto mb-2" />
-      <p class="text-sm text-text-secondary mb-1">Select a trigger event</p>
-      <p class="text-xs text-text-muted">Choose what will start this workflow</p>
+      <p class="text-sm text-text-secondary mb-1">
+        Select a trigger event
+      </p>
+      <p class="text-xs text-text-muted">
+        Choose what will start this workflow
+      </p>
     </div>
 
-    <div v-else class="border border-border-subtle rounded-lg p-4 bg-background-raised">
+    <div
+      v-else
+      class="border border-border-subtle rounded-lg p-4 bg-background-raised"
+    >
       <div class="flex items-start justify-between gap-3">
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 mb-1">
@@ -18,7 +25,10 @@
             <span class="text-sm font-medium text-text-primary">
               {{ getTriggerLabel(trigger.type) }}
             </span>
-            <Badge :variant="getTriggerCategory(trigger.type) === 'task' ? 'default' : 'secondary'" size="sm">
+            <Badge
+              :variant="getTriggerCategory(trigger.type) === 'task' ? 'default' : 'secondary'"
+              size="sm"
+            >
               {{ getTriggerCategory(trigger.type) }}
             </Badge>
           </div>
@@ -26,14 +36,21 @@
             {{ getTriggerDescription(trigger.type) }}
           </p>
         </div>
-        <Button variant="ghost" size="sm" @click="showSelector = true">
+        <Button
+          variant="ghost"
+          size="sm"
+          @click="showSelector = true"
+        >
           <Pencil class="h-3.5 w-3.5" />
         </Button>
       </div>
     </div>
 
     <!-- Trigger Selector Dialog -->
-    <Dialog :open="showSelector" @update:open="showSelector = $event">
+    <Dialog
+      :open="showSelector"
+      @update:open="showSelector = $event"
+    >
       <DialogContent class="max-w-2xl max-h-[80vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle>Select Trigger Event</DialogTitle>
@@ -54,7 +71,10 @@
 
           <!-- Trigger Groups -->
           <div class="space-y-6">
-            <div v-for="category in filteredCategories" :key="category.name">
+            <div
+              v-for="category in filteredCategories"
+              :key="category.name"
+            >
               <h3 class="text-xs font-semibold text-text-muted uppercase tracking-wide mb-3">
                 {{ category.name }}
               </h3>
@@ -75,7 +95,10 @@
                         {{ triggerOpt.description }}
                       </div>
                     </div>
-                    <Check v-if="trigger?.type === triggerOpt.type" class="h-4 w-4 text-primary flex-shrink-0 mt-0.5" />
+                    <Check
+                      v-if="trigger?.type === triggerOpt.type"
+                      class="h-4 w-4 text-primary flex-shrink-0 mt-0.5"
+                    />
                   </div>
                 </button>
               </div>
@@ -84,8 +107,18 @@
         </div>
 
         <DialogFooter class="border-t border-border-subtle pt-4 mt-4">
-          <Button variant="outline" @click="showSelector = false">Cancel</Button>
-          <Button @click="confirmSelection" :disabled="!trigger?.type">Select</Button>
+          <Button
+            variant="outline"
+            @click="showSelector = false"
+          >
+            Cancel
+          </Button>
+          <Button
+            :disabled="!trigger?.type"
+            @click="confirmSelection"
+          >
+            Select
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -104,12 +137,12 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle
+  DialogTitle,
 } from '~/components/ui/dialog'
 import type { TriggerConfig } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
 
-const props = defineProps<{
+defineProps<{
   trigger?: TriggerConfig
 }>()
 
@@ -127,9 +160,9 @@ const filteredCategories = computed(() => {
   const query = searchQuery.value.toLowerCase()
   const filtered = query
     ? triggers.value.filter(t =>
-        t.label.toLowerCase().includes(query) ||
-        t.description.toLowerCase().includes(query) ||
-        t.type.toLowerCase().includes(query)
+        t.label.toLowerCase().includes(query)
+        || t.description.toLowerCase().includes(query)
+        || t.type.toLowerCase().includes(query),
       )
     : triggers.value
 
@@ -139,7 +172,7 @@ const filteredCategories = computed(() => {
 
   return [
     { name: 'Task Events', triggers: taskTriggers },
-    { name: 'Worker Events', triggers: workerTriggers }
+    { name: 'Worker Events', triggers: workerTriggers },
   ].filter(cat => cat.triggers.length > 0)
 })
 

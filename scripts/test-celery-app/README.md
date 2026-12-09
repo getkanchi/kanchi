@@ -23,7 +23,6 @@ docker-compose up -d
 This will start:
 - RabbitMQ (broker) on port 5672, Management UI on port 15672
 - Redis (result backend) on port 6379
-- Flower (monitoring UI) on port 5555
 - 3 Celery workers with different configurations
 - Celery Beat scheduler
 
@@ -130,9 +129,6 @@ python run_worker.py --pool solo --loglevel debug
 - URL: http://localhost:15672
 - Username: guest
 - Password: guest
-
-### Flower
-- URL: http://localhost:5555
 
 ### Kanchi Agent
 When testing Kanchi, set CELERY_BROKER_URL to point to your broker:
