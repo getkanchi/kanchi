@@ -17,7 +17,7 @@ export const useEventMatcher = () => {
     event: TaskEventResponse,
     filters: ParsedFilter[],
     searchQuery?: string,
-    timeRange?: { start: string | null; end: string | null }
+    timeRange?: { start?: string | null, end?: string | null },
   ): boolean {
     if (searchQuery && !matchesSearch(event, searchQuery)) {
       return false
@@ -64,7 +64,7 @@ export const useEventMatcher = () => {
   function matchesStateFilter(
     event: TaskEventResponse,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     // Map event_type to user-friendly status (handles orphaned special case)
     const status = event.is_orphan ? 'ORPHANED' : eventTypeToStatus(event.event_type)
@@ -90,9 +90,9 @@ export const useEventMatcher = () => {
    * Used by worker, task, queue, and id filters
    */
   function matchesStringField(
-    value: string | undefined,
+    value: string | null | undefined,
     operator: string,
-    filterValues: string[]
+    filterValues: string[],
   ): boolean {
     if (!value) return false
 
@@ -106,9 +106,9 @@ export const useEventMatcher = () => {
       case 'not':
         return lowerValue !== lowerFilters[0]
       case 'contains':
-        return lowerValue.includes(lowerFilters[0])
+        return lowerValue.includes(lowerFilters[0]!)
       case 'starts':
-        return lowerValue.startsWith(lowerFilters[0])
+        return lowerValue.startsWith(lowerFilters[0]!)
       case 'in':
         return lowerFilters.includes(lowerValue)
       case 'not_in':
@@ -125,7 +125,7 @@ export const useEventMatcher = () => {
   function matchesWorkerFilter(
     event: TaskEventResponse,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.hostname, operator, values)
   }
@@ -137,7 +137,7 @@ export const useEventMatcher = () => {
   function matchesTaskFilter(
     event: TaskEventResponse,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.task_name, operator, values)
   }
@@ -149,7 +149,7 @@ export const useEventMatcher = () => {
   function matchesQueueFilter(
     event: TaskEventResponse,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.routing_key, operator, values)
   }
@@ -161,7 +161,7 @@ export const useEventMatcher = () => {
   function matchesIdFilter(
     event: TaskEventResponse,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.task_id, operator, values)
   }
@@ -184,11 +184,11 @@ export const useEventMatcher = () => {
       event.event_type,
       // Search in serialized args/kwargs (same as backend casting to text)
       event.args ? JSON.stringify(event.args) : '',
-      event.kwargs ? JSON.stringify(event.kwargs) : ''
+      event.kwargs ? JSON.stringify(event.kwargs) : '',
     ]
 
     return searchableFields.some(field =>
-      field?.toLowerCase().includes(lowerQuery)
+      field?.toLowerCase().includes(lowerQuery),
     )
   }
 
@@ -198,7 +198,7 @@ export const useEventMatcher = () => {
    */
   function matchesTimeRange(
     event: TaskEventResponse,
-    timeRange: { start: string | null; end: string | null }
+    timeRange: { start?: string | null, end?: string | null },
   ): boolean {
     if (!event.timestamp) return true
 
@@ -221,6 +221,6 @@ export const useEventMatcher = () => {
     matchesFilters,
     matchesFilter,
     matchesSearch,
-    matchesTimeRange
+    matchesTimeRange,
   }
 }

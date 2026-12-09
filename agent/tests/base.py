@@ -1,16 +1,23 @@
+import os
 import unittest
-from datetime import datetime, timezone
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from datetime import UTC, datetime
 
-from database import Base, DatabaseManager, TaskEventDB, WorkerEventDB, RetryRelationshipDB
-from models import TaskEvent, WorkerEvent
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from database import Base, RetryRelationshipDB, TaskEventDB, TaskLatestDB, WorkerEventDB, as_utc
+from models import TaskEvent
 
 
 class DatabaseTestCase(unittest.TestCase):
+    # When true, create_task_event_db also writes the task_latest snapshot, as ingest does.
+    maintain_task_latest = False
 
     def setUp(self):
-        self.engine = create_engine("sqlite:///:memory:", echo=False)
+        # KANCHI_TEST_DATABASE_URL runs the same tests on PostgreSQL or MySQL (an empty scratch
+        # database; every test creates and drops all tables).
+        url = os.environ.get("KANCHI_TEST_DATABASE_URL", "sqlite:///:memory:")
+        self.engine = create_engine(url, echo=False)
         Base.metadata.create_all(self.engine)
         SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
         self.session: Session = SessionLocal()
@@ -33,10 +40,10 @@ class DatabaseTestCase(unittest.TestCase):
         exception: str = None,
         is_orphan: bool = False,
         orphaned_at: datetime = None,
-        **kwargs
+        **kwargs,
     ) -> TaskEvent:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         return TaskEvent(
             task_id=task_id,
@@ -50,7 +57,7 @@ class DatabaseTestCase(unittest.TestCase):
             exception=exception,
             is_orphan=is_orphan,
             orphaned_at=orphaned_at,
-            **kwargs
+            **kwargs,
         )
 
     def create_task_event_db(
@@ -66,10 +73,10 @@ class DatabaseTestCase(unittest.TestCase):
         exception: str = None,
         is_orphan: bool = False,
         orphaned_at: datetime = None,
-        **kwargs
+        **kwargs,
     ) -> TaskEventDB:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         event = TaskEventDB(
             task_id=task_id,
@@ -83,11 +90,32 @@ class DatabaseTestCase(unittest.TestCase):
             exception=exception,
             is_orphan=is_orphan,
             orphaned_at=orphaned_at,
-            **kwargs
+            **kwargs,
         )
         self.session.add(event)
+        self.session.flush()
+        if self.maintain_task_latest:
+            # Production writes the task_latest snapshot with every event.
+            self._snapshot_latest(event)
         self.session.commit()
         return event
+
+    def _snapshot_latest(self, event: TaskEventDB) -> None:
+        """Make ``event`` its task's task_latest row unless a newer one is stored."""
+        from sqlalchemy import inspect as sa_inspect
+
+        latest = self.session.get(TaskLatestDB, event.task_id)
+        if latest is not None and as_utc(latest.timestamp) > as_utc(event.timestamp):
+            return
+        columns = {column.key for column in sa_inspect(TaskLatestDB).columns}
+        values = {
+            name: getattr(event, name)
+            for name in columns
+            if hasattr(TaskEventDB, name) and name not in ("id",)
+        }
+        values["event_id"] = event.id
+        self.session.merge(TaskLatestDB(**values))
+        self.session.flush()
 
     def create_worker_event_db(
         self,
@@ -95,28 +123,20 @@ class DatabaseTestCase(unittest.TestCase):
         event_type: str = "worker-heartbeat",
         timestamp: datetime = None,
         status: str = "online",
-        **kwargs
+        **kwargs,
     ) -> WorkerEventDB:
         if timestamp is None:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
         event = WorkerEventDB(
-            hostname=hostname,
-            event_type=event_type,
-            timestamp=timestamp,
-            status=status,
-            **kwargs
+            hostname=hostname, event_type=event_type, timestamp=timestamp, status=status, **kwargs
         )
         self.session.add(event)
         self.session.commit()
         return event
 
     def create_retry_relationship(
-        self,
-        task_id: str,
-        original_id: str,
-        retry_chain: list = None,
-        total_retries: int = 0
+        self, task_id: str, original_id: str, retry_chain: list = None, total_retries: int = 0
     ) -> RetryRelationshipDB:
         if retry_chain is None:
             retry_chain = [original_id, task_id]
@@ -125,7 +145,7 @@ class DatabaseTestCase(unittest.TestCase):
             task_id=task_id,
             original_id=original_id,
             retry_chain=retry_chain,
-            total_retries=total_retries
+            total_retries=total_retries,
         )
         self.session.add(relationship)
         self.session.commit()
@@ -148,6 +168,5 @@ class DatabaseTestCase(unittest.TestCase):
 
 
 class ServiceTestCase(DatabaseTestCase):
-
     def setUp(self):
         super().setUp()

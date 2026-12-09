@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import type {
-  TaskStats,
   TaskEventResponse,
   TaskProgressSnapshotResponse,
   TaskProgressEventResponse,
@@ -36,10 +36,12 @@ export interface PaginationInfo {
   has_prev: boolean
 }
 
+/** The first event Celery sends for a task; any later event is for a task already counted. */
+const NEW_TASK_EVENTS = new Set(['task-sent', 'task-received'])
+
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
 
-  const stats = ref<TaskStats | null>(null)
   const events = ref<TaskEventResponse[]>([])
   const activeTasks = ref<TaskEventResponse[]>([])
   const progressSnapshots = ref<Record<string, TaskProgressSnapshotResponse>>({})
@@ -49,20 +51,32 @@ export const useTasksStore = defineStore('tasks', () => {
     total: 0,
     total_pages: 0,
     has_next: false,
-    has_prev: false
+    has_prev: false,
   })
 
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch of the table failed; null after a successful fetch. */
+  const listError = ref<RequestErrorInfo | null>(null)
+  /** When the table data last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
   const isLiveMode = ref(false)
 
   const lastRefreshTime = ref<Date | null>(null)
+
+  /**
+   * New tasks that arrived live but are not shown, because the table is on a
+   * later page, sorted by something other than newest first, or paused.
+   * The table offers "N new, refresh" for them.
+   */
+  const pendingTaskIds = ref<Set<string>>(new Set())
+  const pendingNewCount = computed(() => pendingTaskIds.value.size)
 
   const filters = ref<TaskFilters>({})
   const paginationParams = ref<PaginationParams>({
     page: 0,
     limit: 10,
-    sort_order: 'desc'
+    sort_order: 'desc',
   })
 
   const hasNextPage = computed(() => pagination.value.has_next)
@@ -71,19 +85,6 @@ export const useTasksStore = defineStore('tasks', () => {
   const currentPage = computed(() => pagination.value.page)
 
   const paginatedEvents = computed(() => events.value)
-
-  async function fetchStats() {
-    try {
-      isLoading.value = true
-      error.value = null
-      stats.value = await apiService.getTaskStats()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch stats'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
 
   let recentEventsRequest = 0
 
@@ -96,7 +97,7 @@ export const useTasksStore = defineStore('tasks', () => {
       const params = {
         ...paginationParams.value,
         ...filters.value,
-        aggregate: true
+        aggregate: true,
       }
 
       const response = await apiService.getRecentEvents(params)
@@ -109,10 +110,14 @@ export const useTasksStore = defineStore('tasks', () => {
       if (data.pagination) {
         pagination.value = data.pagination
       }
-      
+
       lastRefreshTime.value = new Date()
+      loadedAt.value = lastRefreshTime.value
+      listError.value = null
+      pendingTaskIds.value = new Set()
     } catch (err) {
       if (request !== recentEventsRequest) return
+      listError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch recent events'
       if (!silent) throw err
     } finally {
@@ -183,7 +188,7 @@ export const useTasksStore = defineStore('tasks', () => {
   function setPage(page: number) {
     const maxPage = Math.max(0, (pagination.value.total_pages || 1) - 1)
     const validPage = Math.max(0, Math.min(page, maxPage))
-    
+
     paginationParams.value.page = validPage
     fetchRecentEvents()
   }
@@ -249,9 +254,26 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskEventResponse) {
-    if (!isLiveMode.value) return
+  /** True when the table shows newest first, so a live row belongs at the top. */
+  function showsNewestFirst() {
+    const { sort_by, sort_order } = paginationParams.value
+    return (!sort_by || sort_by === 'timestamp') && sort_order === 'desc'
+  }
 
+  /** Pause the table, or make it follow live events again from the newest page. */
+  function toggleLiveMode() {
+    const following = !isLiveMode.value
+    setLiveMode(following)
+    if (following) {
+      setPage(0)
+    } else {
+      fetchRecentEvents().catch(() => {
+        // Recorded in listError and shown on the table.
+      })
+    }
+  }
+
+  function handleLiveEvent(event: TaskEventResponse) {
     const environmentStore = useEnvironmentStore()
     const { matchesEnvironment } = useEnvironmentMatcher()
 
@@ -270,26 +292,38 @@ export const useTasksStore = defineStore('tasks', () => {
       event,
       parsedFilters,
       filters.value.search || undefined,
-      { start: filters.value.start_time, end: filters.value.end_time }
+      { start: filters.value.start_time, end: filters.value.end_time },
     )) {
       return
     }
 
+    const isNewTask = NEW_TASK_EVENTS.has(event.event_type)
     const existingTaskIndex = events.value.findIndex(e => e.task_id === event.task_id)
+    const canInsert = isLiveMode.value && paginationParams.value.page === 0 && showsNewestFirst()
 
-    if (existingTaskIndex !== -1) {
+    if (isLiveMode.value && existingTaskIndex !== -1) {
+      // The task is on this page: show its latest state in place.
       const newEvents = [...events.value]
       newEvents[existingTaskIndex] = event
       events.value = newEvents
-    } else if (paginationParams.value.page === 0) {
-      const newEvents = [event, ...events.value.slice(0, paginationParams.value.limit - 1)]
-      events.value = newEvents
-
-      pagination.value = {
-        ...pagination.value,
-        total: (pagination.value.total || 0) + 1,
-        total_pages: Math.ceil(((pagination.value.total || 0) + 1) / paginationParams.value.limit)
+    } else if (canInsert) {
+      // Newest first on page 0: the task's latest event makes it the top row.
+      events.value = [event, ...events.value.slice(0, paginationParams.value.limit - 1)]
+      if (isNewTask) {
+        const total = (pagination.value.total || 0) + 1
+        pagination.value = {
+          ...pagination.value,
+          total,
+          total_pages: Math.ceil(total / paginationParams.value.limit),
+          has_next: total > paginationParams.value.limit,
+        }
       }
+    } else if (isNewTask && existingTaskIndex === -1 && !pendingTaskIds.value.has(event.task_id)) {
+      // Not shown here (later page, other sort order, or paused): count it.
+      pendingTaskIds.value = new Set(pendingTaskIds.value).add(event.task_id)
+      return
+    } else {
+      return
     }
 
     lastRefreshTime.value = new Date()
@@ -338,17 +372,19 @@ export const useTasksStore = defineStore('tasks', () => {
   }
 
   return {
-    stats,
     events,
     activeTasks,
     progressSnapshots,
     pagination,
     isLoading,
     error,
+    listError,
+    loadedAt,
     filters,
     paginationParams,
     isLiveMode,
     lastRefreshTime,
+    pendingNewCount,
 
     hasNextPage,
     hasPrevPage,
@@ -356,7 +392,6 @@ export const useTasksStore = defineStore('tasks', () => {
     currentPage,
     paginatedEvents,
 
-    fetchStats,
     fetchRecentEvents,
     fetchActiveTasks,
     rerunTask,
@@ -374,6 +409,7 @@ export const useTasksStore = defineStore('tasks', () => {
     setSearchQuery,
     setTimeRange,
     setLiveMode,
+    toggleLiveMode,
     handleLiveEvent,
     handleProgressLiveEvent,
   }

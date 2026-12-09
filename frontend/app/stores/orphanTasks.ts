@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type { TaskEventResponse } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 
 export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const apiService = useApiService()
@@ -9,12 +10,16 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
   const orphanedTasks = ref<TaskEventResponse[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch failed; null after a successful fetch. */
+  const fetchError = ref<RequestErrorInfo | null>(null)
+  /** When the list last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
 
   const orphanedTasksCount = computed(() => orphanedTasks.value.length)
-  
+
   const recentOrphanedTasks = computed(() => {
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
-    return orphanedTasks.value.filter(task => {
+    return orphanedTasks.value.filter((task) => {
       if (!task.orphaned_at) return false
       return new Date(task.orphaned_at) > oneHourAgo
     })
@@ -24,7 +29,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
 
   const orphanedTasksByHostname = computed(() => {
     const map = new Map<string, TaskEventResponse[]>()
-    orphanedTasks.value.forEach(task => {
+    orphanedTasks.value.forEach((task) => {
       const hostname = task.hostname || 'unknown'
       if (!map.has(hostname)) {
         map.set(hostname, [])
@@ -39,7 +44,10 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
       isLoading.value = true
       error.value = null
       orphanedTasks.value = await apiService.getOrphanedTasks()
+      loadedAt.value = new Date()
+      fetchError.value = null
     } catch (err) {
+      fetchError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch orphaned tasks'
       throw err
     } finally {
@@ -70,14 +78,14 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
 
   function applyResolutionState(taskId: string, resolved: boolean, resolved_by?: string | null, resolved_at?: string | null) {
     const normalizedResolvedAt = resolved_at ? new Date(resolved_at).toISOString() : null
-    orphanedTasks.value = orphanedTasks.value.map(task => {
+    orphanedTasks.value = orphanedTasks.value.map((task) => {
       if (task.task_id !== taskId) return task
       return {
         ...task,
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean; resolved_by?: string | null; resolved_at?: string | null }
+      } as TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
@@ -89,7 +97,7 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
         taskId,
         true,
         response.resolved_by ?? resolvedBy ?? null,
-        response.resolved_at ?? new Date().toISOString()
+        response.resolved_at ?? new Date().toISOString(),
       )
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to resolve orphaned task'
@@ -131,6 +139,8 @@ export const useOrphanTasksStore = defineStore('orphanTasks', () => {
     orphanedTasks,
     isLoading,
     error,
+    fetchError,
+    loadedAt,
 
     orphanedTasksCount,
     recentOrphanedTasks,

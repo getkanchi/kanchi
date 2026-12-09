@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import PythonValueNode from './PythonValueNode.vue'
 import CopyButton from './CopyButton.vue'
 import PayloadTruncationNotice from '~/components/PayloadTruncationNotice.vue'
+import { COLLAPSE_COLLECTIONS_OVER } from '~/utils/payload'
 
 interface Props {
-  value: any  // Can be object (from API/WebSocket) or string (legacy)
+  value: any // Can be object (from API/WebSocket) or string (legacy)
   title: string
   copyKey: string
   emptyMessage?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  emptyMessage: 'No data'
+  emptyMessage: 'No data',
 })
 
 // Parse the value (can be object or JSON string)
@@ -28,7 +29,7 @@ const parsedValue = computed(() => {
   if (typeof props.value === 'string') {
     try {
       return JSON.parse(props.value)
-    } catch (e) {
+    } catch {
       // If it's not valid JSON, return as string
       return props.value
     }
@@ -59,6 +60,18 @@ const displayType = computed(() => {
   return 'value'
 })
 
+// The top level of a large collection shows its first entries and a button for
+// the rest; nested collections collapse themselves (PythonValueNode).
+const showAll = ref(false)
+const entries = computed<Array<{ key: string | number, value: unknown }>>(() => {
+  const value = parsedValue.value
+  if (Array.isArray(value)) return value.map((item, index) => ({ key: index, value: item }))
+  if (value && typeof value === 'object') return Object.entries(value).map(([key, item]) => ({ key, value: item }))
+  return []
+})
+const visibleEntries = computed(() => showAll.value ? entries.value : entries.value.slice(0, COLLAPSE_COLLECTIONS_OVER))
+const hiddenEntryCount = computed(() => entries.value.length - visibleEntries.value.length)
+
 // Computed value for copying (always stringify if object)
 const copyValue = computed(() => {
   if (!props.value) return ''
@@ -74,8 +87,13 @@ const copyValue = computed(() => {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div class="flex items-baseline gap-2">
-        <h4 class="text-xs font-medium text-text-muted uppercase tracking-wide">{{ title }}</h4>
-        <span v-if="!isEmpty && displayType !== 'value'" class="text-xs text-text-muted font-mono">
+        <h4 class="text-xs font-medium text-text-muted uppercase tracking-wide">
+          {{ title }}
+        </h4>
+        <span
+          v-if="!isEmpty && displayType !== 'value'"
+          class="text-xs text-text-muted font-mono"
+        >
           ({{ itemCount }})
         </span>
       </div>
@@ -103,37 +121,39 @@ const copyValue = computed(() => {
     </div>
 
     <!-- Content -->
-    <div v-else class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto">
+    <div
+      v-else
+      class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto"
+    >
       <!-- Simple value (single string/number) -->
-      <div v-if="displayType === 'value'" class="font-mono text-xs text-text-primary">
+      <div
+        v-if="displayType === 'value'"
+        class="font-mono text-xs text-text-primary"
+      >
         {{ parsedValue }}
       </div>
 
       <!-- Complex structure -->
-      <div v-else class="space-y-0">
-        <!-- For tuples (arrays), display with index -->
-        <template v-if="displayType === 'tuple'">
-          <PythonValueNode
-            v-for="(item, idx) in parsedValue"
-            :key="idx"
-            :value="item"
-            :key-name="idx"
-            :depth="0"
-            :index="idx"
-          />
-        </template>
-
-        <!-- For dicts (objects), display with keys -->
-        <template v-else-if="displayType === 'dict'">
-          <PythonValueNode
-            v-for="(val, key, idx) in parsedValue"
-            :key="key"
-            :value="val"
-            :key-name="key"
-            :depth="0"
-            :index="idx"
-          />
-        </template>
+      <div
+        v-else
+        class="space-y-0"
+      >
+        <PythonValueNode
+          v-for="(entry, idx) in visibleEntries"
+          :key="entry.key"
+          :value="entry.value"
+          :key-name="entry.key"
+          :depth="0"
+          :index="idx"
+        />
+        <button
+          v-if="hiddenEntryCount > 0"
+          type="button"
+          class="py-1.5 text-xs text-text-secondary hover:text-text-primary underline-offset-2 hover:underline"
+          @click="showAll = true"
+        >
+          Show {{ hiddenEntryCount }} more
+        </button>
       </div>
     </div>
   </div>

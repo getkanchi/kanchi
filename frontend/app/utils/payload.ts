@@ -2,6 +2,11 @@ export const PAYLOAD_PLACEHOLDER_KEY = '__kanchi_placeholder__'
 export const PAYLOAD_PLACEHOLDER_VALUE = 'celery_payload_truncated'
 export const DEFAULT_PLACEHOLDER_MESSAGE = 'Value truncated before reaching Kanchi.'
 
+/** Collections with more entries than this start collapsed in the value viewer. */
+export const COLLAPSE_COLLECTIONS_OVER = 10
+/** An expanded collection renders at most this many entries until asked for the rest. */
+export const RENDER_CHILDREN_LIMIT = 100
+
 export function containsTruncatedValue(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.some(containsTruncatedValue)
@@ -20,9 +25,9 @@ export function containsTruncatedValue(value: unknown): boolean {
 
 export function isPayloadPlaceholder(value: unknown): value is Record<string, unknown> {
   return Boolean(
-    value &&
-    typeof value === 'object' &&
-    (value as Record<string, unknown>)[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE
+    value
+    && typeof value === 'object'
+    && (value as Record<string, unknown>)[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE,
   )
 }
 

@@ -9,7 +9,10 @@
       {{ titleText }}
     </template>
     <div class="space-y-1">
-      <p v-for="message in messages" :key="message">
+      <p
+        v-for="message in messages"
+        :key="message"
+      >
         {{ message }}
       </p>
       <p class="text-[11px] text-orange-200/80">
@@ -32,7 +35,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   dense: false,
-  title: undefined
+  title: undefined,
 })
 
 const isVisible = computed(() => containsTruncatedValue(props.value))

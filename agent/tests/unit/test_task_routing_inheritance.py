@@ -1,20 +1,19 @@
-import sys
-import types
 import unittest
-from datetime import datetime, timezone, timedelta
-
-sys.modules.setdefault("aiohttp", types.SimpleNamespace(ClientSession=None))
+from datetime import UTC, datetime, timedelta
 
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
 
 
 class TestTaskRoutingInheritance(DatabaseTestCase):
+    # Ingest inherits from the task's stored latest state, which every stored event
+    # updates in production.
+    maintain_task_latest = True
 
     def setUp(self):
         super().setUp()
         self.service = TaskService(self.session)
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 
     def test_inherits_queue_and_routing_key_from_previous_event(self):
         task_id = "task-routing-1"

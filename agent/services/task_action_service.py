@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-# ruff: noqa: UP006, UP007
-import ast
 import hashlib
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import case, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import (
@@ -19,7 +19,6 @@ from database import (
     TaskActionItemDB,
     TaskEventDB,
     TaskLatestDB,
-    TaskRerunRelationshipDB,
     TaskResolutionDB,
 )
 from models import (
@@ -42,11 +41,41 @@ from models import (
     TaskActionWebSocketEvent,
     TaskEvent,
 )
+from services.task_dispatcher import RerunSource, RerunSourceReader, TaskDispatcher
+from services.task_lineage import LineageKind
 from services.task_service import TaskService
 from services.utils import EnvironmentFilter
-from utils.payload_sanitizer import contains_placeholder, find_placeholder_paths
+from utils.task_payload import (
+    REASON_TRUNCATED,
+    PayloadError,
+    PayloadIssue,
+    decode_args,
+    decode_kwargs,
+    find_issues,
+    to_call_values,
+)
 
 logger = logging.getLogger(__name__)
+
+TRUNCATED_INPUT_MESSAGE = (
+    "Replace the truncated value, or set it to JSON null if that is intentional."
+)
+
+
+@dataclass
+class _PlannedItem:
+    """One task of a rerun action: either send it with these inputs, or record a skip."""
+
+    task_id: str
+    preflight: RerunPreflightItem
+    args: list[Any] | None = None
+    kwargs: dict[str, Any] | None = None
+    rerun_kind: RerunKind | None = None
+    skip_outcome: TaskActionItemOutcome | None = None
+    skip_reason_code: str | None = None
+    skip_reason: str | None = None
+    skip_category: str | None = None
+    record_fingerprint: bool = True
 
 
 class TaskActionValidationError(ValueError):
@@ -60,17 +89,18 @@ class TaskActionService:
         self,
         session: Session,
         *,
-        monitor_instance=None,
+        dispatcher: TaskDispatcher | None = None,
         connection_manager=None,
         max_selection_size: int = 100,
         active_env=None,
     ):
         self.session = session
-        self.monitor_instance = monitor_instance
+        self.dispatcher = dispatcher
         self.connection_manager = connection_manager
         self.max_selection_size = max(1, int(max_selection_size or 100))
         self.active_env = active_env
         self.task_service = TaskService(session, active_env=active_env)
+        self.sources = RerunSourceReader(session, active_env=active_env)
 
     def preflight_rerun(self, task_ids: Sequence[str]) -> RerunPreflightResponse:
         ids = self._normalize_task_ids(task_ids)
@@ -84,9 +114,7 @@ class TaskActionService:
         repairable_count = sum(
             1 for item in items if item.review_state == RerunReviewState.REPAIRABLE
         )
-        blocked_count = sum(
-            1 for item in items if item.review_state == RerunReviewState.BLOCKED
-        )
+        blocked_count = sum(1 for item in items if item.review_state == RerunReviewState.BLOCKED)
         return RerunPreflightResponse(
             total=len(items),
             ready_count=ready_count,
@@ -102,9 +130,9 @@ class TaskActionService:
         self,
         *,
         items: Sequence[RerunSubmitItem],
-        initiated_by: Optional[str] = None,
-        initiated_by_user_id: Optional[str] = None,
-        initiated_session_id: Optional[str] = None,
+        initiated_by: str | None = None,
+        initiated_by_user_id: str | None = None,
+        initiated_session_id: str | None = None,
     ) -> TaskActionDetail:
         submit_items = list(items)
         ids = self._normalize_task_ids([item.task_id for item in submit_items])
@@ -114,10 +142,9 @@ class TaskActionService:
             raise TaskActionValidationError("Each rerun review item must reference a unique task.")
 
         preflight_items = {
-            item.task_id: self._preflight_rerun_item(item.task_id)
-            for item in submit_items
+            item.task_id: self._preflight_rerun_item(item.task_id) for item in submit_items
         }
-        prepared = []
+        planned: list[_PlannedItem] = []
         submit_count = 0
 
         for item in submit_items:
@@ -133,7 +160,16 @@ class TaskActionService:
                         f"Task {item.task_id} can still be reviewed, so Kanchi cannot "
                         "skip it as unavailable."
                     )
-                prepared.append((item, preflight, None, None, None))
+                planned.append(
+                    _PlannedItem(
+                        task_id=item.task_id,
+                        preflight=preflight,
+                        skip_outcome=TaskActionItemOutcome.BLOCKED_SKIPPED,
+                        skip_reason_code=preflight.reason_code,
+                        skip_reason=preflight.reason or "Task is blocked from manual rerun.",
+                        skip_category="blocked_skipped",
+                    )
+                )
                 continue
 
             if item.decision == RerunSubmitDecision.USER_SKIP:
@@ -147,7 +183,16 @@ class TaskActionService:
                         f"Only tasks that need input can be skipped by you. Task "
                         f"{item.task_id} does not need input."
                     )
-                prepared.append((item, preflight, None, None, None))
+                planned.append(
+                    _PlannedItem(
+                        task_id=item.task_id,
+                        preflight=preflight,
+                        skip_outcome=TaskActionItemOutcome.USER_SKIPPED,
+                        skip_reason_code="user_skipped",
+                        skip_reason="Repairable task was intentionally skipped.",
+                        skip_category="user_skipped",
+                    )
+                )
                 continue
 
             if item.decision != RerunSubmitDecision.SUBMIT:
@@ -159,14 +204,21 @@ class TaskActionService:
                 )
 
             args, kwargs = self._validate_rerun_inputs(item)
-            rerun_kind = self._classify_rerun_kind(preflight, args, kwargs)
-            prepared.append((item, preflight, args, kwargs, rerun_kind))
+            planned.append(
+                _PlannedItem(
+                    task_id=item.task_id,
+                    preflight=preflight,
+                    args=args,
+                    kwargs=kwargs,
+                    rerun_kind=self._classify_rerun_kind(preflight, args, kwargs),
+                )
+            )
             submit_count += 1
 
         if submit_count == 0:
             raise TaskActionValidationError("No selected tasks are ready to rerun.")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         action = TaskActionDB(
             id=str(uuid.uuid4()),
             action_type=TaskActionType.RERUN.value,
@@ -184,7 +236,7 @@ class TaskActionService:
         self.session.add(action)
         self.session.flush()
 
-        self._execute_rerun_submit_items(action, prepared, initiated_by=initiated_by)
+        self._execute_rerun_plan(action, planned, initiated_by=initiated_by)
         self._finalize_action(action)
         self.session.commit()
         detail = self.get_action(action.id)
@@ -196,19 +248,21 @@ class TaskActionService:
         *,
         action_type: TaskActionType,
         task_ids: Sequence[str],
-        initiated_by: Optional[str] = None,
-        initiated_by_user_id: Optional[str] = None,
-        initiated_session_id: Optional[str] = None,
+        initiated_by: str | None = None,
+        initiated_by_user_id: str | None = None,
+        initiated_session_id: str | None = None,
     ) -> TaskActionDetail:
         ids = self._normalize_task_ids(task_ids)
         self._validate_selection_size(ids)
 
+        rerun_plan: list[_PlannedItem] = []
         if action_type == TaskActionType.RERUN:
             preflight = self.preflight_rerun(ids)
             if preflight.ready_count == 0:
                 raise TaskActionValidationError("No selected tasks can be rerun.")
+            rerun_plan = [self._plan_replay(item) for item in preflight.items]
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         action = TaskActionDB(
             id=str(uuid.uuid4()),
             action_type=action_type.value,
@@ -231,7 +285,7 @@ class TaskActionService:
         elif action_type == TaskActionType.UNRESOLVE:
             self._execute_resolution_action(action, ids, resolve=False, resolved_by=initiated_by)
         elif action_type == TaskActionType.RERUN:
-            self._execute_rerun_action(action, ids, initiated_by=initiated_by)
+            self._execute_rerun_plan(action, rerun_plan, initiated_by=initiated_by)
         else:
             raise TaskActionValidationError(f"Unsupported task action: {action_type}")
 
@@ -241,7 +295,7 @@ class TaskActionService:
         self._broadcast(detail)
         return detail
 
-    def list_actions(self, limit: int = 20) -> List[TaskActionSummary]:
+    def list_actions(self, limit: int = 20) -> list[TaskActionSummary]:
         rows = (
             self.session.query(TaskActionDB)
             .order_by(TaskActionDB.created_at.desc())
@@ -251,11 +305,7 @@ class TaskActionService:
         return [self._action_to_summary(row) for row in rows]
 
     def get_action(self, action_id: str) -> TaskActionDetail:
-        action = (
-            self.session.query(TaskActionDB)
-            .filter(TaskActionDB.id == action_id)
-            .one_or_none()
-        )
+        action = self.session.query(TaskActionDB).filter(TaskActionDB.id == action_id).one_or_none()
         if not action:
             raise KeyError(action_id)
 
@@ -285,7 +335,7 @@ class TaskActionService:
         task_ids: Sequence[str],
         *,
         resolve: bool,
-        resolved_by: Optional[str],
+        resolved_by: str | None,
     ) -> None:
         for task_id in task_ids:
             latest = self._find_latest_row(task_id)
@@ -317,18 +367,20 @@ class TaskActionService:
                     )
                     continue
 
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 if existing:
                     existing.resolved = True
                     existing.resolved_at = now
                     existing.resolved_by = resolved_by or existing.resolved_by
                 else:
-                    self.session.add(TaskResolutionDB(
-                        task_id=task_id,
-                        resolved=True,
-                        resolved_at=now,
-                        resolved_by=resolved_by,
-                    ))
+                    self.session.add(
+                        TaskResolutionDB(
+                            task_id=task_id,
+                            resolved=True,
+                            resolved_at=now,
+                            resolved_by=resolved_by,
+                        )
+                    )
                 self._update_latest_resolution(task_id, True, resolved_by, now)
                 self._add_item(
                     action,
@@ -357,286 +409,228 @@ class TaskActionService:
                     reason="Task was already unresolved.",
                 )
 
-    def _execute_rerun_action(
+    def _plan_replay(self, preflight: RerunPreflightItem) -> _PlannedItem:
+        """Plan a rerun with the captured inputs, as the one-click rerun does."""
+        if not preflight.ready:
+            return _PlannedItem(
+                task_id=preflight.task_id,
+                preflight=preflight,
+                skip_outcome=TaskActionItemOutcome.SKIPPED_UNAVAILABLE,
+                skip_reason_code=preflight.reason_code,
+                skip_reason=preflight.reason,
+                record_fingerprint=False,
+            )
+        return _PlannedItem(
+            task_id=preflight.task_id,
+            preflight=preflight,
+            args=list(preflight.baseline.args),
+            kwargs=dict(preflight.baseline.kwargs),
+            rerun_kind=RerunKind.REPLAY,
+        )
+
+    def _execute_rerun_plan(
         self,
         action: TaskActionDB,
-        task_ids: Sequence[str],
+        planned: Sequence[_PlannedItem],
         *,
-        initiated_by: Optional[str],
+        initiated_by: str | None,
     ) -> None:
-        for task_id in task_ids:
-            preflight = self._preflight_rerun_item(task_id)
-            if not preflight.ready:
+        for plan in planned:
+            preflight = plan.preflight
+            fingerprint = preflight.fingerprint if plan.record_fingerprint else None
+            if plan.skip_outcome is not None:
                 self._add_item(
                     action,
-                    original_task_id=task_id,
+                    original_task_id=plan.task_id,
                     original_task_name=preflight.task_name,
-                    outcome=TaskActionItemOutcome.SKIPPED_UNAVAILABLE,
-                    reason_code=preflight.reason_code,
-                    reason=preflight.reason,
+                    outcome=plan.skip_outcome,
+                    reason_code=plan.skip_reason_code,
+                    reason=plan.skip_reason,
+                    skip_category=plan.skip_category,
+                    review_fingerprint=fingerprint,
                 )
                 continue
 
-            latest = self._find_latest_row(task_id)
-            args = list(preflight.baseline.args)
-            kwargs = dict(preflight.baseline.kwargs)
-            queue_name = preflight.target.queue or preflight.target.routing_key or "default"
-            rerun_task_id = str(uuid.uuid4())
-
-            try:
-                self.monitor_instance.app.send_task(
-                    latest.task_name,
-                    args=args,
-                    kwargs=kwargs,
-                    queue=queue_name,
-                    task_id=rerun_task_id,
-                )
-                self.session.add(TaskRerunRelationshipDB(
-                    original_task_id=task_id,
-                    rerun_task_id=rerun_task_id,
-                    action_id=action.id,
-                    created_by=initiated_by,
-                ))
-                self.session.flush()
+            args = plan.args or []
+            kwargs = plan.kwargs or {}
+            source = self.sources.read(plan.task_id)
+            if source is None:
                 self._add_item(
                     action,
-                    original_task_id=task_id,
-                    original_task_name=latest.task_name,
-                    outcome=TaskActionItemOutcome.CREATED,
-                    rerun_task_id=rerun_task_id,
-                    rerun_task_name=latest.task_name,
-                    attempted_task_id=rerun_task_id,
-                    submitted_args=args,
-                    submitted_kwargs=kwargs,
-                    rerun_kind=RerunKind.REPLAY,
-                    review_fingerprint=preflight.fingerprint,
-                    target_queue=queue_name,
-                )
-            except Exception as exc:  # pylint: disable=broad-except
-                logger.error("Failed to rerun task %s: %s", task_id, exc, exc_info=True)
-                self._add_item(
-                    action,
-                    original_task_id=task_id,
-                    original_task_name=latest.task_name,
-                    outcome=TaskActionItemOutcome.FAILED,
-                    reason_code="send_failed",
-                    reason=str(exc),
-                    attempted_task_id=rerun_task_id,
-                    submitted_args=args,
-                    submitted_kwargs=kwargs,
-                    rerun_kind=RerunKind.REPLAY,
-                    review_fingerprint=preflight.fingerprint,
-                    target_queue=queue_name,
-                )
-
-    def _execute_rerun_submit_items(
-        self,
-        action: TaskActionDB,
-        prepared_items,
-        *,
-        initiated_by: Optional[str],
-    ) -> None:
-        for item, preflight, args, kwargs, rerun_kind in prepared_items:
-            if item.decision == RerunSubmitDecision.USER_SKIP:
-                self._add_item(
-                    action,
-                    original_task_id=item.task_id,
-                    original_task_name=preflight.task_name,
-                    outcome=TaskActionItemOutcome.USER_SKIPPED,
-                    reason_code="user_skipped",
-                    reason="Repairable task was intentionally skipped.",
-                    skip_category="user_skipped",
-                    review_fingerprint=preflight.fingerprint,
-                )
-                continue
-
-            if item.decision == RerunSubmitDecision.BLOCKED_SKIP:
-                self._add_item(
-                    action,
-                    original_task_id=item.task_id,
-                    original_task_name=preflight.task_name,
-                    outcome=TaskActionItemOutcome.BLOCKED_SKIPPED,
-                    reason_code=preflight.reason_code,
-                    reason=preflight.reason or "Task is blocked from manual rerun.",
-                    skip_category="blocked_skipped",
-                    review_fingerprint=preflight.fingerprint,
-                )
-                continue
-
-            if not self._find_latest_row(item.task_id):
-                self._add_item(
-                    action,
-                    original_task_id=item.task_id,
+                    original_task_id=plan.task_id,
                     original_task_name=preflight.task_name,
                     outcome=TaskActionItemOutcome.FAILED,
                     reason_code="task_not_found",
                     reason="Kanchi could not find this task before sending the rerun.",
                     submitted_args=args,
                     submitted_kwargs=kwargs,
-                    rerun_kind=rerun_kind,
-                    review_fingerprint=preflight.fingerprint,
+                    rerun_kind=plan.rerun_kind,
+                    review_fingerprint=fingerprint,
                 )
                 continue
 
-            queue_name = preflight.target.queue or preflight.target.routing_key or "default"
             attempted_task_id = str(uuid.uuid4())
+            sent: dict[str, Any] = {
+                "original_task_id": plan.task_id,
+                "original_task_name": preflight.task_name,
+                "attempted_task_id": attempted_task_id,
+                "submitted_args": args,
+                "submitted_kwargs": kwargs,
+                "rerun_kind": plan.rerun_kind,
+                "review_fingerprint": fingerprint,
+                "target_queue": source.routing.queue,
+            }
             try:
-                self.monitor_instance.app.send_task(
-                    preflight.target.task_name,
+                if self.dispatcher is None:
+                    raise RuntimeError("Kanchi has no broker connection to send tasks with.")
+                result = self.dispatcher.send(
+                    self.session,
+                    source,
                     args=args,
                     kwargs=kwargs,
-                    queue=queue_name,
+                    kind=LineageKind.RERUN,
+                    action_id=str(action.id),
+                    created_by=initiated_by,
                     task_id=attempted_task_id,
                 )
-                self.session.add(TaskRerunRelationshipDB(
-                    original_task_id=item.task_id,
-                    rerun_task_id=attempted_task_id,
-                    action_id=action.id,
-                    created_by=initiated_by,
-                ))
-                self.session.flush()
-                self._add_item(
-                    action,
-                    original_task_id=item.task_id,
-                    original_task_name=preflight.task_name,
-                    outcome=TaskActionItemOutcome.CREATED,
-                    rerun_task_id=attempted_task_id,
-                    rerun_task_name=preflight.target.task_name,
-                    attempted_task_id=attempted_task_id,
-                    submitted_args=args,
-                    submitted_kwargs=kwargs,
-                    rerun_kind=rerun_kind,
-                    review_fingerprint=preflight.fingerprint,
-                    target_queue=queue_name,
-                )
             except Exception as exc:  # pylint: disable=broad-except
-                logger.error("Failed to rerun task %s: %s", item.task_id, exc, exc_info=True)
+                logger.error("Failed to rerun task %s: %s", plan.task_id, exc, exc_info=True)
                 self._add_item(
                     action,
-                    original_task_id=item.task_id,
-                    original_task_name=preflight.task_name,
                     outcome=TaskActionItemOutcome.FAILED,
                     reason_code="send_failed",
                     reason=str(exc),
-                    attempted_task_id=attempted_task_id,
-                    submitted_args=args,
-                    submitted_kwargs=kwargs,
-                    rerun_kind=rerun_kind,
-                    review_fingerprint=preflight.fingerprint,
-                    target_queue=queue_name,
+                    **sent,
                 )
+                continue
+            self._add_item(
+                action,
+                outcome=TaskActionItemOutcome.CREATED,
+                rerun_task_id=result.task_id,
+                rerun_task_name=result.task_name,
+                **sent,
+            )
 
     def _preflight_rerun_item(self, task_id: str) -> RerunPreflightItem:
-        latest = self._find_latest_row(task_id)
-        if not latest:
-            item = RerunPreflightItem(
-                task_id=task_id,
-                ready=False,
-                review_state=RerunReviewState.BLOCKED,
-                reason_code=RerunUnavailableReason.TASK_NOT_FOUND.value,
-                reason="Kanchi could not find this task.",
+        source = self.sources.read(task_id)
+        if source is None:
+            return self._fingerprinted(
+                RerunPreflightItem(
+                    task_id=task_id,
+                    ready=False,
+                    review_state=RerunReviewState.BLOCKED,
+                    reason_code=RerunUnavailableReason.TASK_NOT_FOUND.value,
+                    reason="Kanchi could not find this task.",
+                )
             )
-            item.fingerprint = self._fingerprint_preflight_item(item)
-            return item
 
-        if not latest.task_name or latest.task_name == "unknown":
-            item = RerunPreflightItem(
-                task_id=task_id,
-                task_name=latest.task_name,
-                ready=False,
-                review_state=RerunReviewState.BLOCKED,
-                reason_code=RerunUnavailableReason.MISSING_TASK_NAME.value,
-                reason="Kanchi does not have the original task name.",
-                task=self._row_to_task_event(latest),
-                target=self._build_submission_target(latest),
+        task = self._row_to_task_event(source.row)
+        target = self._build_submission_target(source)
+        if not source.task_name or source.task_name == "unknown":
+            return self._fingerprinted(
+                RerunPreflightItem(
+                    task_id=task_id,
+                    task_name=source.task_name,
+                    ready=False,
+                    review_state=RerunReviewState.BLOCKED,
+                    reason_code=RerunUnavailableReason.MISSING_TASK_NAME.value,
+                    reason="Kanchi does not have the original task name.",
+                    task=task,
+                    target=target,
+                )
             )
-            item.fingerprint = self._fingerprint_preflight_item(item)
-            return item
 
-        if not self.monitor_instance or not getattr(self.monitor_instance, "app", None):
-            item = RerunPreflightItem(
-                task_id=task_id,
-                task_name=latest.task_name,
-                ready=False,
-                review_state=RerunReviewState.BLOCKED,
-                reason_code=RerunUnavailableReason.MONITOR_UNAVAILABLE.value,
-                reason="Celery monitor is not available.",
-                task=self._row_to_task_event(latest),
-                target=self._build_submission_target(latest),
+        if self.dispatcher is None or not self.dispatcher.available:
+            return self._fingerprinted(
+                RerunPreflightItem(
+                    task_id=task_id,
+                    task_name=source.task_name,
+                    ready=False,
+                    review_state=RerunReviewState.BLOCKED,
+                    reason_code=RerunUnavailableReason.MONITOR_UNAVAILABLE.value,
+                    reason="Kanchi has no broker connection to send tasks with.",
+                    task=task,
+                    target=target,
+                )
             )
-            item.fingerprint = self._fingerprint_preflight_item(item)
-            return item
 
-        required_replacements: List[RerunInputIssue] = []
-        try:
-            baseline = self._resolve_rerun_baseline(latest)
-        except ValueError:
-            baseline = RerunInputBaseline(
-                args=[],
-                kwargs={},
-                source="unparseable_observed_task_inputs",
-                source_version=self._row_source_version(latest),
-            )
-            required_replacements.append(RerunInputIssue(
-                path="$",
-                reason_code=RerunUnavailableReason.UNPARSEABLE_PAYLOAD.value,
-                message="Kanchi could not read the captured task inputs.",
-            ))
-
-        for path in find_placeholder_paths({
-            "args": baseline.args,
-            "kwargs": baseline.kwargs,
-        }):
-            required_replacements.append(RerunInputIssue(
-                path=path,
-                reason_code=RerunUnavailableReason.TRUNCATED_PAYLOAD.value,
-                message=(
-                    "Replace the truncated value, or set it to JSON null if that is "
-                    "intentional."
-                ),
-            ))
-
+        baseline = self._resolve_rerun_baseline(source)
+        required_replacements = [
+            self._input_issue(issue)
+            for issue in [
+                *find_issues(baseline.args, "$.args"),
+                *find_issues(baseline.kwargs, "$.kwargs"),
+            ]
+        ]
         if required_replacements:
-            item = RerunPreflightItem(
-                task_id=task_id,
-                task_name=latest.task_name,
-                ready=False,
-                review_state=RerunReviewState.REPAIRABLE,
-                reason_code=required_replacements[0].reason_code,
-                reason="Some captured inputs need your review before Kanchi can rerun this task.",
-                task=self._row_to_task_event(latest),
-                baseline=baseline,
-                target=self._build_submission_target(latest),
-                required_replacements=required_replacements,
+            return self._fingerprinted(
+                RerunPreflightItem(
+                    task_id=task_id,
+                    task_name=source.task_name,
+                    ready=False,
+                    review_state=RerunReviewState.REPAIRABLE,
+                    reason_code=required_replacements[0].reason_code,
+                    reason=(
+                        "Some captured inputs need your review before Kanchi can rerun this task."
+                    ),
+                    task=task,
+                    baseline=baseline,
+                    target=target,
+                    required_replacements=required_replacements,
+                )
             )
-            item.fingerprint = self._fingerprint_preflight_item(item)
-            return item
 
-        item = RerunPreflightItem(
-            task_id=task_id,
-            task_name=latest.task_name,
-            ready=True,
-            review_state=RerunReviewState.REPLAYABLE,
-            task=self._row_to_task_event(latest),
-            baseline=baseline,
-            target=self._build_submission_target(latest),
+        return self._fingerprinted(
+            RerunPreflightItem(
+                task_id=task_id,
+                task_name=source.task_name,
+                ready=True,
+                review_state=RerunReviewState.REPLAYABLE,
+                task=task,
+                baseline=baseline,
+                target=target,
+            )
         )
+
+    def _fingerprinted(self, item: RerunPreflightItem) -> RerunPreflightItem:
         item.fingerprint = self._fingerprint_preflight_item(item)
         return item
 
-    def _build_submission_target(self, row) -> RerunSubmissionTarget:
-        return RerunSubmissionTarget(
-            task_name=getattr(row, "task_name", None),
-            queue=getattr(row, "queue", None) or getattr(row, "routing_key", None) or "default",
-            routing_key=getattr(row, "routing_key", None) or "default",
-            exchange=getattr(row, "exchange", None) or "",
+    def _input_issue(self, issue: PayloadIssue) -> RerunInputIssue:
+        if issue.reason == REASON_TRUNCATED:
+            return RerunInputIssue(
+                path=issue.path,
+                reason_code=RerunUnavailableReason.TRUNCATED_PAYLOAD.value,
+                message=TRUNCATED_INPUT_MESSAGE,
+            )
+        original = issue.original or ""
+        if len(original) > 200:
+            original = original[:200] + "…"
+        return RerunInputIssue(
+            path=issue.path,
+            reason_code=RerunUnavailableReason.UNPARSEABLE_PAYLOAD.value,
+            message=(
+                f"Kanchi could not rebuild this value from Celery's text {original!r}. "
+                "Enter the value the task should receive."
+            ),
         )
 
-    def _resolve_rerun_baseline(self, row) -> RerunInputBaseline:
+    def _build_submission_target(self, source: RerunSource) -> RerunSubmissionTarget:
+        routing = source.routing
+        return RerunSubmissionTarget(
+            task_name=source.task_name,
+            queue=routing.queue,
+            routing_key=routing.routing_key,
+            exchange=routing.exchange,
+            queue_source=routing.source,
+            note=routing.note,
+        )
+
+    def _resolve_rerun_baseline(self, source: RerunSource) -> RerunInputBaseline:
         submitted_item = (
             self.session.query(TaskActionItemDB)
             .filter(
-                TaskActionItemDB.rerun_task_id == row.task_id,
+                TaskActionItemDB.rerun_task_id == source.task_id,
                 TaskActionItemDB.outcome == TaskActionItemOutcome.CREATED.value,
                 TaskActionItemDB.submitted_args.isnot(None),
                 TaskActionItemDB.submitted_kwargs.isnot(None),
@@ -646,18 +640,19 @@ class TaskActionService:
         )
         if submitted_item:
             return RerunInputBaseline(
-                args=self._as_args_list(submitted_item.submitted_args),
-                kwargs=self._as_kwargs_dict(submitted_item.submitted_kwargs),
+                args=decode_args(submitted_item.submitted_args).value,
+                kwargs=decode_kwargs(submitted_item.submitted_kwargs).value,
                 source="submitted_rerun_inputs",
                 source_version=f"task_action_item:{submitted_item.id}:{submitted_item.updated_at}",
             )
 
-        args, kwargs = self._resolve_call_signature(row)
+        inputs = source.inputs
+        unreadable = "unreadable" in (inputs.args.status, inputs.kwargs.status)
         return RerunInputBaseline(
-            args=list(args),
-            kwargs=dict(kwargs),
-            source="observed_task_inputs",
-            source_version=self._row_source_version(row),
+            args=inputs.args.value,
+            kwargs=inputs.kwargs.value,
+            source="unparseable_observed_task_inputs" if unreadable else "observed_task_inputs",
+            source_version=self._row_source_version(source.row),
         )
 
     def _row_source_version(self, row) -> str:
@@ -672,14 +667,12 @@ class TaskActionService:
             "review_state": item.review_state.value,
             "target": item.target.model_dump(),
             "baseline": item.baseline.model_dump(),
-            "required_replacements": [
-                issue.model_dump() for issue in item.required_replacements
-            ],
+            "required_replacements": [issue.model_dump() for issue in item.required_replacements],
         }
         encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
-    def _validate_rerun_inputs(self, item: RerunSubmitItem) -> Tuple[List[Any], Dict[str, Any]]:
+    def _validate_rerun_inputs(self, item: RerunSubmitItem) -> tuple[list[Any], dict[str, Any]]:
         if item.args is None or item.kwargs is None:
             raise TaskActionValidationError(
                 f"Task {item.task_id} needs both positional and keyword arguments."
@@ -706,10 +699,13 @@ class TaskActionService:
                 f"Task {item.task_id} needs positional arguments as an array and "
                 "keyword arguments as an object."
             )
-        if contains_placeholder(args) or contains_placeholder(kwargs):
+        try:
+            to_call_values(args, "$.args")
+            to_call_values(kwargs, "$.kwargs")
+        except PayloadError as exc:
             raise TaskActionValidationError(
-                f"Task {item.task_id} still has values that need replacement."
-            )
+                f"Task {item.task_id} cannot be sent: {exc.path} {exc.message}."
+            ) from exc
         return args, kwargs
 
     def _json_round_trip(self, value: Any, label: str) -> Any:
@@ -721,8 +717,8 @@ class TaskActionService:
     def _classify_rerun_kind(
         self,
         preflight: RerunPreflightItem,
-        args: List[Any],
-        kwargs: Dict[str, Any],
+        args: list[Any],
+        kwargs: dict[str, Any],
     ) -> RerunKind:
         if preflight.review_state == RerunReviewState.REPAIRABLE:
             return RerunKind.REPAIRED_OVERRIDE
@@ -733,22 +729,8 @@ class TaskActionService:
             return RerunKind.REPLAY
         return RerunKind.EDITED_OVERRIDE
 
-    def _as_args_list(self, value: Any) -> List[Any]:
-        if value is None:
-            return []
-        if isinstance(value, list):
-            return value
-        if isinstance(value, tuple):
-            return list(value)
-        return [value]
-
-    def _as_kwargs_dict(self, value: Any) -> Dict[str, Any]:
-        if isinstance(value, dict):
-            return value
-        return {}
-
-    def _normalize_task_ids(self, task_ids: Sequence[str]) -> List[str]:
-        normalized: List[str] = []
+    def _normalize_task_ids(self, task_ids: Sequence[str]) -> list[str]:
+        normalized: list[str] = []
         seen = set()
         for task_id in task_ids:
             value = str(task_id or "").strip()
@@ -767,39 +749,22 @@ class TaskActionService:
             )
 
     def _find_latest_row(self, task_id: str):
-        latest_query = self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id == task_id)
-        latest_query = EnvironmentFilter.apply(latest_query, self.active_env, model=TaskLatestDB)
-        latest = latest_query.one_or_none()
-        if latest:
-            return latest
+        return self.sources.latest_row(task_id)
 
-        event_query = self.session.query(TaskEventDB).filter(TaskEventDB.task_id == task_id)
-        event_query = EnvironmentFilter.apply(event_query, self.active_env)
-        return event_query.order_by(TaskEventDB.timestamp.desc(), TaskEventDB.id.desc()).first()
-
-    def _row_to_task_event(self, row) -> Optional[TaskEvent]:
+    def _row_to_task_event(self, row) -> TaskEvent | None:
         if not row:
             return None
-        event = self.task_service._db_to_task_event(row)
-        self.task_service._bulk_enrich_with_retry_info([event])
-        self.task_service._attach_resolution_info([event])
-        if hasattr(self.task_service, "_bulk_enrich_with_rerun_info"):
-            self.task_service._bulk_enrich_with_rerun_info([event])
-        return event
+        return self.task_service.to_task_events([row])[0]
 
-    def _fetch_task_events_by_id(self, task_ids: Iterable[str]) -> Dict[str, TaskEvent]:
+    def _fetch_task_events_by_id(self, task_ids: Iterable[str]) -> dict[str, TaskEvent]:
         ids = [task_id for task_id in task_ids if task_id]
         if not ids:
             return {}
-        events: Dict[str, TaskEvent] = {}
         latest_query = self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id.in_(ids))
         latest_query = EnvironmentFilter.apply(latest_query, self.active_env, model=TaskLatestDB)
-        rows = latest_query.all()
-        for row in rows:
-            task = self._row_to_task_event(row)
-            if task:
-                events[row.task_id] = task
-        missing = [task_id for task_id in ids if task_id not in events]
+        rows: list[Any] = list(latest_query.all())
+        found = {row.task_id for row in rows}
+        missing = [task_id for task_id in ids if task_id not in found]
         if missing:
             latest_subquery = (
                 self.session.query(
@@ -812,122 +777,22 @@ class TaskActionService:
             )
             event_query = self.session.query(TaskEventDB).join(
                 latest_subquery,
-                (TaskEventDB.task_id == latest_subquery.c.task_id) &
-                (TaskEventDB.timestamp == latest_subquery.c.max_timestamp),
+                (TaskEventDB.task_id == latest_subquery.c.task_id)
+                & (TaskEventDB.timestamp == latest_subquery.c.max_timestamp),
             )
             event_query = EnvironmentFilter.apply(event_query, self.active_env)
-            rows = event_query.all()
-            for row in rows:
-                task = self._row_to_task_event(row)
-                if task:
-                    events[row.task_id] = task
-        return events
-
-    def _resolve_call_signature(self, row) -> Tuple[tuple, dict]:
-        args = self._parse_args(getattr(row, "args", None))
-        kwargs = self._parse_kwargs(getattr(row, "kwargs", None))
-
-        if not args or not kwargs:
-            recovered_args, recovered_kwargs = self._find_prior_call_signature_parts(
-                row.task_id,
-                need_args=not args,
-                need_kwargs=not kwargs,
-            )
-            if not args and recovered_args:
-                args = recovered_args
-            if not kwargs and recovered_kwargs:
-                kwargs = recovered_kwargs
-
-        return args, kwargs
-
-    def _find_prior_call_signature_parts(
-        self,
-        task_id: str,
-        *,
-        need_args: bool,
-        need_kwargs: bool,
-    ) -> Tuple[Optional[tuple], Optional[dict]]:
-        if not need_args and not need_kwargs:
-            return None, None
-
-        rows = (
-            self.session.query(TaskEventDB)
-            .filter(TaskEventDB.task_id == task_id)
-            .order_by(
-                case((TaskEventDB.event_type == "task-received", 0), else_=1),
-                TaskEventDB.timestamp.asc(),
-                TaskEventDB.id.asc(),
-            )
-            .all()
-        )
-
-        recovered_args = None
-        recovered_kwargs = None
-        for event in rows:
-            if need_args and recovered_args is None:
-                candidate_args = self._parse_args(event.args)
-                if candidate_args:
-                    recovered_args = candidate_args
-
-            if need_kwargs and recovered_kwargs is None:
-                candidate_kwargs = self._parse_kwargs(event.kwargs)
-                if candidate_kwargs:
-                    recovered_kwargs = candidate_kwargs
-
-            if (not need_args or recovered_args is not None) and (
-                not need_kwargs or recovered_kwargs is not None
-            ):
-                break
-
-        return recovered_args, recovered_kwargs
-
-    def _parse_args(self, raw_value: Any) -> tuple:
-        if raw_value in (None, "", "()", "[]"):
-            return ()
-        parsed = self._deserialize_value(raw_value, [])
-        if parsed in (None, "", (), [], "()", "[]"):
-            return ()
-        if isinstance(parsed, tuple):
-            return parsed
-        if isinstance(parsed, list):
-            return tuple(parsed)
-        return (parsed,)
-
-    def _parse_kwargs(self, raw_value: Any) -> dict:
-        if raw_value in (None, "", "{}"):
-            return {}
-        parsed = self._deserialize_value(raw_value, {})
-        if isinstance(parsed, dict):
-            return parsed
-        raise ValueError("kwargs are not a dict")
-
-    def _deserialize_value(self, raw_value: Any, default: Any) -> Any:
-        if isinstance(raw_value, (list, dict, tuple)):
-            return raw_value
-        if isinstance(raw_value, str):
-            text = raw_value.strip()
-            if not text:
-                return default
-            try:
-                return json.loads(text)
-            except (ValueError, json.JSONDecodeError):
-                try:
-                    return ast.literal_eval(text)
-                except (ValueError, SyntaxError) as exc:
-                    raise ValueError("Unable to parse stored task payload") from exc
-        return raw_value if raw_value is not None else default
+            rows.extend(event_query.all())
+        return {event.task_id: event for event in self.task_service.to_task_events(rows)}
 
     def _update_latest_resolution(
         self,
         task_id: str,
         resolved: bool,
-        resolved_by: Optional[str],
-        resolved_at: Optional[datetime],
+        resolved_by: str | None,
+        resolved_at: datetime | None,
     ) -> None:
         latest = (
-            self.session.query(TaskLatestDB)
-            .filter(TaskLatestDB.task_id == task_id)
-            .one_or_none()
+            self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id == task_id).one_or_none()
         )
         if latest:
             latest.resolved = resolved
@@ -940,18 +805,18 @@ class TaskActionService:
         *,
         original_task_id: str,
         outcome: TaskActionItemOutcome,
-        original_task_name: Optional[str] = None,
-        reason_code: Optional[str] = None,
-        reason: Optional[str] = None,
-        rerun_task_id: Optional[str] = None,
-        rerun_task_name: Optional[str] = None,
-        attempted_task_id: Optional[str] = None,
-        submitted_args: Optional[List[Any]] = None,
-        submitted_kwargs: Optional[Dict[str, Any]] = None,
-        rerun_kind: Optional[RerunKind] = None,
-        skip_category: Optional[str] = None,
-        review_fingerprint: Optional[str] = None,
-        target_queue: Optional[str] = None,
+        original_task_name: str | None = None,
+        reason_code: str | None = None,
+        reason: str | None = None,
+        rerun_task_id: str | None = None,
+        rerun_task_name: str | None = None,
+        attempted_task_id: str | None = None,
+        submitted_args: list[Any] | None = None,
+        submitted_kwargs: dict[str, Any] | None = None,
+        rerun_kind: RerunKind | None = None,
+        skip_category: str | None = None,
+        review_fingerprint: str | None = None,
+        target_queue: str | None = None,
     ) -> TaskActionItemDB:
         item = TaskActionItemDB(
             action_id=action.id,
@@ -990,12 +855,12 @@ class TaskActionService:
         blocked_skipped = counts.get(TaskActionItemOutcome.BLOCKED_SKIPPED.value, 0)
         skipped = legacy_skipped + user_skipped + blocked_skipped
         successful = (
-            counts.get(TaskActionItemOutcome.CHANGED.value, 0) +
-            counts.get(TaskActionItemOutcome.NOOP.value, 0) +
-            counts.get(TaskActionItemOutcome.CREATED.value, 0)
+            counts.get(TaskActionItemOutcome.CHANGED.value, 0)
+            + counts.get(TaskActionItemOutcome.NOOP.value, 0)
+            + counts.get(TaskActionItemOutcome.CREATED.value, 0)
         )
-        rerun_kinds: Dict[str, int] = {}
-        skip_categories: Dict[str, int] = {}
+        rerun_kinds: dict[str, int] = {}
+        skip_categories: dict[str, int] = {}
         for item in items:
             if item.rerun_kind:
                 rerun_kinds[item.rerun_kind] = rerun_kinds.get(item.rerun_kind, 0) + 1
@@ -1008,7 +873,7 @@ class TaskActionService:
         action.item_created = counts.get(TaskActionItemOutcome.CREATED.value, 0)
         action.item_skipped = skipped
         action.item_failed = failed
-        action.completed_at = datetime.now(timezone.utc)
+        action.completed_at = datetime.now(UTC)
         action.summary = {
             "outcomes": counts,
             "created_reruns": action.item_created,
@@ -1056,7 +921,7 @@ class TaskActionService:
     def _item_to_model(
         self,
         item: TaskActionItemDB,
-        rerun_task: Optional[TaskEvent] = None,
+        rerun_task: TaskEvent | None = None,
     ) -> TaskActionItem:
         return TaskActionItem(
             id=item.id,
@@ -1080,8 +945,8 @@ class TaskActionService:
             updated_at=item.updated_at,
         )
 
-    def _rerun_lifecycle_counts(self, tasks: Iterable[TaskEvent]) -> Dict[str, int]:
-        counts: Dict[str, int] = {}
+    def _rerun_lifecycle_counts(self, tasks: Iterable[TaskEvent]) -> dict[str, int]:
+        counts: dict[str, int] = {}
         for task in tasks:
             event_type = task.event_type or "unknown"
             counts[event_type] = counts.get(event_type, 0) + 1
@@ -1090,7 +955,9 @@ class TaskActionService:
     def _broadcast(self, detail: TaskActionDetail) -> None:
         if not self.connection_manager:
             return
-        event = TaskActionWebSocketEvent(**detail.model_dump())
+        event = TaskActionWebSocketEvent(
+            **detail.model_dump(), initiated_session_id=detail.initiated_session_id
+        )
         queue_method = getattr(self.connection_manager, "queue_task_action_broadcast", None)
         if queue_method:
             queue_method(event)

@@ -1,20 +1,20 @@
 """Integration tests for preventing infinite workflow retry loops."""
 
+import os
+import sys
 import unittest
 import uuid
-from datetime import datetime, timezone
-from unittest.mock import Mock, patch
+from datetime import UTC, datetime
 
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from tests.base import DatabaseTestCase
-from services.actions.retry_action import RetryActionHandler
-from services.workflow_service import WorkflowService
-from services.task_service import TaskService
 from database import WorkflowDB, WorkflowExecutionDB
 from models import CircuitBreakerConfig
+from services.actions.retry_action import RetryActionHandler
+from services.task_service import TaskService
+from services.workflow_service import WorkflowService
+from tests.base import DatabaseTestCase
+from tests.dispatch import install_fake_dispatcher
 
 
 class TestInfiniteLoopPrevention(DatabaseTestCase):
@@ -26,10 +26,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
         self.workflow_service = WorkflowService(self.session)
         self.retry_handler = RetryActionHandler(self.session, None, None)
 
-        self.mock_monitor = Mock()
-        self.mock_monitor.app = Mock()
-        self.mock_monitor.app.send_task = Mock()
-        self.retry_handler.monitor_instance = self.mock_monitor
+        self.send_task = install_fake_dispatcher(self)
 
     def test_scenario_failed_task_retry_loop_with_max_retries(self):
         """
@@ -44,7 +41,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
             task_name="tasks.always_fails",
             event_type="task-failed",
             root_id=root_id,
-            queue="default"
+            queue="default",
         )
 
         max_retries = 3
@@ -54,13 +51,10 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
             context = {"task_id": current_task_id, "root_id": root_id}
             params = {"max_retries": max_retries}
 
-            result = self._run_async(
-                self.retry_handler.execute(context, params)
-            )
+            result = self._run_async(self.retry_handler.execute(context, params))
 
             if attempt < max_retries:
-                self.assertEqual(result.status, "success",
-                    f"Attempt {attempt + 1} should succeed")
+                self.assertEqual(result.status, "success", f"Attempt {attempt + 1} should succeed")
 
                 new_task_id = result.result["new_task_id"]
 
@@ -69,19 +63,21 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                     task_name="tasks.always_fails",
                     event_type="task-failed",
                     root_id=root_id,
-                    queue="default"
+                    queue="default",
                 )
 
                 current_task_id = new_task_id
             else:
-                self.assertEqual(result.status, "failed",
-                    f"Attempt {attempt + 1} should be blocked")
+                self.assertEqual(
+                    result.status, "failed", f"Attempt {attempt + 1} should be blocked"
+                )
                 self.assertIn("Max retry limit reached", result.error_message)
                 break
 
-        total_send_task_calls = self.mock_monitor.app.send_task.call_count
-        self.assertEqual(total_send_task_calls, max_retries,
-            f"Should only retry {max_retries} times")
+        total_send_task_calls = self.send_task.call_count
+        self.assertEqual(
+            total_send_task_calls, max_retries, f"Should only retry {max_retries} times"
+        )
 
     def test_scenario_circuit_breaker_stops_rapid_retries(self):
         """
@@ -89,24 +85,17 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
         Expected: Circuit breaker opens after threshold, preventing further execution.
         """
         circuit_breaker = CircuitBreakerConfig(
-            enabled=True,
-            max_executions=3,
-            window_seconds=300,
-            context_field="root_id"
+            enabled=True, max_executions=3, window_seconds=300, context_field="root_id"
         )
 
-        workflow = self._create_test_workflow(
-            circuit_breaker_config=circuit_breaker.dict()
-        )
+        workflow = self._create_test_workflow(circuit_breaker_config=circuit_breaker.dict())
 
         root_id = str(uuid.uuid4())
 
         for i in range(5):
             context = {"root_id": root_id, "task_id": str(uuid.uuid4())}
 
-            state = self.workflow_service.is_circuit_breaker_open(
-                workflow, context
-            )
+            state = self.workflow_service.is_circuit_breaker_open(workflow, context)
 
             if i < 3:
                 self.assertFalse(state.is_open, f"Iteration {i}: Circuit should be closed")
@@ -117,7 +106,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                     trigger_event=context,
                     status="completed",
                     circuit_breaker_key=root_id,
-                    triggered_at=datetime.now(timezone.utc)
+                    triggered_at=datetime.now(UTC),
                 )
                 self.session.add(execution)
                 self.session.commit()
@@ -131,15 +120,10 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
         Expected: Either limit stops the loop.
         """
         circuit_breaker = CircuitBreakerConfig(
-            enabled=True,
-            max_executions=2,
-            window_seconds=300,
-            context_field="root_id"
+            enabled=True, max_executions=2, window_seconds=300, context_field="root_id"
         )
 
-        workflow = self._create_test_workflow(
-            circuit_breaker_config=circuit_breaker.dict()
-        )
+        workflow = self._create_test_workflow(circuit_breaker_config=circuit_breaker.dict())
 
         root_id = str(uuid.uuid4())
         task_id = str(uuid.uuid4())
@@ -149,26 +133,22 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
             task_name="tasks.test",
             event_type="task-failed",
             root_id=root_id,
-            queue="default"
+            queue="default",
         )
 
         max_retries = 5
         execution_count = 0
 
-        for i in range(10):
+        for _ in range(10):
             context = {"root_id": root_id, "task_id": task_id}
 
-            state = self.workflow_service.is_circuit_breaker_open(
-                workflow, context
-            )
+            state = self.workflow_service.is_circuit_breaker_open(workflow, context)
 
             if state.is_open:
                 break
 
             params = {"max_retries": max_retries}
-            result = self._run_async(
-                self.retry_handler.execute(context, params)
-            )
+            result = self._run_async(self.retry_handler.execute(context, params))
 
             if result.status == "failed":
                 break
@@ -181,7 +161,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 trigger_event=context,
                 status="completed",
                 circuit_breaker_key=root_id,
-                triggered_at=datetime.now(timezone.utc)
+                triggered_at=datetime.now(UTC),
             )
             self.session.add(execution)
             self.session.commit()
@@ -192,12 +172,11 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 task_name="tasks.test",
                 event_type="task-failed",
                 root_id=root_id,
-                queue="default"
+                queue="default",
             )
             task_id = new_task_id
 
-        self.assertLessEqual(execution_count, 2,
-            "Circuit breaker should stop after 2 executions")
+        self.assertLessEqual(execution_count, 2, "Circuit breaker should stop after 2 executions")
 
     def test_scenario_different_task_chains_independent_limits(self):
         """
@@ -216,7 +195,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 task_name=f"tasks.chain_{i}",
                 event_type="task-failed",
                 root_id=root_id,
-                queue="default"
+                queue="default",
             )
 
             chains.append({"root_id": root_id, "task_id": task_id, "attempts": 0})
@@ -226,9 +205,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                 context = {"task_id": chain["task_id"], "root_id": chain["root_id"]}
                 params = {"max_retries": max_retries}
 
-                result = self._run_async(
-                    self.retry_handler.execute(context, params)
-                )
+                result = self._run_async(self.retry_handler.execute(context, params))
 
                 if attempt < max_retries:
                     self.assertEqual(result.status, "success")
@@ -240,15 +217,18 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
                         task_name=f"tasks.chain_{chains.index(chain)}",
                         event_type="task-failed",
                         root_id=chain["root_id"],
-                        queue="default"
+                        queue="default",
                     )
                     chain["task_id"] = new_task_id
                 else:
                     self.assertEqual(result.status, "failed")
 
         for chain in chains:
-            self.assertEqual(chain["attempts"], max_retries,
-                "Each chain should reach its max_retries independently")
+            self.assertEqual(
+                chain["attempts"],
+                max_retries,
+                "Each chain should reach its max_retries independently",
+            )
 
     def test_scenario_workflow_disabled_prevents_retries(self):
         """
@@ -278,7 +258,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
             trigger_config={},
             actions=[{"type": "task.retry", "params": {"max_retries": 10}}],
             priority=100,
-            circuit_breaker_config=circuit_breaker_config
+            circuit_breaker_config=circuit_breaker_config,
         )
         self.session.add(workflow_db)
         self.session.commit()
@@ -287,6 +267,7 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
     def _run_async(self, coro):
         """Helper to run async functions in tests."""
         import asyncio
+
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
@@ -295,5 +276,5 @@ class TestInfiniteLoopPrevention(DatabaseTestCase):
             loop.close()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

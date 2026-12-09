@@ -11,7 +11,9 @@
           </code>
         </TooltipTrigger>
         <TooltipContent class="bg-background-raised">
-          <p class="font-mono text-xs">{{ uuid }}</p>
+          <p class="font-mono text-xs">
+            {{ uuid }}
+          </p>
         </TooltipContent>
       </TooltipRoot>
     </TooltipProvider>
@@ -50,7 +52,7 @@ const props = withDefaults(defineProps<Props>(), {
   showCopyText: true,
   copyTitle: 'Copy UUID',
   truncateLength: 12,
-  size: 'xs'
+  size: 'xs',
 })
 
 const displayValue = computed(() => {

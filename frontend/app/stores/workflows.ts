@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
 import type {
   WorkflowDefinition,
@@ -8,7 +8,7 @@ import type {
   WorkflowExecutionRecord,
   ActionConfigDefinition,
   ActionConfigCreateRequest,
-  ActionConfigUpdateRequest
+  ActionConfigUpdateRequest,
 } from '~/types/workflow'
 
 export const useWorkflowsStore = defineStore('workflows', () => {
@@ -18,22 +18,22 @@ export const useWorkflowsStore = defineStore('workflows', () => {
   const currentWorkflow = ref<WorkflowDefinition | null>(null)
   const executions = ref<WorkflowExecutionRecord[]>([])
   const actionConfigs = ref<ActionConfigDefinition[]>([])
-  const triggerCatalog = ref<{ type: string; label: string; description: string; category: string }[]>([])
-  const actionCatalog = ref<{ type: string; label: string; description: string; category: string }[]>([])
+  const triggerCatalog = ref<{ type: string, label: string, description: string, category: string }[]>([])
+  const actionCatalog = ref<{ type: string, label: string, description: string, category: string }[]>([])
   const metadataLoaded = ref(false)
 
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
   const enabledWorkflows = computed(() =>
-    workflows.value.filter(w => w.enabled)
+    workflows.value.filter(w => w.enabled),
   )
 
   const activeWorkflowsCount = computed(() => enabledWorkflows.value.length)
 
   const workflowsByTrigger = computed(() => {
     const grouped: Record<string, WorkflowDefinition[]> = {}
-    workflows.value.forEach(workflow => {
+    workflows.value.forEach((workflow) => {
       const trigger = workflow.trigger.type
       if (!grouped[trigger]) {
         grouped[trigger] = []
@@ -294,6 +294,6 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     deleteActionConfig,
     fetchWorkflowMetadata,
     clearError,
-    setCurrentWorkflow
+    setCurrentWorkflow,
   }
 })

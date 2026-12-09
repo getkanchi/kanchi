@@ -9,14 +9,14 @@ import type {
   RetentionCleanupResult,
   RetentionLastRun,
   RetentionScheduleConfig,
-  TaskStats,
   TaskEvent,
   TaskIssueConfig,
-  WorkerInfo
+  WorkerInfo,
 } from '../src/types/api'
 import { useBackendUrls } from '~/composables/useBackendUrls'
 
 export type AuthProvider = 'google' | 'github'
+
 export type TaskEventResponse = TaskEvent & {
   submitted_rerun_args?: any[] | null
   submitted_rerun_kwargs?: Record<string, any> | null
@@ -204,7 +204,7 @@ export interface TaskActionSummaryDTO {
   status: TaskActionStatus
   initiated_by_user_id?: string | null
   initiated_by?: string | null
-  initiated_session_id?: string | null
+  initiated_by_current_session?: boolean
   created_at: string
   started_at?: string | null
   completed_at?: string | null
@@ -259,7 +259,7 @@ class ApiService {
     })
 
     this.api.instance.interceptors.response.use(
-      (response) => response,
+      response => response,
       async (error) => {
         const status = error?.response?.status
         const requestConfig = (error?.config ?? {}) as any
@@ -273,7 +273,7 @@ class ApiService {
         }
 
         return Promise.reject(error)
-      }
+      },
     )
   }
 
@@ -303,7 +303,7 @@ class ApiService {
   async getAppConfig(): Promise<AppConfigSnapshotDTO> {
     const response = await this.api.request({
       path: '/api/config',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -311,7 +311,7 @@ class ApiService {
   async listSettings(): Promise<AppSettingDTO[]> {
     const response = await this.api.request({
       path: '/api/config/settings',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -320,7 +320,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/config/settings/${encodeURIComponent(key)}`,
       method: 'PUT',
-      body: payload
+      body: payload,
     })
     return response.data
   }
@@ -328,14 +328,14 @@ class ApiService {
   async deleteSetting(key: string): Promise<void> {
     await this.api.request({
       path: `/api/config/settings/${encodeURIComponent(key)}`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
   }
 
   async getRetentionConfig(): Promise<DataRetentionConfigDTO> {
     const response = await this.api.request({
       path: '/api/config/retention',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -343,7 +343,7 @@ class ApiService {
   async runRetentionCleanup(dryRun = true): Promise<RetentionCleanupResponseDTO> {
     const response = await this.api.request({
       path: `/api/config/retention/cleanup?dry_run=${dryRun ? 'true' : 'false'}`,
-      method: 'POST'
+      method: 'POST',
     })
     return response.data
   }
@@ -382,33 +382,21 @@ class ApiService {
 
   async getOAuthAuthorizationUrl(
     provider: AuthProvider,
-    params?: { redirectTo?: string; sessionId?: string }
-  ): Promise<{ authorization_url: string; state: string }> {
-    const response = await this.api.instance.get<{ authorization_url: string; state: string }>(
+    params?: { redirectTo?: string, sessionId?: string },
+  ): Promise<{ authorization_url: string, state: string }> {
+    const response = await this.api.instance.get<{ authorization_url: string, state: string }>(
       `/api/auth/oauth/${provider}/authorize`,
       {
         params: {
           redirect_to: params?.redirectTo,
           session_id: params?.sessionId,
         },
-      }
+      },
     )
     return response.data
   }
 
   // Task-related endpoints
-  async getTaskStats(): Promise<TaskStats> {
-    // Stats endpoint removed - return empty stats
-    return {
-      total_tasks: 0,
-      succeeded: 0,
-      failed: 0,
-      pending: 0,
-      retried: 0,
-      active: 0
-    } as TaskStats
-  }
-
   async getRecentEvents(params?: {
     limit?: number
     page?: number
@@ -436,7 +424,7 @@ class ApiService {
   async getTaskProgress(taskId: string): Promise<TaskProgressSnapshotResponse> {
     const response = await this.api.request({
       path: `/api/tasks/${encodeURIComponent(taskId)}/progress`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -455,7 +443,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/task-actions/rerun/preflight',
       method: 'POST',
-      body: { task_ids: taskIds }
+      body: { task_ids: taskIds },
     })
     return response.data
   }
@@ -464,7 +452,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/task-actions/rerun',
       method: 'POST',
-      body: { items }
+      body: { items },
     })
     return response.data
   }
@@ -475,8 +463,8 @@ class ApiService {
       method: 'POST',
       body: {
         action_type: actionType,
-        task_ids: taskIds
-      }
+        task_ids: taskIds,
+      },
     })
     return response.data
   }
@@ -485,7 +473,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/task-actions',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -493,7 +481,7 @@ class ApiService {
   async getTaskAction(actionId: string): Promise<TaskActionDetailDTO> {
     const response = await this.api.request({
       path: `/api/task-actions/${encodeURIComponent(actionId)}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -501,7 +489,7 @@ class ApiService {
   async getTaskActionConfig(): Promise<{ max_selection_size: number }> {
     const response = await this.api.request({
       path: '/api/task-actions/config',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -509,7 +497,7 @@ class ApiService {
   async preflightTaskRerun(taskId: string): Promise<RerunPreflightResponseDTO> {
     const response = await this.api.request({
       path: `/api/tasks/${encodeURIComponent(taskId)}/rerun/preflight`,
-      method: 'POST'
+      method: 'POST',
     })
     return response.data
   }
@@ -517,7 +505,7 @@ class ApiService {
   async rerunTask(taskId: string): Promise<TaskActionDetailDTO> {
     const response = await this.api.request({
       path: `/api/tasks/${encodeURIComponent(taskId)}/rerun`,
-      method: 'POST'
+      method: 'POST',
     })
     return response.data
   }
@@ -526,7 +514,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/tasks/${taskId}/resolve`,
       method: 'POST',
-      body: resolvedBy ? { resolved_by: resolvedBy } : undefined
+      body: resolvedBy ? { resolved_by: resolvedBy } : undefined,
     })
     return response.data
   }
@@ -534,7 +522,7 @@ class ApiService {
   async clearTaskResolution(taskId: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/tasks/${taskId}/resolve`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
     return response.data
   }
@@ -544,11 +532,11 @@ class ApiService {
     return response.data
   }
 
-  async getRecentFailedTasks(params?: { hours?: number; limit?: number; include_retried?: boolean }): Promise<TaskEventResponse[]> {
+  async getRecentFailedTasks(params?: { hours?: number, limit?: number, include_retried?: boolean }): Promise<TaskEventResponse[]> {
     const response = await this.api.request({
       path: '/api/tasks/failed/recent',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -588,11 +576,11 @@ class ApiService {
   }
 
   // Registry endpoints
-  async getRegistryTasks(params?: { tag?: string; name?: string }): Promise<any> {
+  async getRegistryTasks(params?: { tag?: string, name?: string }): Promise<any> {
     const response = await this.api.request({
       path: '/api/registry/tasks',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -600,7 +588,7 @@ class ApiService {
   async getRegistryTask(taskName: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -609,7 +597,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}`,
       method: 'PUT',
-      body: update
+      body: update,
     })
     return response.data
   }
@@ -618,7 +606,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}/stats`,
       method: 'GET',
-      query: { hours }
+      query: { hours },
     })
     return response.data
   }
@@ -627,16 +615,16 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}/timeline`,
       method: 'GET',
-      query: { hours, bucket_size_minutes: bucketSizeMinutes }
+      query: { hours, bucket_size_minutes: bucketSizeMinutes },
     })
     return response.data
   }
 
-  async getRegistryTaskDailyStats(taskName: string, params?: { start_date?: string; end_date?: string; days?: number }): Promise<any> {
+  async getRegistryTaskDailyStats(taskName: string, params?: { start_date?: string, end_date?: string, days?: number }): Promise<any> {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}/daily-stats`,
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -645,7 +633,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/registry/tasks/${encodeURIComponent(taskName)}/trend`,
       method: 'GET',
-      query: { days }
+      query: { days },
     })
     return response.data
   }
@@ -653,7 +641,7 @@ class ApiService {
   async getRegistryTags(): Promise<string[]> {
     const response = await this.api.request({
       path: '/api/registry/tags',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -666,24 +654,17 @@ class ApiService {
       sort_by: 'timestamp',
       sort_order: 'desc',
       limit,
-      aggregate: false
+      aggregate: false,
     })
-    return response.data?.events || response.data || []
+    const data = (response as { data?: any }).data
+    return data?.events || data || []
   }
 
   // Environment endpoints
   async getEnvironments(): Promise<any[]> {
     const response = await this.api.request({
       path: '/api/environments',
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async getActiveEnvironment(): Promise<any> {
-    const response = await this.api.request({
-      path: '/api/environments/active',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -691,7 +672,7 @@ class ApiService {
   async getEnvironment(id: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/environments/${id}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -700,7 +681,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/environments',
       method: 'POST',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -709,7 +690,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/environments/${id}`,
       method: 'PATCH',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -717,22 +698,7 @@ class ApiService {
   async deleteEnvironment(id: string): Promise<void> {
     await this.api.request({
       path: `/api/environments/${id}`,
-      method: 'DELETE'
-    })
-  }
-
-  async activateEnvironment(id: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/environments/${id}/activate`,
-      method: 'POST'
-    })
-    return response.data
-  }
-
-  async deactivateAllEnvironments(): Promise<void> {
-    await this.api.request({
-      path: '/api/environments/deactivate-all',
-      method: 'POST'
+      method: 'DELETE',
     })
   }
 
@@ -740,8 +706,8 @@ class ApiService {
   async initializeSession(sessionId: string): Promise<any> {
     const response = await this.api.api.initializeSessionApiSessionsInitPost({
       headers: {
-        'X-Session-Id': sessionId
-      }
+        'X-Session-Id': sessionId,
+      },
     })
     return response.data
   }
@@ -749,8 +715,8 @@ class ApiService {
   async getCurrentSession(sessionId: string): Promise<any> {
     const response = await this.api.api.getCurrentSessionApiSessionsMeGet({
       headers: {
-        'X-Session-Id': sessionId
-      }
+        'X-Session-Id': sessionId,
+      },
     })
     return response.data
   }
@@ -758,8 +724,8 @@ class ApiService {
   async updateSession(sessionId: string, data: any): Promise<any> {
     const response = await this.api.api.updateCurrentSessionApiSessionsMePatch(data, {
       headers: {
-        'X-Session-Id': sessionId
-      }
+        'X-Session-Id': sessionId,
+      },
     })
     return response.data
   }
@@ -769,9 +735,9 @@ class ApiService {
       environmentId,
       {
         headers: {
-          'X-Session-Id': sessionId
-        }
-      }
+          'X-Session-Id': sessionId,
+        },
+      },
     )
     return response.data
   }
@@ -779,8 +745,8 @@ class ApiService {
   async clearSessionEnvironment(sessionId: string): Promise<any> {
     const response = await this.api.api.clearSessionEnvironmentApiSessionsMeEnvironmentDelete({
       headers: {
-        'X-Session-Id': sessionId
-      }
+        'X-Session-Id': sessionId,
+      },
     })
     return response.data
   }
@@ -795,7 +761,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -803,7 +769,7 @@ class ApiService {
   async getWorkflowMetadata(): Promise<any> {
     const response = await this.api.request({
       path: '/api/workflows/metadata',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -811,7 +777,7 @@ class ApiService {
   async getWorkflow(workflowId: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -820,7 +786,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows',
       method: 'POST',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -829,7 +795,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}`,
       method: 'PUT',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -837,7 +803,7 @@ class ApiService {
   async deleteWorkflow(workflowId: string): Promise<void> {
     await this.api.request({
       path: `/api/workflows/${workflowId}`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
   }
 
@@ -848,7 +814,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}/executions`,
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -861,7 +827,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows/executions/recent',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -870,7 +836,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}/test`,
       method: 'POST',
-      body: testContext
+      body: testContext,
     })
     return response.data
   }
@@ -883,7 +849,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/action-configs',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -891,7 +857,7 @@ class ApiService {
   async getActionConfig(configId: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/action-configs/${configId}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -900,7 +866,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/action-configs',
       method: 'POST',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -909,7 +875,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/action-configs/${configId}`,
       method: 'PUT',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -917,10 +883,9 @@ class ApiService {
   async deleteActionConfig(configId: string): Promise<void> {
     await this.api.request({
       path: `/api/action-configs/${configId}`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
   }
-
 }
 
 let apiService: ApiService | null = null
@@ -933,19 +898,8 @@ export function useApiService(): ApiService {
   return apiService
 }
 
-export type {
-  TaskStats,
-  TaskEventResponse,
-  WorkerInfo,
-  AppConfigSnapshotDTO,
-  AppSettingDTO,
-  AppSettingInput,
-  TaskIssueConfigDTO,
-  DataRetentionConfigDTO,
-  RetentionCleanupResponseDTO,
-  RetentionScheduleConfigDTO,
-  RetentionLastRunDTO
-}
+// The other DTOs above are exported where they are declared.
+export type { WorkerInfo }
 
 // Re-export session types from auto-generated API
 export type { UserSessionResponse, UserSessionUpdate } from '../src/types/api'
@@ -958,5 +912,5 @@ export type {
   TaskDailyStatsResponse,
   TaskTimelineResponse,
   TaskTrendSummary,
-  TimelineBucket
+  TimelineBucket,
 } from '~/types/taskRegistry'
