@@ -14,7 +14,7 @@ import type {
 const DISMISSED_KEY = 'kanchi.taskActions.dismissed'
 
 function loadDismissed(): string[] {
-  if (!process.client) return []
+  if (!import.meta.client) return []
   try {
     const raw = window.localStorage.getItem(DISMISSED_KEY)
     const parsed = raw ? JSON.parse(raw) : []
@@ -25,7 +25,7 @@ function loadDismissed(): string[] {
 }
 
 function saveDismissed(ids: string[]) {
-  if (!process.client) return
+  if (!import.meta.client) return
   window.localStorage.setItem(DISMISSED_KEY, JSON.stringify(ids.slice(0, 200)))
 }
 
@@ -44,11 +44,11 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
   const dismissedActionIds = ref<string[]>(loadDismissed())
 
   const activeActions = computed(() =>
-    actions.value.filter(action => !dismissedActionIds.value.includes(action.id))
+    actions.value.filter(action => !dismissedActionIds.value.includes(action.id)),
   )
 
   const runningActions = computed(() =>
-    activeActions.value.filter(action => action.status === 'running')
+    activeActions.value.filter(action => action.status === 'running'),
   )
 
   const latestAction = computed(() => activeActions.value[0] || null)
@@ -149,13 +149,15 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
 
   function focusAction(
     actionId: string,
-    options: { detail?: TaskActionDetailDTO; autoOpen?: boolean } = {}
+    options: { detail?: TaskActionDetailDTO, autoOpen?: boolean } = {},
   ) {
     focusedActionId.value = actionId
     if (options.detail) {
       focusedAction.value = options.detail
     } else {
-      fetchAction(actionId).catch(() => {})
+      fetchAction(actionId).catch(() => {
+        // Recorded in this store's error; the drawer shows the action once it loads.
+      })
     }
     if (options.autoOpen) {
       isDrawerOpen.value = true
@@ -190,8 +192,8 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
       focusedAction.value = event
     }
 
-    const currentSessionId = apiService.getSessionId()
-    if (currentSessionId && event.initiated_session_id === currentSessionId) {
+    // The server marks, per recipient, the actions this client's session started.
+    if (event.initiated_by_current_session) {
       focusAction(event.id, { detail: event, autoOpen: true })
     }
   }
@@ -204,7 +206,7 @@ export const useTaskActionsStore = defineStore('taskActions', () => {
 
     matchingItem.rerun_task = event
     const counts: Record<string, number> = {}
-    focusedAction.value.items.forEach(item => {
+    focusedAction.value.items.forEach((item) => {
       const eventType = item.rerun_task?.event_type
       if (!eventType) return
       counts[eventType] = (counts[eventType] || 0) + 1

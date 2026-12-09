@@ -10,19 +10,23 @@ Options:
     --tasks N  Number of tasks to create (default: 10)
 """
 
-import sys
-import os
 import random
+import sys
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Add agent directory to path
-agent_path = Path(__file__).parent.parent.parent / 'agent'
+agent_path = Path(__file__).parent.parent.parent / "agent"
 sys.path.insert(0, str(agent_path))
 
-from database import DatabaseManager, TaskRegistryDB, TaskEventDB, TaskDailyStatsDB
-from sqlalchemy import func
+
+from database import (  # noqa: E402 (needs the sys.path entry above)
+    DatabaseManager,
+    TaskDailyStatsDB,
+    TaskEventDB,
+    TaskRegistryDB,
+)
 
 
 class DatabaseSeeder:
@@ -32,7 +36,7 @@ class DatabaseSeeder:
         # Default to kanchi.db in agent directory (relative to script location)
         if database_url is None:
             script_dir = Path(__file__).parent.parent.parent  # Go up to project root
-            db_path = script_dir / 'agent' / 'kanchi.db'
+            db_path = script_dir / "agent" / "kanchi.db"
             database_url = f"sqlite:///{db_path.absolute()}"
 
         self.db_manager = DatabaseManager(database_url)
@@ -147,7 +151,7 @@ class DatabaseSeeder:
         print(f"📋 Creating {num_tasks} task registry entries...")
 
         selected_tasks = random.sample(self.task_names, min(num_tasks, len(self.task_names)))
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         with self.db_manager.get_session() as session:
             for task_name in selected_tasks:
@@ -213,7 +217,7 @@ class DatabaseSeeder:
         """Generate task events over the specified time period."""
         print(f"⚡ Generating task events for last {hours_back} hours...")
 
-        end_time = datetime.now(timezone.utc)
+        end_time = datetime.now(UTC)
         start_time = end_time - timedelta(hours=hours_back)
 
         events_created = 0
@@ -226,7 +230,7 @@ class DatabaseSeeder:
                 total_executions = int(pattern["executions_per_hour"] * hours_back)
 
                 # Generate events spread across time period
-                for i in range(total_executions):
+                for _ in range(total_executions):
                     # Random timestamp within the period
                     random_offset = random.uniform(0, hours_back * 3600)
                     timestamp = start_time + timedelta(seconds=random_offset)
@@ -326,7 +330,7 @@ class DatabaseSeeder:
         """Generate daily statistics for tasks."""
         print(f"📊 Generating daily stats for last {days_back} days...")
 
-        end_date = datetime.now(timezone.utc).date()
+        end_date = datetime.now(UTC).date()
 
         with self.db_manager.get_session() as session:
             for task_name in task_names:
@@ -356,10 +360,14 @@ class DatabaseSeeder:
                         avg_runtime=pattern["avg_runtime"],
                         min_runtime=pattern["avg_runtime"] * 0.5,
                         max_runtime=pattern["avg_runtime"] * 2.0,
-                        first_execution=datetime.combine(stat_date, datetime.min.time()).replace(tzinfo=timezone.utc),
-                        last_execution=datetime.combine(stat_date, datetime.max.time()).replace(tzinfo=timezone.utc),
-                        created_at=datetime.now(timezone.utc),
-                        updated_at=datetime.now(timezone.utc),
+                        first_execution=datetime.combine(stat_date, datetime.min.time()).replace(
+                            tzinfo=UTC
+                        ),
+                        last_execution=datetime.combine(stat_date, datetime.max.time()).replace(
+                            tzinfo=UTC
+                        ),
+                        created_at=datetime.now(UTC),
+                        updated_at=datetime.now(UTC),
                     )
                     session.add(stats)
 
@@ -367,7 +375,9 @@ class DatabaseSeeder:
 
         print(f"✅ Created daily stats for {len(task_names)} tasks over {days_back} days")
 
-    def run(self, clear: bool = False, num_tasks: int = 10, hours_back: int = 24, days_back: int = 30):
+    def run(
+        self, clear: bool = False, num_tasks: int = 10, hours_back: int = 24, days_back: int = 30
+    ):
         """Run the full seeding process."""
         print("\n🌱 Starting database seeding...")
         print(f"   Tasks: {num_tasks}")
@@ -384,7 +394,7 @@ class DatabaseSeeder:
         self.seed_daily_stats(task_names, days_back)
 
         print("\n✨ Database seeding complete!")
-        print(f"   Visit http://localhost:3000/tasks to see the results")
+        print("   Visit http://localhost:3000/tasks to see the results")
 
 
 def main():
@@ -396,17 +406,14 @@ def main():
     parser.add_argument("--tasks", type=int, default=10, help="Number of tasks to create")
     parser.add_argument("--hours", type=int, default=24, help="Hours of event history")
     parser.add_argument("--days", type=int, default=30, help="Days of daily stats")
-    parser.add_argument("--db", type=str, default=None, help="Database URL (default: agent/kanchi.db)")
+    parser.add_argument(
+        "--db", type=str, default=None, help="Database URL (default: agent/kanchi.db)"
+    )
 
     args = parser.parse_args()
 
     seeder = DatabaseSeeder(args.db)
-    seeder.run(
-        clear=args.clear,
-        num_tasks=args.tasks,
-        hours_back=args.hours,
-        days_back=args.days
-    )
+    seeder.run(clear=args.clear, num_tasks=args.tasks, hours_back=args.hours, days_back=args.days)
 
 
 if __name__ == "__main__":

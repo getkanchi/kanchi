@@ -6,8 +6,8 @@
     :class="cn('p-0', computedSizeClasses, className)"
     @click="$emit('click', $event)"
   >
-    <component 
-      :is="icon" 
+    <component
+      :is="icon"
       :class="cn(iconClasses, { 'animate-spin': loading })"
     />
   </Button>

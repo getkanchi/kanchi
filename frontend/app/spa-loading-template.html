@@ -1,0 +1,45 @@
+<div class="kanchi-shell" data-testid="app-shell" role="status" aria-live="polite">
+  <style>
+    .kanchi-shell { position: fixed; inset: 0; z-index: 9999; background: hsl(0, 0%, 2%); color: hsl(0, 0%, 70%);
+      font: 14px/1.5 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    .kanchi-shell__bar { height: 56px; border-bottom: 1px solid hsl(0, 0%, 9%); background: hsl(0, 0%, 3%);
+      display: flex; align-items: center; padding: 0 24px; gap: 24px; }
+    .kanchi-shell__name { color: hsl(0, 0%, 93%); font-weight: 500; }
+    .kanchi-shell__nav { display: flex; gap: 16px; }
+    .kanchi-shell__nav span, .kanchi-shell__block { background: hsl(0, 0%, 8%); border-radius: 6px; }
+    .kanchi-shell__nav span { width: 64px; height: 12px; }
+    .kanchi-shell__main { max-width: 1536px; margin: 0 auto; padding: 24px 32px; }
+    .kanchi-shell__block { height: 40px; margin-bottom: 16px; animation: kanchi-shell-pulse 1.6s ease-in-out infinite; }
+    .kanchi-shell__block--tall { height: 240px; }
+    .kanchi-shell__text { margin: 0 0 16px; font-size: 13px; }
+    @keyframes kanchi-shell-pulse { 50% { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) { .kanchi-shell__block { animation: none; } }
+    html.light .kanchi-shell { background: hsl(0, 0%, 97%); color: hsl(0, 0%, 32%); }
+    html.light .kanchi-shell__bar { background: hsl(0, 0%, 100%); border-color: hsl(0, 0%, 88%); }
+    html.light .kanchi-shell__name { color: hsl(0, 0%, 9%); }
+    html.light .kanchi-shell__nav span, html.light .kanchi-shell__block { background: hsl(0, 0%, 91%); }
+  </style>
+  <script>
+    (function () {
+      try {
+        var theme = localStorage.getItem('kanchi-theme')
+        var light = theme === 'light' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches)
+        if (light) document.documentElement.classList.add('light')
+      } catch (e) { /* storage unavailable: keep the dark default */ }
+      setTimeout(function () {
+        var text = document.getElementById('kanchi-shell-text')
+        if (text) text.textContent = 'Still waiting for the Kanchi backend at ' + window.location.host + '. It may be starting or unreachable.'
+      }, 8000)
+    })()
+  </script>
+  <div class="kanchi-shell__bar">
+    <span class="kanchi-shell__name">Kanchi</span>
+    <div class="kanchi-shell__nav" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
+  <div class="kanchi-shell__main">
+    <p id="kanchi-shell-text" class="kanchi-shell__text">Connecting to Kanchi…</p>
+    <div class="kanchi-shell__block" aria-hidden="true"></div>
+    <div class="kanchi-shell__block" aria-hidden="true"></div>
+    <div class="kanchi-shell__block kanchi-shell__block--tall" aria-hidden="true"></div>
+  </div>
+</div>

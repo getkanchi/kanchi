@@ -9,7 +9,11 @@
           class="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-background-surface transition hover:border-primary-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-border"
         >
           <Avatar class="h-9 w-9">
-            <AvatarImage v-if="avatarSrc" :src="avatarSrc" :alt="currentUserName" />
+            <AvatarImage
+              v-if="avatarSrc"
+              :src="avatarSrc"
+              :alt="currentUserName"
+            />
             <AvatarFallback>{{ avatarFallback }}</AvatarFallback>
           </Avatar>
         </button>
@@ -20,8 +24,14 @@
       >
         <div class="flex items-center gap-3 px-4 pt-4 pb-3">
           <Avatar class="h-10 w-10">
-            <AvatarImage v-if="avatarSrc" :src="avatarSrc" :alt="currentUserName" />
-            <AvatarFallback class="text-sm">{{ avatarFallback }}</AvatarFallback>
+            <AvatarImage
+              v-if="avatarSrc"
+              :src="avatarSrc"
+              :alt="currentUserName"
+            />
+            <AvatarFallback class="text-sm">
+              {{ avatarFallback }}
+            </AvatarFallback>
           </Avatar>
           <div class="min-w-0">
             <p class="text-sm font-semibold text-text-primary truncate">
@@ -97,7 +107,10 @@
             rel="noreferrer"
             class="inline-flex"
           >
-            <Badge variant="outline" class="text-[11px] font-semibold px-2 py-1 gap-1 inline-flex items-center hover:bg-background-hover">
+            <Badge
+              variant="outline"
+              class="text-[11px] font-semibold px-2 py-1 gap-1 inline-flex items-center hover:bg-background-hover"
+            >
               {{ displayVersion }}
               <ArrowUpRight class="h-3.5 w-3.5" />
             </Badge>
@@ -112,9 +125,9 @@
 import { computed } from 'vue'
 import { ArrowUpRight, LogIn, LogOut } from 'lucide-vue-next'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
-import { Badge } from "~/components/ui/badge"
+import { Badge } from '~/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '~/components/ui/avatar'
-import EnvironmentSwitcher from "~/components/EnvironmentSwitcher.vue"
+import EnvironmentSwitcher from '~/components/EnvironmentSwitcher.vue'
 import ThemeToggle from '~/components/ThemeToggle.vue'
 import { useTheme } from '~/composables/useTheme'
 import { useAuthStore } from '~/stores/auth'
