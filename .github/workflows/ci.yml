@@ -1,0 +1,292 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  POETRY_VERSION: "2.1.3" # the version that wrote agent/poetry.lock
+
+jobs:
+  backend:
+    name: Backend (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: ${{ matrix.python }}
+          cache: poetry
+          cache-dependency-path: agent/poetry.lock
+      - name: Install dependencies
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction
+      - name: ruff check
+        run: poetry run ruff check . ../scripts
+      - name: ruff format --check
+        run: poetry run ruff format --check . ../scripts
+      - name: pytest
+        run: poetry run pytest
+
+  api-types:
+    # The frontend's API types are generated from the backend's schema; a route or model change
+    # without `npm run generate:api` fails here.
+    name: Generated API types are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: agent/poetry.lock
+      - name: Install backend dependencies
+        working-directory: agent
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction --without dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+      - name: npm run check:api
+        working-directory: frontend
+        run: npm run check:api
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - name: npm run generate
+        run: npm run generate
+        env:
+          NUXT_APP_BASE_URL: /ui/
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests (mocked API)
+        run: npm run test:e2e:mocked
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-mocked
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+
+  migrations:
+    # The owner supports SQLite, PostgreSQL and MySQL; every migration must run on all three.
+    name: Migrations, upgrade path, boot and backend tests (SQLite, PostgreSQL, MySQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kanchi
+          POSTGRES_PASSWORD: kanchi
+          POSTGRES_DB: kanchi
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kanchi"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_USER: kanchi
+          MYSQL_PASSWORD: kanchi
+          MYSQL_DATABASE: kanchi
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 2s --health-timeout 5s --health-retries 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: agent/poetry.lock
+      - name: Install dependencies
+        working-directory: agent
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction --extras "db-postgres db-mysql"
+      - name: SQLite
+        run: scripts/ci/smoke-database.sh "sqlite:///${RUNNER_TEMP}/kanchi.db"
+      - name: PostgreSQL with psycopg2 (postgresql://)
+        run: scripts/ci/smoke-database.sh "postgresql://kanchi:kanchi@127.0.0.1:5432/kanchi"
+      - name: PostgreSQL with psycopg 3 (postgresql+psycopg://)
+        run: |
+          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi -c "CREATE DATABASE kanchi_psycopg"
+          scripts/ci/smoke-database.sh "postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_psycopg"
+      - name: MySQL with PyMySQL (mysql+pymysql://)
+        run: scripts/ci/smoke-database.sh "mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi"
+      # Servers often run in the host's local time zone; Kanchi must not depend on it.
+      # Everything below runs against servers whose default zone is not UTC.
+      - name: Give the servers a time zone other than UTC
+        run: |
+          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi \
+            -c "CREATE DATABASE kanchi_tests" -c "CREATE DATABASE kanchi_upgrade" \
+            -c "ALTER DATABASE kanchi_tests SET timezone TO 'Asia/Kolkata'" \
+            -c "ALTER DATABASE kanchi_upgrade SET timezone TO 'America/New_York'"
+          mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL time_zone = '+05:30';
+            CREATE DATABASE kanchi_tests; GRANT ALL ON kanchi_tests.* TO 'kanchi'@'%';
+            CREATE DATABASE kanchi_upgrade; GRANT ALL ON kanchi_upgrade.* TO 'kanchi'@'%'"
+      # A database filled under the schema main ships, upgraded to head (timed, checked for
+      # lost rows and shifted timestamps, downgraded and upgraded again), then booted.
+      - name: Upgrade path with data on SQLite
+        run: |
+          url="sqlite:///${RUNNER_TEMP}/upgrade.db"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on PostgreSQL
+        run: |
+          url="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on MySQL
+        run: |
+          url="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      # The whole backend suite: the unit tests build their schema per test, and the
+      # migration, drift, concurrent-migration and API integration tests migrate the
+      # database KANCHI_TEST_DATABASE_URL names. Each gets a database of its own.
+      - name: Backend tests on PostgreSQL
+        working-directory: agent
+        run: |
+          KANCHI_TEST_DATABASE_URL="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_tests" poetry run pytest -q
+      - name: Backend tests on MySQL
+        working-directory: agent
+        run: |
+          KANCHI_TEST_DATABASE_URL="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_tests" poetry run pytest -q
+
+  docker-changes:
+    name: Detect Docker-relevant changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      docker: ${{ steps.diff.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          pattern='^(Dockerfile|\.dockerignore|agent/(poetry\.lock|pyproject\.toml)|frontend/(package-lock\.json|package\.json))$'
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE "$pattern"; then
+            echo "docker=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docker=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  docker:
+    name: Docker image (amd64) smoke test
+    needs: docker-changes
+    if: needs.docker-changes.outputs.docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build --platform linux/amd64 -t kanchi:ci .
+      - name: Run and request /api/health and /ui/
+        run: |
+          docker run -d --name kanchi -p 18765:8765 \
+            -e CELERY_BROKER_URL=redis://127.0.0.1:1/0 \
+            -e DATABASE_URL=sqlite:////tmp/kanchi.db \
+            kanchi:ci
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18765/api/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18765/api/health
+          echo
+          curl -fsS http://127.0.0.1:18765/ui/ | grep -q "__KANCHI_BACKEND_URLS__"
+          echo "UI served"
+      - name: Container log
+        if: always()
+        run: docker logs kanchi || true
+
+  e2e-sandbox:
+    # Real broker, worker, backend and frontend (scripts/local.py). Slow, so not on every PR.
+    name: Browser tests against the full sandbox
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Playwright browser and its system libraries
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: make test-e2e
+        run: make test-e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-sandbox
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+            .local/e2e/*.log
+          if-no-files-found: ignore

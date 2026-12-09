@@ -1,11 +1,20 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
-import type { TaskActionDetailDTO, TaskEventResponse } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
+import { isOlderEvent } from '~/utils/eventOrder'
+import type { TaskActionDetail, TaskEvent } from '../services/apiClient'
 
 const DEFAULT_LOOKBACK_HOURS = 24
 const MIN_LOOKBACK_HOURS = 1
 const LOOKBACK_HOURS_FALLBACK = DEFAULT_LOOKBACK_HOURS
+/**
+ * The most failed tasks the panel holds. The fetch asks the server for this many
+ * and live inserts keep the list at this size, so the count does not jump when
+ * failures arrive live and snap back at the next poll. A full list means "at
+ * least this many".
+ */
+export const FAILED_TASKS_LIMIT = 200
 
 function parseTimestamp(timestamp?: string | null): number | null {
   if (!timestamp) {
@@ -15,20 +24,30 @@ function parseTimestamp(timestamp?: string | null): number | null {
   return Number.isNaN(value) ? null : value
 }
 
+/** True when `event` is older than what is already known about its task. */
+function isOlder(event: TaskEvent, known: TaskEvent): boolean {
+  return isOlderEvent(event, known)
+}
+
 export const useFailedTasksStore = defineStore('failedTasks', () => {
   const apiService = useApiService()
 
-  const failedTasks = ref<TaskEventResponse[]>([])
+  const failedTasks = ref<TaskEvent[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** When the list last came from the backend; null until the first success. */
   const lastFetchedAt = ref<Date | null>(null)
+  /** Why the last fetch failed; null after a successful fetch. */
+  const fetchError = ref<RequestErrorInfo | null>(null)
   const lookbackHours = ref(DEFAULT_LOOKBACK_HOURS)
   const lookbackWindowMs = computed(() => lookbackHours.value * 60 * 60 * 1000)
 
   const totalFailedTasks = computed(() => failedTasks.value.length)
+  /** The list is full, so there may be more failures than it holds. */
+  const isTruncated = computed(() => failedTasks.value.length >= FAILED_TASKS_LIMIT)
   const latestFailedTask = computed(() => failedTasks.value[0] || null)
 
-  function sortTasks(tasks: TaskEventResponse[]): TaskEventResponse[] {
+  function sortTasks(tasks: TaskEvent[]): TaskEvent[] {
     return [...tasks].sort((a, b) => {
       const aTime = parseTimestamp(a.timestamp) ?? 0
       const bTime = parseTimestamp(b.timestamp) ?? 0
@@ -36,29 +55,16 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     })
   }
 
-  function setTasks(tasks: TaskEventResponse[]) {
-    failedTasks.value = sortTasks(tasks)
+  function setTasks(tasks: TaskEvent[]) {
+    failedTasks.value = sortTasks(tasks).slice(0, FAILED_TASKS_LIMIT)
   }
 
   function pruneExpired(referenceTime = Date.now()) {
     const cutoff = referenceTime - lookbackWindowMs.value
-    failedTasks.value = failedTasks.value.filter(task => {
+    failedTasks.value = failedTasks.value.filter((task) => {
       const timestamp = parseTimestamp(task.timestamp)
       return timestamp !== null && timestamp >= cutoff
     })
-  }
-
-  function upsertFailedTask(task: TaskEventResponse) {
-    if (!task.task_id) {
-      return
-    }
-
-    const existingIndex = failedTasks.value.findIndex(t => t.task_id === task.task_id)
-    const next = existingIndex >= 0
-      ? failedTasks.value.map((existing, idx) => (idx === existingIndex ? task : existing))
-      : [...failedTasks.value, task]
-
-    failedTasks.value = sortTasks(next)
   }
 
   function removeFailedTask(taskId?: string | null) {
@@ -70,18 +76,18 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
   function applyResolutionState(taskId: string, resolved: boolean, resolved_by?: string | null, resolved_at?: string | null) {
     const normalizedResolvedAt = resolved_at ? new Date(resolved_at).toISOString() : null
-    failedTasks.value = failedTasks.value.map(task => {
+    failedTasks.value = failedTasks.value.map((task) => {
       if (task.task_id !== taskId) return task
       return {
         ...task,
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean; resolved_by?: string | null; resolved_at?: string | null }
+      } as TaskEvent & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
-  function shouldExclude(task: TaskEventResponse): boolean {
+  function shouldExclude(task: TaskEvent): boolean {
     if (task.has_retries) {
       return true
     }
@@ -105,7 +111,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     lookbackHours.value = Math.max(MIN_LOOKBACK_HOURS, hours)
   }
 
-  async function fetchFailedTasks(options?: { hours?: number; limit?: number; includeRetried?: boolean }) {
+  async function fetchFailedTasks(options?: { hours?: number, limit?: number, includeRetried?: boolean }) {
     try {
       isLoading.value = true
       error.value = null
@@ -115,15 +121,17 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
       const response = await apiService.getRecentFailedTasks({
         hours: effectiveHours,
-        limit: options?.limit,
-        include_retried: options?.includeRetried ?? false
+        limit: options?.limit ?? FAILED_TASKS_LIMIT,
+        include_retried: options?.includeRetried ?? false,
       })
 
       const filtered = response.filter(task => !shouldExclude(task))
       setTasks(filtered)
       pruneExpired()
       lastFetchedAt.value = new Date()
+      fetchError.value = null
     } catch (err) {
+      fetchError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch failed tasks'
       throw err
     } finally {
@@ -139,7 +147,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
         taskId,
         true,
         response.resolved_by ?? resolvedBy ?? null,
-        response.resolved_at ?? new Date().toISOString()
+        response.resolved_at ?? new Date().toISOString(),
       )
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to resolve task'
@@ -158,53 +166,56 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     }
   }
 
-  function updateFromLiveEvent(event: TaskEventResponse) {
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
-
-    if (!matchesEnvironment(event, environmentStore.activeEnvironment)) {
-      return
-    }
-
-    const eventType = event.event_type
-
-    if (eventType === 'task-failed') {
-      if (shouldExclude(event)) {
-        removeFailedTask(event.task_id)
-        return
+  /**
+   * Apply one batch of live task events (environment already filtered). Each
+   * event is its task's latest state, and intermediate events may have been
+   * coalesced away, so membership follows state, not event counts: a task is
+   * listed while its latest event is a failure it was not retried or rerun
+   * from, and leaves when a newer event shows it moved on.
+   */
+  function applyLiveEvents(batch: TaskEvent[]) {
+    if (!batch.length) return
+    const cutoff = Date.now() - lookbackWindowMs.value
+    let list = failedTasks.value
+    let changed = false
+    for (const event of batch) {
+      if (!event.task_id) continue
+      const index = list.findIndex(task => task.task_id === event.task_id)
+      if (event.event_type === 'task-failed' && !shouldExclude(event)) {
+        const timestamp = parseTimestamp(event.timestamp)
+        if (timestamp === null || timestamp < cutoff) continue
+        list = index >= 0 ? list.map((task, i) => (i === index ? event : task)) : [...list, event]
+        changed = true
+      } else if (index >= 0 && !isOlder(event, list[index]!)) {
+        list = list.filter((_, i) => i !== index)
+        changed = true
       }
-
-      const timestamp = parseTimestamp(event.timestamp)
-      if (timestamp === null) {
-        return
-      }
-
-      const cutoff = Date.now() - lookbackWindowMs.value
-      if (timestamp < cutoff) {
-        return
-      }
-
-      upsertFailedTask(event)
-      pruneExpired()
-      return
     }
-
-    if (eventType === 'task-retried' || eventType === 'task-succeeded') {
-      removeFailedTask(event.task_id)
-      return
-    }
+    if (!changed) return
+    failedTasks.value = sortTasks(list).slice(0, FAILED_TASKS_LIMIT)
+    pruneExpired()
   }
 
-  function updateFromTaskAction(action: TaskActionDetailDTO) {
-    if (action.action_type !== 'rerun' || !Array.isArray(action.items)) {
-      return
-    }
+  function updateFromLiveEvent(event: TaskEvent) {
+    applyLiveEvents([event])
+  }
 
-    for (const item of action.items) {
-      if (item.outcome === 'created') {
-        removeFailedTask(item.original_task_id)
+  /** A rerun created from a failed task takes it off the list (the rerun is a new task). */
+  function applyTaskActions(actions: TaskActionDetail[]) {
+    const rerunOf = new Set<string>()
+    for (const action of actions) {
+      if (action.action_type !== 'rerun') continue
+      for (const item of action.items) {
+        if (item.outcome === 'created') rerunOf.add(item.original_task_id)
       }
     }
+    if (!rerunOf.size) return
+    const next = failedTasks.value.filter(task => !rerunOf.has(task.task_id))
+    if (next.length !== failedTasks.value.length) failedTasks.value = next
+  }
+
+  function updateFromTaskAction(action: TaskActionDetail) {
+    applyTaskActions([action])
   }
 
   return {
@@ -212,14 +223,18 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     isLoading,
     error,
     lastFetchedAt,
+    fetchError,
     lookbackHours,
 
     totalFailedTasks,
+    isTruncated,
     latestFailedTask,
 
     fetchFailedTasks,
     setLookbackHours,
+    applyLiveEvents,
     updateFromLiveEvent,
+    applyTaskActions,
     updateFromTaskAction,
     pruneExpired,
     removeFailedTask,

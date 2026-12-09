@@ -1,17 +1,24 @@
-import { defineStore } from 'pinia'
+import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { storeToRefs } from 'pinia'
 import { useAuthStore } from './auth'
 import { useTasksStore } from './tasks'
 import { useWorkersStore } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
+import { useEnvironmentStore } from './environment'
 import { useBackendUrls } from '~/composables/useBackendUrls'
+import { matchesEnvironment } from '~/composables/useEnvironmentMatcher'
+import { DEFAULT_LIVENESS, LiveConnection, type ConnectionStatus, type SocketLike } from '~/utils/liveConnection'
+import { LiveSession, toLiveEnvironment, type ApplyContext, type LivePhase, type LoadReason } from '~/utils/liveSession'
+import type { TaskEvent, TaskProgressEvent } from '~/services/apiClient'
+import type { LiveEvent, TaskActionEvent, TaskStepsEvent, WorkerEvent } from '~/types/live'
 
-export interface WebSocketMessage {
-  type: string
-  [key: string]: any
+export interface ConnectionInfo {
+  status: string
+  timestamp: string
+  message: string
+  total_connections: number
 }
 
 function normalizeWebSocketUrl(url: string): string {
@@ -21,250 +28,248 @@ function normalizeWebSocketUrl(url: string): string {
   if (url.startsWith('http://')) {
     return `ws://${url.slice(7)}`
   }
+  if (url.startsWith('/') && typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${protocol}//${window.location.host}${url}`
+  }
   return url
 }
 
-function appendWebSocketToken(url: string, token: string): string {
-  const separator = url.includes('?') ? '&' : '?'
-  return `${url}${separator}token=${encodeURIComponent(token)}`
-}
+/** Fetch what a page shows from REST; the stream is buffered until every loader settles. */
+export type LoadHandler = (info: { reason: LoadReason }) => unknown
 
-export interface ConnectionInfo {
-  status: string
-  timestamp: string
-  message: string
-  total_connections: number
-}
-
+/**
+ * The live event stream (docs/websocket-protocol.md). `utils/liveConnection.ts`
+ * keeps one socket open, `utils/liveSession.ts` speaks the protocol on it, and
+ * this store connects both to the stores:
+ *
+ * - Pages register what they show with `onLoad`. Loaders run after every
+ *   (re)connect, after the server's `resync` and after an environment change,
+ *   while incoming events are buffered; the buffer is applied once they settle.
+ * - Each frame's events are applied with one update per store.
+ * - The server filters by the active environment (protocol 2); on protocol 1
+ *   this store filters task and worker events itself.
+ * - The stream is never paused: whether the task table follows it is the tasks
+ *   store's own setting (`isLiveMode`), so pausing the table never freezes
+ *   worker status, the failed and orphaned panels or rerun progress.
+ */
 export const useWebSocketStore = defineStore('websocket', () => {
   const tasksStore = useTasksStore()
   const workersStore = useWorkersStore()
   const orphanTasksStore = useOrphanTasksStore()
   const failedTasksStore = useFailedTasksStore()
   const taskActionsStore = useTaskActionsStore()
+  const environmentStore = useEnvironmentStore()
 
-  const ws = ref<WebSocket | null>(null)
-  const isConnected = ref(false)
-  const isConnecting = ref(false)
+  const status = ref<ConnectionStatus>('idle')
   const connectionInfo = ref<ConnectionInfo | null>(null)
-  const error = ref<string | null>(null)
-  const reconnectAttempts = ref(0)
-  const maxReconnectAttempts = 5
-  const reconnectDelay = ref(1000)
+  /** When the socket last became open. */
+  const connectedAt = ref<Date | null>(null)
+  /** When the socket was last lost (null while open or never opened). */
+  const disconnectedAt = ref<Date | null>(null)
+  const lastMessageAt = ref<Date | null>(null)
+  const hasEverConnected = ref(false)
+  /** The protocol version of the current connection; null until negotiated. */
+  const protocol = ref<1 | 2 | null>(null)
+  const phase = ref<LivePhase>('closed')
 
-  const clientFilters = ref<Record<string, any>>({})
-  const clientMode = ref<'live' | 'static'>('live')
+  const isConnected = computed(() => status.value === 'open')
+  const isConnecting = computed(() => status.value === 'connecting' || status.value === 'authenticating')
 
   const authStore = useAuthStore()
   const { authEnabled, isAuthenticated, accessToken, configLoading } = storeToRefs(authStore)
 
-  const canReconnect = computed(() =>
-    reconnectAttempts.value < maxReconnectAttempts
-  )
+  const loadHandlers = new Set<LoadHandler>()
+  const taskEventHandlers = new Set<(events: TaskEvent[]) => void>()
+
+  /**
+   * Run `handler` whenever what is shown must be fetched again: after every
+   * (re)connect, a resync or an environment change. Return a promise to hold
+   * live events back until the fetch is done. Returns an unregister function.
+   */
+  function onLoad(handler: LoadHandler) {
+    loadHandlers.add(handler)
+    return () => {
+      loadHandlers.delete(handler)
+    }
+  }
+
+  /** Run `handler` with each batch of task-* events (a page that shows one task listens here). */
+  function onTaskEvents(handler: (events: TaskEvent[]) => void) {
+    taskEventHandlers.add(handler)
+    return () => {
+      taskEventHandlers.delete(handler)
+    }
+  }
+
+  async function runLoaders(reason: LoadReason) {
+    await Promise.allSettled([...loadHandlers].map(handler => Promise.resolve().then(() => handler({ reason }))))
+  }
+
+  function applyEvents(events: LiveEvent[], { filterLocally }: ApplyContext) {
+    const environment = environmentStore.activeEnvironment
+    const tasks: TaskEvent[] = []
+    const workers: WorkerEvent[] = []
+    const progress: Array<TaskProgressEvent | TaskStepsEvent> = []
+    const actions: TaskActionEvent[] = []
+
+    for (const item of events) {
+      switch (item.kind) {
+        case 'task':
+          if (filterLocally && !matchesEnvironment(item.event, environment)) break
+          tasks.push(item.event)
+          break
+        case 'worker':
+          if (filterLocally && !matchesEnvironment({ hostname: item.event.hostname }, environment)) break
+          workers.push(item.event)
+          break
+        case 'progress':
+        case 'steps':
+          progress.push(item.event)
+          break
+        case 'action':
+          actions.push(item.event)
+          break
+      }
+    }
+
+    if (tasks.length) {
+      tasksStore.applyLiveEvents(tasks)
+      orphanTasksStore.applyLiveEvents(tasks)
+      failedTasksStore.applyLiveEvents(tasks)
+      taskActionsStore.applyTaskLifecycleEvents(tasks)
+      for (const handler of taskEventHandlers) {
+        try {
+          handler(tasks)
+        } catch (err) {
+          console.error('[WebSocket] task event handler failed:', err)
+        }
+      }
+    }
+    if (progress.length) tasksStore.applyProgressEvents(progress)
+    if (actions.length) {
+      taskActionsStore.applyLiveEvents(actions)
+      failedTasksStore.applyTaskActions(actions)
+    }
+    if (workers.length) workersStore.applyLiveEvents(workers)
+  }
+
+  const connection = new LiveConnection({
+    url: () => normalizeWebSocketUrl(useBackendUrls().wsUrl),
+    authRequired: () => authEnabled.value,
+    token: () => accessToken.value,
+    // The DOM WebSocket's handler types are narrower than SocketLike's; the shapes match.
+    createSocket: url => new WebSocket(url) as unknown as SocketLike,
+    onMessage: (message) => {
+      lastMessageAt.value = new Date()
+      if (typeof message === 'object' && message !== null && (message as { status?: unknown }).status === 'connected') {
+        connectionInfo.value = message as ConnectionInfo
+      }
+      session.receive(message)
+    },
+    onStatus: (next) => {
+      const previous = status.value
+      status.value = next
+      if (next === 'open') {
+        connectedAt.value = new Date()
+        disconnectedAt.value = null
+      } else {
+        if (previous === 'open') disconnectedAt.value = new Date()
+        session.disconnected()
+      }
+    },
+    onConnected: (info) => {
+      hasEverConnected.value = true
+      session.connected(info)
+    },
+    onUnauthorized: async () => {
+      if (authStore.refreshToken) {
+        await authStore.refreshTokens()
+      }
+    },
+  })
+
+  const session = new LiveSession({
+    send: message => connection.send(message),
+    setLiveness: liveness => connection.setLiveness(liveness),
+    environment: () => toLiveEnvironment(environmentStore.activeEnvironment),
+    load: runLoaders,
+    apply: applyEvents,
+    onState: (state) => {
+      protocol.value = state.protocol
+      phase.value = state.phase
+    },
+    v1Liveness: DEFAULT_LIVENESS,
+    warn: (message, detail) => console.warn(message, detail),
+  })
 
   function connect() {
-    if (isConnected.value || isConnecting.value) {
-      return
-    }
-
-    if (authEnabled.value && !isAuthenticated.value) {
-      return
-    }
-
-    try {
-      isConnecting.value = true
-      error.value = null
-
-      const { wsUrl: configuredWsUrl } = useBackendUrls()
-      let wsUrl = normalizeWebSocketUrl(configuredWsUrl)
-
-      if (authEnabled.value && accessToken.value) {
-        wsUrl = appendWebSocketToken(wsUrl, accessToken.value)
-      }
-
-      ws.value = new WebSocket(wsUrl)
-
-      ws.value.onopen = () => {
-        isConnected.value = true
-        isConnecting.value = false
-        reconnectAttempts.value = 0
-        reconnectDelay.value = 1000
-
-        sendMessage({ type: 'ping' })
-        sendMessage({ type: 'set_mode', mode: clientMode.value })
-      }
-
-      ws.value.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data)
-          handleMessage(message)
-        } catch (err) {
-          console.error('Failed to parse WebSocket message:', err)
-        }
-      }
-
-      ws.value.onclose = () => {
-        isConnected.value = false
-        isConnecting.value = false
-
-        if (canReconnect.value) {
-          setTimeout(() => {
-            reconnectAttempts.value++
-            reconnectDelay.value *= 2
-            connect()
-          }, reconnectDelay.value)
-        }
-      }
-
-      ws.value.onerror = (err) => {
-        error.value = 'WebSocket connection error'
-        console.error('WebSocket error:', err)
-      }
-
-    } catch (err) {
-      isConnecting.value = false
-      error.value = err instanceof Error ? err.message : 'Failed to connect'
-    }
+    connection.start()
   }
 
   function disconnect() {
-    if (ws.value) {
-      ws.value.close()
-      ws.value = null
-    }
-    isConnected.value = false
-    isConnecting.value = false
-    reconnectAttempts.value = maxReconnectAttempts
+    connection.stop()
   }
 
-  function sendMessage(message: WebSocketMessage) {
-    if (isConnected.value && ws.value) {
-      ws.value.send(JSON.stringify(message))
-    }
-  }
-
-  function handleMessage(message: any) {
-    const messageType = message.type
-    if (messageType) {
-      switch (messageType) {
-        case 'connection':
-          connectionInfo.value = message
-          break
-
-        case 'pong':
-          break
-
-        case 'subscription_response':
-          break
-
-        case 'mode_changed':
-          if (message.mode) {
-            clientMode.value = message.mode
-          }
-          break
-
-        case 'stored_events_sent':
-          break
-
-        default:
-          console.warn('Unknown response type:', messageType, message)
-      }
-      return
-    }
-
-    const eventType = message.event_type
-    if (eventType) {
-      if (clientMode.value === 'live') {
-        if (eventType.startsWith('task-')) {
-          tasksStore.handleLiveEvent(message)
-          orphanTasksStore.updateFromLiveEvent(message)
-          failedTasksStore.updateFromLiveEvent(message)
-          taskActionsStore.handleTaskLifecycleEvent(message)
-        }
-        else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
-          tasksStore.handleProgressLiveEvent(message)
-        }
-        else if (eventType === 'kanchi-task-action') {
-          taskActionsStore.handleLiveEvent(message)
-          failedTasksStore.updateFromTaskAction(message)
-        }
-        else if (eventType.startsWith('worker-')) {
-          workersStore.updateFromLiveEvent(message)
-        }
-      }
+  /** Try now instead of waiting for the next scheduled retry. */
+  function reconnect() {
+    if (status.value === 'idle') {
+      connection.start()
     } else {
-      console.warn('Unknown message type:', messageType, message)
+      connection.nudge()
     }
   }
 
-  function subscribe(filters: Record<string, any> = {}) {
-    clientFilters.value = filters
-    sendMessage({
-      type: 'subscribe',
-      filters
-    })
-  }
-
-  function setMode(mode: 'live' | 'static') {
-    clientMode.value = mode
-    if (isConnected.value) {
-      sendMessage({
-        type: 'set_mode',
-        mode
-      })
-    }
-  }
-
-  function getStoredEvents(limit = 1000) {
-    sendMessage({
-      type: 'get_stored',
-      limit
-    })
-  }
-
-  function ping() {
-    sendMessage({ type: 'ping' })
-  }
-
-  if (process.client) {
-    watch([authEnabled, isAuthenticated, accessToken], () => {
-      if (configLoading.value) {
-        return
-      }
-
-      if (!authEnabled.value) {
-        if (!isConnected.value) {
-          connect()
-        }
-        return
-      }
-
-      if (isAuthenticated.value) {
-        disconnect()
-        connect()
+  if (import.meta.client) {
+    watch([configLoading, authEnabled, isAuthenticated], () => {
+      if (configLoading.value) return
+      if (!authEnabled.value || isAuthenticated.value) {
+        connection.start()
       } else {
-        disconnect()
+        connection.stop()
       }
     }, { immediate: true })
+
+    // A refreshed token needs no new socket (the server checked the token when
+    // the socket opened), but one the server refused should be retried now.
+    watch(accessToken, () => {
+      if (status.value === 'unauthorized') connection.nudge()
+    })
+
+    // The server filters by environment: tell it, and refetch once it has switched.
+    // Without a connection there is nothing to switch; refetch right away.
+    watch(
+      () => {
+        const environment = environmentStore.activeEnvironment
+        return JSON.stringify([environment?.id ?? null, toLiveEnvironment(environment)])
+      },
+      () => {
+        if (!session.environmentChanged()) void runLoaders('environment')
+      },
+    )
+
+    window.addEventListener('online', () => connection.nudge())
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) connection.nudge()
+    })
   }
 
   return {
+    status,
     isConnected,
     isConnecting,
     connectionInfo,
-    error,
-    reconnectAttempts,
-    clientFilters,
-    clientMode,
-
-    canReconnect,
+    connectedAt,
+    disconnectedAt,
+    lastMessageAt,
+    hasEverConnected,
+    protocol,
+    phase,
 
     connect,
     disconnect,
-    sendMessage,
-    subscribe,
-    setMode,
-    getStoredEvents,
-    ping,
+    reconnect,
+    onLoad,
+    onTaskEvents,
   }
 })

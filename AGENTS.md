@@ -1,274 +1,231 @@
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+# AGENTS.md
 
-## Project Overview
+Kanchi monitors Celery: a FastAPI backend (`agent/`) consumes Celery events from the broker,
+stores them with SQLAlchemy and pushes them to the browser over a WebSocket; a Nuxt 4 SPA
+(`frontend/`) is the UI. In production one process serves the API, `/ws` and the built UI at `/ui/`.
 
-Kanchi is a Celery task monitoring system with a Python FastAPI backend and Nuxt.js frontend. The backend monitors Celery events via message broker and provides real-time WebSocket updates to the frontend.
+Frontend conventions and commands are in [`frontend/AGENTS.md`](frontend/AGENTS.md).
 
-## Development Commands
+## How to verify a change
 
-### Quick Start (from root directory)
+Run these from the repository root before you commit. Times are for a warm machine.
+
+| What changed | Command | Time |
+|---|---|---|
+| Anything | `make check` (ruff check, ruff format --check, frontend lint and typecheck, generated API types current) | ~40 s |
+| Anything | `make test` (backend pytest, frontend unit tests) | ~15 s |
+| Backend only | `make test-backend` and `make check-backend` | ~5 s |
+| A single backend test | `cd agent && .venv/bin/pytest tests/unit/test_retry_chain.py -k chain` | ~2 s |
+| UI behaviour | `make e2e` (Playwright against a mocked API, starts its own dev server, no Docker) | ~1 min |
+| Ingest, auth, anything end to end | `make test-e2e` (real Redis, worker, backend and UI; needs Docker or a local `redis-server`) | ~1–3 min |
+| Migrations or SQL | `scripts/ci/smoke-database.sh "sqlite:////tmp/k.db"`, and the same with a PostgreSQL and a MySQL URL if you have them | ~10 s each |
+| SQL in a service, models, migrations | `cd agent && KANCHI_TEST_DATABASE_URL=postgresql+psycopg://... .venv/bin/pytest` (or `mysql+pymysql://...`) runs the whole backend suite on that database: the unit tests instead of in-memory SQLite, and the migration, drift and API integration tests instead of their own SQLite files. Use an empty scratch database; the tests drop every table in it | ~30–90 s |
+| A migration on a database with data | `agent/.venv/bin/python scripts/ci/upgrade-path.py URL --events 20000` builds the schema `main` ships, fills every table, upgrades with timings, checks rows and timestamp instants, downgrades and upgrades again. Empty database, or `--reset` | ~5–60 s |
+| Types (informational) | `cd agent && .venv/bin/mypy .` | ~5 s |
+
+- `make` uses `agent/.venv` when it exists, otherwise `poetry run`.
+- **mypy does not gate anything yet.** Baseline: **131 errors in 40 files** (1 December 2026).
+  The models are typed (`Mapped[...]`), so most of what remains is real: nullable columns used
+  without a `None` check, and untyped helpers. Do not add new errors in code you touch.
+- CI (`.github/workflows/ci.yml`) runs the backend checks on Python 3.11 and 3.12, the frontend
+  checks, migrations plus a boot on SQLite, PostgreSQL (psycopg2 and psycopg 3) and MySQL
+  (PyMySQL), a Docker build when Docker inputs change, and `make test-e2e` on pushes to `main`.
+- To see a change in the running app, use `make local` (below) and open `http://127.0.0.1:13000/ui/`.
+
+## Setup
+
+Python 3.11+ (3.12 recommended, see `.python-version`) and Node 26 (`.nvmrc`).
+
 ```bash
-# Start both backend and frontend in development mode
-make dev
+# Backend, with uv (no Poetry needed)
+cd agent
+uv venv --python 3.12 .venv
+uvx --from poetry==2.1.3 --with poetry-plugin-export==1.9.0 poetry export --with dev --extras db-postgres --extras db-mysql --without-hashes -o /tmp/kanchi-req.txt
+uv pip sync --python .venv/bin/python /tmp/kanchi-req.txt
 
-# View unified logs (backend and frontend)
-make logs
+# Backend, with Poetry (uses agent/.venv if it exists)
+cd agent && poetry install --extras "db-postgres db-mysql"
 
-# Start backend only
-make backend
-
-# Start frontend only
-make frontend
+# Frontend
+cd frontend && npm ci
 ```
 
-### Backend (from `agent/` directory)
+Dependencies are locked in `agent/poetry.lock` (written by Poetry 2.1.3) and
+`frontend/package-lock.json`. Change them with Poetry and npm, never by hand.
+
+## Run
+
+| Command | What you get |
+|---|---|
+| `make local` | Isolated sandbox: Redis in Docker, a Celery worker, backend and frontend with hot reload, a local OAuth provider, sample tasks. UI `http://127.0.0.1:13000/ui/`, API port 18765, data and logs in `.local/dev/`. Needs uv, Node, and Redis from Docker or a local `redis-server` (used when Docker is not installed, or when `KANCHI_LOCAL_REDIS_SERVER` names the binary). |
+| `make local-tasks` | Submit more sample tasks to the running sandbox. |
+| `make dev` | Backend and frontend with hot reload against your own broker (`CELERY_BROKER_URL`). UI `http://127.0.0.1:3000/ui/`, API `:8765`. Override with `API_PORT=` and `UI_PORT=`. Uses `agent/kanchi.db` unless you set `DATABASE_URL`. |
+| `make backend` / `make frontend` | One half of `make dev`. |
+| `make build-ui` | Build the SPA into `agent/ui/`, which the backend serves at `/ui/`. |
+| `cd agent && .venv/bin/python app.py` | The production entry point (no reload). It reads only environment variables, no flags. |
+
+When you run the app yourself, set a scratch `DATABASE_URL` and non-default ports.
+The backend starts without a reachable broker: the monitor thread keeps retrying and the API answers.
+
+Endpoints: API `/api/*`, health `/api/health`, WebSocket `/ws`, UI `/ui/`, OpenAPI `/docs`,
+Prometheus `/metrics`.
+
+## Repository map
+
+```
+agent/                     backend (a flat set of modules, not a package; pytest and alembic run from here)
+  app.py                   create_app(), lifespan startup, /api/health; `python app.py` starts uvicorn
+  main.py                  legacy entry point; its --broker/--host/--port flags do not reach the app
+  config.py                Config dataclass, every environment variable (table below)
+  database.py              SQLAlchemy models (typed Mapped style) and DatabaseManager
+  models.py                Pydantic models for the API and events
+  monitor.py               CeleryEventMonitor: event receiver thread with reconnects; hands events
+                           to the ingest pipeline
+  ingest_pipeline.py       bounded queue and the one writer thread (batches, backpressure, retries)
+  ingest_supervisor.py     starts and stops ingest; the leader lock (one ingesting process)
+  ingest_rules.py          event time (Celery's clock) and state precedence
+  event_handler.py         process_batch: one transaction per batch, then broadcasts and workflows
+  connection_manager.py    WebSocket clients and broadcasting
+  worker_health_monitor.py marks workers offline
+  api/                     one router factory per resource: create_router(app_state)
+  services/                business logic; workflow_engine.py and workflow_executor.py run automations;
+                           ingest_service.py writes a batch of events (services on that path do
+                           not commit)
+  security/                auth manager, tokens, auth dependencies, security headers and CSP,
+                           CORS/WebSocket origins, login rate limit, start-up exposure warnings
+  alembic/versions/        migrations (run automatically at startup)
+  tests/unit/              service-level tests on in-memory SQLite (create_all)
+  tests/integration/       HTTP through create_app() and alembic upgrade head on a temp SQLite file
+  seed_database.py         demo data (`make seed`)
+frontend/                  Nuxt 4 SPA; see frontend/AGENTS.md
+scripts/local.py           the sandbox behind make local / make test-e2e (scripts/local/ holds its parts)
+scripts/ci/                scripts CI runs, usable locally
+scripts/test-celery-app/   heavier RabbitMQ + Redis + 3 workers load generator (its own Makefile)
+k8s-manifests/             example Kubernetes manifests
+ruff.toml                  lint and format settings for all Python in the repo
+```
+
+## Backend facts that matter when you change code
+
+- **SQLAlchemy is synchronous** (`create_engine`, `Session`). Most routes are plain `def` functions
+  that FastAPI runs in a thread pool. SQLite uses `NullPool`, a new connection per session.
+- **Three databases must keep working:** SQLite (default), PostgreSQL and MySQL. Avoid
+  dialect-specific SQL, or branch on the dialect for all three. Every schema change needs an Alembic
+  migration in the same commit as the model change: `tests/integration/test_migrations.py` migrates
+  a fresh database and fails on any difference from the models (types, nullability, server
+  defaults, indexes, constraints), and `alembic check` reports none. It runs on SQLite, and CI
+  runs it on PostgreSQL and MySQL too. Alembic does not compare a MySQL `DATETIME`'s precision
+  or a collation only one side names; `tests/integration/test_timestamp_storage.py` and
+  `tests/integration/test_identifier_collation.py` check those.
+- **Use the column types in `database.py`, not the plain ones:** `UTCDateTime()` for timestamps
+  (`DATETIME(6)` on MySQL, whose `DATETIME` rounds to the second), `LONG_TEXT` for text
+  (`MEDIUMTEXT` on MySQL, whose `TEXT` holds 64 KB), `DOUBLE_FLOAT` for floats (MySQL's `FLOAT` is
+  single precision), and `CurrentTimestamp()` as a timestamp server default. Create engines with
+  `create_database_engine()`: it pins PostgreSQL and MySQL sessions to UTC and writes JSON
+  without escaping non-ASCII text.
+- **Identifiers are `exact_string(n)`, text for people is `String(n)` or `LONG_TEXT`.** MySQL's
+  default collation compares case- and accent-insensitively (`'Foo' = 'foo'`); SQLite and
+  PostgreSQL do not. `exact_string` gives MySQL a binary collation (`utf8mb4_0900_bin`), so task
+  ids and names, hosts, queues, states, keys and foreign keys compare exactly everywhere. Use
+  `ilike` to search; plain `like` is case-insensitive only on SQLite. An insert that may meet a
+  row the database already holds uses `insert_ignoring_duplicates()`.
+- **Configuration is read when `config` is first imported.** Most `Config` fields are frozen at
+  import; `Config.from_env()` does not re-read them. In tests, construct `Config(...)` explicitly
+  (see `tests/integration/test_api_smoke.py`), and run migrations in a subprocess with
+  `DATABASE_URL` set (see `tests/integration/conftest.py`): `alembic/env.py` ignores the URL it is
+  given and uses `Config`, so an in-process run would migrate the default `agent/kanchi.db`.
+- **Global state:** `app.app_state` holds the database manager, monitor, connection manager and
+  workflow engine; routers read it at request time. Each router defines its own `get_db` inside
+  `create_router`, so `app.dependency_overrides` cannot replace it; set `app_state` attributes instead.
+- **TestClient without `with`** skips the lifespan, so no monitor or scheduler threads start.
+- Never edit `agent/kanchi.db` (a developer's local database) or anything under `.local/`.
+
+## Migrations
+
 ```bash
-# Run the backend server (recommended)
-poetry run python app.py
-
-# Alternative legacy entry point
-poetry run python main.py
-
-# Run with custom broker
-poetry run python app.py --broker amqp://guest:guest@localhost:5672//
-
-# Development with auto-reload
-poetry run python main.py --reload
-
-# Linting and formatting
-poetry run black .
-poetry run ruff check .
-poetry run mypy .
-
-# Database migrations (Alembic)
-poetry run alembic current              # Check current migration version
-poetry run alembic upgrade head         # Apply all pending migrations
-poetry run alembic revision --autogenerate -m "Description"  # Create new migration
+cd agent
+DATABASE_URL=sqlite:////tmp/scratch.db .venv/bin/alembic upgrade head
+DATABASE_URL=sqlite:////tmp/scratch.db .venv/bin/alembic revision --autogenerate -m "add x"
+.venv/bin/alembic current
 ```
 
-### Frontend (from `frontend/` directory)
-```bash
-# Development server
-npm run dev
+Then run `scripts/ci/smoke-database.sh` on a fresh database (PostgreSQL and MySQL too if you can),
+and `scripts/ci/upgrade-path.py` for a migration that rewrites a table: it reports how long each
+migration takes on a filled database. Every start runs the migrations under a lock (a PostgreSQL
+advisory lock, MySQL `GET_LOCK`, a `<file>.migration-lock` file lock on SQLite), so concurrent
+starts wait for each other.
 
-# Build for production
-npm run build
+## API types for the frontend
 
-# Preview production build
-npm run preview
+After changing a route or response model, regenerate the frontend types:
+`cd frontend && npm run generate:api`. It builds the schema from `create_app()` in `agent/.venv`
+(or Poetry), so no server is needed. `npm run check:api` fails when the committed types are out of
+date. Never edit `frontend/app/src/types/` by hand.
 
-# Generate static site
-npm run generate
+## Environment variables (agent/config.py)
 
-# Regenerate types from backend OpenAPI
-npx swagger-typescript-api generate -p http://localhost:8765/openapi.json -o app/src/types -n api.ts --modular
-```
+| Variable | Default | Meaning |
+|---|---|---|
+| `CELERY_BROKER_URL` | `amqp://guest:guest@localhost:5672//` | Broker the monitor reads events from (RabbitMQ or Redis). |
+| `DATABASE_URL` | `sqlite:///kanchi.db` (relative to the working directory) | `sqlite:///path`, `postgresql://` (psycopg2), `postgresql+psycopg://` (psycopg 3) or `mysql+pymysql://`. |
+| `WS_HOST` | `localhost` | Bind address of `python app.py` (the image sets `0.0.0.0`). |
+| `WS_PORT` | `8765` | Port of `python app.py`. |
+| `DEVELOPMENT_MODE` | `false` | `true`/`1`/`yes`: truncate and write backend and frontend logs to `LOG_FILE`; enables `POST /api/logs/frontend`. |
+| `LOG_LEVEL` | `INFO` | Python log level. |
+| `LOG_FILE` | `kanchi.log` | Unified log file in development mode, relative to the working directory. |
+| `FRONTEND_DIST_DIR` | `agent/ui` | Built SPA served at `/ui/`; skipped if the directory is missing. |
+| `NUXT_PUBLIC_API_URL` | empty (same origin) | API base URL injected into the served UI. |
+| `NUXT_PUBLIC_WS_URL` | `/ws` | WebSocket URL injected into the served UI. |
+| `NUXT_PUBLIC_FRONTEND_URL` | `/ui` | UI base URL injected into the served UI. |
+| `KANCHI_ROOT_PATH` | empty | Public path prefix behind a reverse proxy, e.g. `/kanchi`; becomes the ASGI root path. |
+| `ASGI_ROOT_PATH` | empty | Root path used when `KANCHI_ROOT_PATH` is empty. |
+| `NUXT_PUBLIC_URL_PREFIX` | empty | Legacy public prefix for UI assets; root path when the two above are empty. |
+| `ALLOWED_ORIGINS` | empty, meaning every origin | Comma-separated origins allowed to call the API from a browser (CORS). |
+| `ALLOWED_HOSTS` | empty, meaning no host check | Comma-separated `Host` header allow-list. |
+| `CORS_ALLOW_CREDENTIALS` | `true` | CORS `allow_credentials`. |
+| `AUTH_ENABLED` | `false` | Require sign-in for the API, WebSocket and API docs. Off on a non-loopback `WS_HOST` logs a start-up warning. |
+| `AUTH_BASIC_ENABLED` | `false` | Username and password sign-in. |
+| `BASIC_AUTH_USERNAME` | unset | Basic auth user. |
+| `BASIC_AUTH_PASSWORD_HASH` | unset | `pbkdf2_sha256$<iterations>$<salt>$<base64 hash>` (README shows how to make one). |
+| `BASIC_AUTH_PASSWORD` | unset | Plain-text password; local testing only. |
+| `AUTH_GOOGLE_ENABLED` / `AUTH_GITHUB_ENABLED` | `false` | OAuth providers. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | Google OAuth app. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | unset | GitHub OAuth app. |
+| `GOOGLE_OAUTH_SCOPES` | `openid,email,profile` | Requested Google scopes. |
+| `GITHUB_OAUTH_SCOPES` | `read:user,user:email` | Requested GitHub scopes. |
+| `OAUTH_REDIRECT_BASE_URL` | unset (OAuth fails without it) | Public base URL; callbacks go to `<base>/api/auth/oauth/<provider>/callback`. |
+| `OAUTH_STATE_TTL_MINUTES` | `5` | Lifetime of the signed OAuth state. |
+| `ALLOWED_EMAIL_PATTERNS` | empty, meaning every verified account may sign in (start-up warns) | Comma-separated `fnmatch` patterns for verified OAuth emails, e.g. `*@example.com`. |
+| `SESSION_SECRET_KEY` | random per process when unset, empty or `change-me` | Signing secret; set it, or every restart signs everyone out. |
+| `TOKEN_SECRET_KEY` | `SESSION_SECRET_KEY` | Token signing secret. |
+| `ACCESS_TOKEN_LIFETIME_MINUTES` | `30` | Access token lifetime. |
+| `REFRESH_TOKEN_LIFETIME_HOURS` | `24` | Refresh token lifetime. |
+| `SESSION_MAX_LIFETIME_HOURS` | `168` | Absolute session lifetime from sign-in; refreshing cannot extend it. |
+| `METRICS_AUTH_TOKEN` | unset, meaning `/metrics` is public | When set, `/metrics` requires `Authorization: Bearer <token>`. |
+| `KANCHI_PUBLIC_URL` | unset, then `OAUTH_REDIRECT_BASE_URL` | URL users open Kanchi at, without `/ui` (e.g. `https://ops.example.com/kanchi`); workflow messages link to `<url>/ui/tasks/<id>`. No link when neither is set. Read when a workflow runs. |
+| `TASK_ACTION_MAX_SELECTION` | `100` | Most tasks one bulk action may select. |
+| `MAX_WS_CLIENTS` | `100` | Most WebSocket connections; more are closed with code 1013. |
+| `WS_BATCH_INTERVAL_MS` | `100` | How long messages for a protocol 2 WebSocket client are collected into one frame (`docs/websocket-protocol.md`). |
+| `WS_CLIENT_QUEUE_SIZE` | `2000` | Messages that may wait for one WebSocket client; beyond that they are coalesced, then dropped with a resync. |
+| `WS_SEND_TIMEOUT_SECONDS` | `10` | A WebSocket send slower than this closes that client with code 4408. |
+| `EVENT_BUFFER_SIZE` | `1000` | Read but not used. |
+| `KANCHI_INGEST_QUEUE_SIZE` | `10000` | Events held between the broker receiver and the database writer. |
+| `KANCHI_INGEST_BATCH_SIZE` | `500` | Most events written per transaction. |
+| `KANCHI_INGEST_BATCH_WAIT_MS` | `200` | Longest wait for a batch to fill before it is written. |
+| `KANCHI_INGEST_WHEN_FULL` | `block` | `block`: a full queue stops reading from the broker (events wait there); `drop`: drop and count. |
+| `KANCHI_INGEST_MAX_BLOCK_SECONDS` | RabbitMQ: the queue TTL; others: `2` | After waiting this long for room the receiver drops (and counts) events until there is room. Redis closes a pub/sub subscriber that falls a few MB behind, losing events uncounted. |
+| `KANCHI_EVENT_QUEUE_TTL_SECONDS` | `300` | Message TTL of Kanchi's event queue on the broker (Celery's default is 5). RabbitMQ only. |
+| `KANCHI_EVENT_QUEUE_EXPIRES_SECONDS` | `3600` | RabbitMQ: Kanchi's event queue gets a stable name and survives disconnects for this long, so a reconnect or restart resumes it. `0`: a new auto-delete queue per connection. |
+| `KANCHI_EVENT_CLOCK_SKEW_SECONDS` | `300` | An event stamped further ahead of Kanchi's clock (or over a day behind) gets Kanchi's receive time instead. |
+| `KANCHI_HEALTH_MAX_LAG_SECONDS` | `60` | `/api/health` reports `degraded` when events wait longer than this to be written. |
 
-### Testing Environment (from `scripts/test-celery-app/`)
-```bash
-# Start test environment (RabbitMQ, Redis, Workers)
-make start
+Frontend build-time variables (`NUXT_APP_BASE_URL`, `NUXT_PUBLIC_KANCHI_VERSION`) and the
+sandbox's `KANCHI_LOCAL_*` variables are described in `frontend/AGENTS.md` and `scripts/local.py`.
 
-# Generate test tasks
-make test-simple    # Simple tasks
-make test-mixed     # Mixed load for 60 seconds  
-make test-stress    # 1000 tasks stress test
-make test-failing   # Failing tasks
+## Conventions
 
-# Monitor services
-make monitor        # Open RabbitMQ and Flower UIs
-make logs           # Show all service logs
-make status         # Check service health
-```
-
-### Docker Deployment
-```bash
-# Build and run with Docker
-docker build -t kanchi .
-docker run -p 8765:8765 -p 3000:3000 kanchi
-
-# Or use Docker Compose (from root)
-docker-compose up
-
-# With custom broker URL
-docker run -p 8765:8765 -p 3000:3000 -e CELERY_BROKER_URL=amqp://user:pass@host:5672// kanchi
-```
-
-## Architecture
-
-### Backend Structure (`agent/`)
-- **`app.py`**: Main FastAPI application with WebSocket support and integrated frontend serving
-- **`main.py`**: Legacy entry point (redirects to FastAPI app)
-- **`monitor.py`**: Core Celery event monitoring via `CeleryEventMonitor`
-- **`database.py`**: SQLite database manager with SQLAlchemy async support
-- **`models.py`**: Pydantic data models for tasks, workers, events
-- **`database_models.py`**: SQLAlchemy database models
-- **`api/`**: REST API routes organized by resource (tasks, workers, websockets)
-- **`services/`**: Business logic services for task and worker management
-- **`connection_manager.py`**: WebSocket connection management
-- **`event_handler.py`**: Celery event processing and broadcasting
-- **`config.py`**: Configuration management
-
-### Frontend Structure (`frontend/`)
-- **Framework**: Nuxt 4 (Vue 3) with TypeScript
-- **UI**: TailwindCSS + Radix UI components (reka-ui)
-- **State**: Pinia stores for centralized state management
-- **Types**: Auto-generated from backend OpenAPI schema in `app/src/types/`
-- **Services**: Centralized API service layer using generated types
-
-### Key Patterns
-- **Type Safety**: All API interactions use auto-generated TypeScript types
-- **Real-time Updates**: WebSocket broadcasts for live task monitoring
-- **Persistence**: SQLite database for task history and worker state
-- **Background Jobs**: Async tasks for orphan detection and cleanup
-- **Integrated Serving**: FastAPI serves both API and built frontend
-
-## Database
-
-Uses SQLAlchemy with Alembic migrations for schema management. Supports:
-- **SQLite** (default, for development)
-- **PostgreSQL** (recommended for production)
-
-### Features
-- Task persistence and history
-- Worker status tracking
-- Orphan task detection and retry batches
-- Comprehensive indexing for performance
-
-### Migration System
-- **Tool**: Alembic for database migrations
-- **Auto-run**: Migrations execute automatically on app startup
-- **BYOD**: Bring-Your-Own-Database via `DATABASE_URL` environment variable
-
-Database models defined in `agent/database.py`.
-
-## Logging
-
-Kanchi uses a unified logging system that captures logs from both backend and frontend in a single file. **This feature is only available in development mode.**
-
-### Enabling Logging
-Set the `DEVELOPMENT_MODE` environment variable to enable unified logging:
-```bash
-export DEVELOPMENT_MODE=true
-```
-
-The `make dev` command automatically enables development mode.
-
-### Log File
-- **Location**: `agent/kanchi.log`
-- **Format**: Timestamped logs with source prefix `[BACKEND]` or `[FRONTEND]`
-- **Behavior**: Cleaned on backend startup (only in development mode)
-
-### Viewing Logs
-```bash
-# Tail logs (last 100 lines and follow)
-make logs
-
-# Or manually
-tail -n 100 -f agent/kanchi.log
-```
-
-### Frontend Logging
-```typescript
-// Use the logger service in frontend code
-import { useLogger } from '~/services/logger'
-
-const logger = useLogger()
-
-logger.debug('Debug message', { context: 'data' })
-logger.info('Info message')
-logger.warning('Warning message')
-logger.error('Error message', { error: 'details' })
-logger.critical('Critical message')
-```
-
-Frontend logs are sent to the backend via `/api/logs/frontend` and written to the unified log file (only in development mode).
-
-## Configuration
-
-### Environment Variables
-```bash
-# Backend
-CELERY_BROKER_URL=amqp://guest:guest@localhost:5672//
-WS_HOST=localhost
-WS_PORT=8765
-DATABASE_URL=sqlite:///kanchi.db
-DEVELOPMENT_MODE=true  # Enable unified logging (default: false)
-LOG_LEVEL=INFO
-LOG_FILE=kanchi.log
-
-# Frontend (Nuxt runtime config)
-NUXT_PUBLIC_API_URL=http://localhost:8765
-NUXT_PUBLIC_WS_URL=ws://localhost:8765/ws
-
-# Docker environment
-CELERY_BROKER_URL=amqp://guest:guest@localhost:5672//
-NITRO_PORT=3000
-NITRO_HOST=0.0.0.0
-```
-
-### Code Standards
-- **Python**: Black formatting, Ruff linting, MyPy type checking
-- **Line length**: 100 characters for Python
-- **Python version**: 3.11+ minimum
-
-## Development Workflow
-
-1. **Backend changes**: Restart FastAPI server (`poetry run python app.py`)
-2. **Frontend changes**: Auto-reload via `npm run dev`
-3. **API changes**: Regenerate frontend types after schema updates
-4. **Database changes**: Use SQLAlchemy async session patterns
-5. **Testing**: Use test environment in `scripts/test-celery-app/`
-
-## Key Files and Locations
-
-### Configuration Files
-- **`agent/pyproject.toml`**: Python dependencies and tool configuration
-- **`frontend/package.json`**: Node.js dependencies and scripts
-- **`Dockerfile`**: Multi-stage build for production deployment
-- **`scripts/test-celery-app/docker-compose.yml`**: Test environment setup
-
-### Documentation
-- **`ARCHITECTURE_ROADMAP.md`**: Detailed system architecture and future plans
-- **`FRONTEND_ARCHITECTURE.md`**: Frontend patterns and best practices
-- **`KANCHI_DATABASE_SCHEMA.md`**: Complete database schema documentation
-
-### Auto-generated (DO NOT EDIT)
-- **`frontend/app/src/types/`**: TypeScript types from backend OpenAPI schema
-
-## FastAPI Integration
-
-The main application (`app.py`) integrates:
-- **API endpoints**: RESTful API for task and worker management
-- **WebSocket**: Real-time event broadcasting
-- **Static files**: Serves built Nuxt.js frontend
-- **Background tasks**: Celery event monitoring and database operations
-
-Access points:
-- **API**: `http://localhost:8765/api/*`
-- **WebSocket**: `ws://localhost:8765/ws`
-- **Frontend**: `http://localhost:8765/` (serves Nuxt.js app)
-- **OpenAPI docs**: `http://localhost:8765/docs`
-
-## Common Development Tasks
-
-### Adding New API Endpoint
-1. Add route in appropriate `api/` module
-2. Update OpenAPI schema if needed
-3. Regenerate frontend types
-4. Add method to appropriate Pinia store
-5. Use in components via store
-
-### Database Schema Changes
-1. Update SQLAlchemy models in `database_models.py`
-2. Create migration script if needed
-3. Test with development database
-4. Update related Pydantic models in `models.py`
-
-### WebSocket Event Broadcasting
-1. Add event type to `event_handler.py`
-2. Update WebSocket message handling in `connection_manager.py`
-3. Handle in frontend WebSocket store
-4. Update UI components to react to new events
-
-When making changes, always consider the real-time nature of the system and ensure WebSocket broadcasts continue working for live monitoring updates.
+- Python: `ruff check` and `ruff format` with the root `ruff.toml` (100 columns, Python 3.11 syntax).
+  The two ignored rules and their reasons are in that file.
+- Commits: small, one concern each, Conventional Commits subjects (`fix(search): ...`,
+  `feat(...)`, `test(...)`, `docs(...)`); the body says why.
+- Add or update a test with every behaviour change; prefer the integration tests' pattern for routes.

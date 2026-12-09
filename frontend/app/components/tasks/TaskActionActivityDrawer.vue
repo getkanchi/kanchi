@@ -24,7 +24,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '~/components/ui/sh
 import { useLogger } from '~/services/logger'
 import { cn } from '~/lib/utils'
 import TaskActionOutcomeBadge from './TaskActionOutcomeBadge.vue'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskActionItem, TaskEvent } from '~/services/apiClient'
+import { describeRecordedQueue, sendTaskSnippet } from '~/utils/rerunTarget'
 
 const taskActionsStore = useTaskActionsStore()
 const logger = useLogger()
@@ -35,7 +36,7 @@ const outcomeFilterOpen = ref(false)
 
 const focused = computed(() => taskActionsStore.focusedAction)
 const outcomeFilterOptions = computed(() => {
-  const options: Array<{ value: 'all' | 'failed' | 'skipped' | 'running'; label: string }> = [
+  const options: Array<{ value: 'all' | 'failed' | 'skipped' | 'running', label: string }> = [
     { value: 'all', label: 'All outcomes' },
     { value: 'failed', label: 'Failed only' },
     { value: 'skipped', label: 'Skipped only' },
@@ -46,13 +47,13 @@ const outcomeFilterOptions = computed(() => {
   return options
 })
 const selectedOutcomeFilter = computed(() =>
-  outcomeFilterOptions.value.find(option => option.value === outcomeFilter.value) ?? outcomeFilterOptions.value[0]
+  outcomeFilterOptions.value.find(option => option.value === outcomeFilter.value) ?? outcomeFilterOptions.value[0]!,
 )
 
 const filteredItems = computed(() => {
   const items = focused.value?.items || []
   const normalized = query.value.trim().toLowerCase()
-  return items.filter(item => {
+  return items.filter((item) => {
     if (outcomeFilter.value === 'failed' && item.outcome !== 'failed') return false
     if (
       outcomeFilter.value === 'skipped'
@@ -82,7 +83,7 @@ const title = computed(() => {
 })
 
 const lifecycleCounts = computed(() =>
-  Object.entries(focused.value?.rerun_lifecycle_counts || {})
+  Object.entries(focused.value?.rerun_lifecycle_counts || {}),
 )
 const activityMetrics = computed(() => {
   if (!focused.value) return []
@@ -98,7 +99,7 @@ const activityMetrics = computed(() => {
   ]
 })
 
-function taskStatusMeta(task: TaskEventResponse | null | undefined) {
+function taskStatusMeta(task: TaskEvent | null | undefined) {
   if (!task) {
     return { label: 'Pending', variant: 'pending' as const }
   }
@@ -136,30 +137,25 @@ function rerunKindLabel(kind: string | null | undefined) {
   }
 }
 
-function submittedInputsText(item: any) {
+function submittedInputsText(item: TaskActionItem) {
   return JSON.stringify({ args: item.submitted_args || [], kwargs: item.submitted_kwargs || {} }, null, 2)
 }
 
-function submittedSnippetText(item: any) {
-  const queue = item.target_queue || 'default'
-  return `app.send_task(${pythonLiteral(item.rerun_task_name)}, args=${pythonLiteral(item.submitted_args)}, kwargs=${pythonLiteral(item.submitted_kwargs)}, queue=${pythonLiteral(queue)})`
+function submittedSnippetText(item: TaskActionItem) {
+  return sendTaskSnippet(item.rerun_task_name ?? '', item.submitted_args ?? [], item.submitted_kwargs ?? {}, {
+    queue: item.target_queue,
+  })
+}
+
+/** Items that were sent (or are being sent) as a rerun say where they went. */
+function sentQueue(item: TaskActionItem) {
+  if (!item.rerun_task_id && !item.attempted_task_id) return null
+  return describeRecordedQueue(item.target_queue)
 }
 
 function selectOutcomeFilter(value: 'all' | 'failed' | 'skipped' | 'running') {
   outcomeFilter.value = value
   outcomeFilterOpen.value = false
-}
-
-function pythonLiteral(value: any): string {
-  if (value === null) return 'None'
-  if (typeof value === 'boolean') return value ? 'True' : 'False'
-  if (typeof value === 'string') return JSON.stringify(value)
-  if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return `[${value.map(pythonLiteral).join(', ')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value).map(([key, val]) => `${JSON.stringify(key)}: ${pythonLiteral(val)}`).join(', ')}}`
-  }
-  return JSON.stringify(value)
 }
 
 watch(() => taskActionsStore.isDrawerOpen, async (open) => {
@@ -180,7 +176,10 @@ watch(() => focused.value?.action_type, (actionType) => {
 </script>
 
 <template>
-  <Sheet :open="taskActionsStore.isDrawerOpen" @update:open="(open) => open ? taskActionsStore.openDrawer() : taskActionsStore.closeDrawer()">
+  <Sheet
+    :open="taskActionsStore.isDrawerOpen"
+    @update:open="(open) => open ? taskActionsStore.openDrawer() : taskActionsStore.closeDrawer()"
+  >
     <SheetContent
       side="right"
       class="flex h-screen w-full max-w-full flex-col border-l border-border-subtle bg-background-base p-0 sm:w-[720px] sm:max-w-[95vw]"
@@ -188,7 +187,11 @@ watch(() => focused.value?.action_type, (actionType) => {
       <SheetHeader class="border-b border-border-subtle bg-background-surface px-5 py-4">
         <div class="flex items-center justify-between gap-3">
           <SheetTitle>{{ title }}</SheetTitle>
-          <Button variant="ghost" size="icon" @click="taskActionsStore.closeDrawer()">
+          <Button
+            variant="ghost"
+            size="icon"
+            @click="taskActionsStore.closeDrawer()"
+          >
             <X class="h-4 w-4" />
           </Button>
         </div>
@@ -213,17 +216,26 @@ watch(() => focused.value?.action_type, (actionType) => {
                 {{ action.selection_size }} task{{ action.selection_size === 1 ? '' : 's' }}
               </div>
             </button>
-            <p v-if="taskActionsStore.activeActions.length === 0" class="p-3 text-sm text-text-muted">
+            <p
+              v-if="taskActionsStore.activeActions.length === 0"
+              class="p-3 text-sm text-text-muted"
+            >
               No task action activity yet.
             </p>
           </div>
         </aside>
 
         <main class="min-h-0 overflow-y-auto p-4">
-          <div v-if="focused" class="space-y-4">
+          <div
+            v-if="focused"
+            class="space-y-4"
+          >
             <DataMetricStrip :metrics="activityMetrics" />
 
-            <div v-if="lifecycleCounts.length" class="flex flex-wrap gap-2">
+            <div
+              v-if="lifecycleCounts.length"
+              class="flex flex-wrap gap-2"
+            >
               <Badge
                 v-for="[eventType, count] in lifecycleCounts"
                 :key="eventType"
@@ -236,11 +248,19 @@ watch(() => focused.value?.action_type, (actionType) => {
             <div class="flex flex-wrap items-center gap-2">
               <div class="relative min-w-[220px] flex-1">
                 <Search class="absolute left-2 top-2 h-4 w-4 text-text-muted" />
-                <Input v-model="query" class="pl-8" placeholder="Search actions" />
+                <Input
+                  v-model="query"
+                  class="pl-8"
+                  placeholder="Search actions"
+                />
               </div>
               <Popover v-model:open="outcomeFilterOpen">
                 <PopoverTrigger as-child>
-                  <Button variant="outline" size="sm" class="h-9 min-w-40 justify-between gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="h-9 min-w-40 justify-between gap-2"
+                  >
                     {{ selectedOutcomeFilter.label }}
                     <ChevronsUpDown class="h-3.5 w-3.5 text-text-muted" />
                   </Button>
@@ -251,7 +271,9 @@ watch(() => focused.value?.action_type, (actionType) => {
                 >
                   <Command class="bg-background-surface text-text-primary">
                     <CommandList class="max-h-none">
-                      <CommandEmpty class="text-text-muted">No filter found.</CommandEmpty>
+                      <CommandEmpty class="text-text-muted">
+                        No filter found.
+                      </CommandEmpty>
                       <CommandGroup class="text-text-primary">
                         <CommandItem
                           v-for="option in outcomeFilterOptions"
@@ -284,33 +306,73 @@ watch(() => focused.value?.action_type, (actionType) => {
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <TaskName :name="item.original_task_name || item.original_task_id" size="sm" :max-length="44" />
+                      <TaskName
+                        :name="item.original_task_name || item.original_task_id"
+                        size="sm"
+                        :max-length="44"
+                      />
                       <TaskActionOutcomeBadge :value="item.outcome" />
                     </div>
                     <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-muted">
                       <span>Original</span>
-                      <UuidDisplay :uuid="item.original_task_id" :truncate-length="12" size="sm" />
+                      <UuidDisplay
+                        :uuid="item.original_task_id"
+                        :truncate-length="12"
+                        size="sm"
+                      />
                       <template v-if="item.rerun_task_id">
                         <ChevronRight class="h-3 w-3" />
                         <span>Rerun</span>
-                        <UuidDisplay :uuid="item.rerun_task_id" :truncate-length="12" size="sm" />
+                        <UuidDisplay
+                          :uuid="item.rerun_task_id"
+                          :truncate-length="12"
+                          size="sm"
+                        />
                         <Badge
                           :variant="taskStatusMeta(item.rerun_task).variant"
                           class="text-[10px]"
+                          data-testid="rerun-task-status"
                         >
                           {{ taskStatusMeta(item.rerun_task).label }}
                         </Badge>
                       </template>
                     </div>
-                    <p v-if="item.reason" class="mt-2 text-xs text-text-secondary">{{ item.reason }}</p>
-                    <div v-if="item.rerun_kind || item.attempted_task_id" class="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-muted">
-                      <Badge v-if="rerunKindLabel(item.rerun_kind)" variant="outline" class="text-[10px]">
+                    <p
+                      v-if="item.reason"
+                      class="mt-2 text-xs text-text-secondary"
+                    >
+                      {{ item.reason }}
+                    </p>
+                    <div
+                      v-if="item.rerun_kind || item.attempted_task_id"
+                      class="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-muted"
+                    >
+                      <Badge
+                        v-if="rerunKindLabel(item.rerun_kind)"
+                        variant="outline"
+                        class="text-[10px]"
+                      >
                         {{ rerunKindLabel(item.rerun_kind) }}
                       </Badge>
                       <template v-if="item.attempted_task_id && !item.rerun_task_id">
                         <span>Attempted task</span>
-                        <UuidDisplay :uuid="item.attempted_task_id" :truncate-length="12" size="sm" />
+                        <UuidDisplay
+                          :uuid="item.attempted_task_id"
+                          :truncate-length="12"
+                          size="sm"
+                        />
                       </template>
+                      <span
+                        v-if="sentQueue(item)"
+                        data-testid="rerun-sent-queue"
+                      >
+                        queue
+                        <code
+                          v-if="sentQueue(item)!.value"
+                          class="text-text-primary"
+                        >{{ sentQueue(item)!.value }}</code>
+                        <span v-else>{{ sentQueue(item)!.detail }}</span>
+                      </span>
                     </div>
                   </div>
                   <div class="flex items-center gap-2">
@@ -334,7 +396,11 @@ watch(() => focused.value?.action_type, (actionType) => {
                       :to="`/tasks/${item.original_task_id}`"
                       @click="taskActionsStore.closeDrawer()"
                     >
-                      <Button variant="outline" size="xs" class="gap-1">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        class="gap-1"
+                      >
                         <ChevronRight class="h-3.5 w-3.5" />
                         Original
                       </Button>
@@ -344,7 +410,11 @@ watch(() => focused.value?.action_type, (actionType) => {
                       :to="`/tasks/${item.rerun_task_id}`"
                       @click="taskActionsStore.closeDrawer()"
                     >
-                      <Button variant="outline" size="xs" class="gap-1">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        class="gap-1"
+                      >
                         <ChevronRight class="h-3.5 w-3.5" />
                         Rerun
                       </Button>
@@ -355,7 +425,10 @@ watch(() => focused.value?.action_type, (actionType) => {
             </div>
           </div>
 
-          <div v-else class="flex h-full items-center justify-center text-sm text-text-muted">
+          <div
+            v-else
+            class="flex h-full items-center justify-center text-sm text-text-muted"
+          >
             Select an activity entry.
           </div>
         </main>

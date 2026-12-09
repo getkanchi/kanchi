@@ -1,0 +1,371 @@
+{
+  "triggers": [
+    {
+      "type": "task.sent",
+      "label": "Task Sent",
+      "description": "Task dispatched to the broker",
+      "category": "task"
+    },
+    {
+      "type": "task.received",
+      "label": "Task Received",
+      "description": "Worker received the task",
+      "category": "task"
+    },
+    {
+      "type": "task.started",
+      "label": "Task Started",
+      "description": "Task execution began",
+      "category": "task"
+    },
+    {
+      "type": "task.succeeded",
+      "label": "Task Succeeded",
+      "description": "Task finished successfully",
+      "category": "task"
+    },
+    {
+      "type": "task.failed",
+      "label": "Task Failed",
+      "description": "Task raised an exception",
+      "category": "task"
+    },
+    {
+      "type": "task.retried",
+      "label": "Task Retried",
+      "description": "Celery retried the task",
+      "category": "task"
+    },
+    {
+      "type": "task.revoked",
+      "label": "Task Revoked",
+      "description": "Task was revoked or cancelled",
+      "category": "task"
+    },
+    {
+      "type": "task.orphaned",
+      "label": "Task Orphaned",
+      "description": "Worker disappeared while processing the task",
+      "category": "task"
+    },
+    {
+      "type": "worker.online",
+      "label": "Worker Online",
+      "description": "Worker joined the cluster",
+      "category": "worker"
+    },
+    {
+      "type": "worker.offline",
+      "label": "Worker Offline",
+      "description": "Worker left the cluster",
+      "category": "worker"
+    },
+    {
+      "type": "worker.heartbeat",
+      "label": "Worker Heartbeat Missed",
+      "description": "No heartbeat from a worker within the timeout (30 s)",
+      "category": "worker"
+    }
+  ],
+  "actions": [
+    {
+      "type": "slack.notify",
+      "label": "Slack Notification",
+      "description": "Send a templated message to Slack",
+      "category": "notification",
+      "testable": true,
+      "params": [
+        {
+          "name": "config_id",
+          "label": "Slack webhook",
+          "kind": "config",
+          "required": true,
+          "help": "A stored Slack incoming-webhook URL.",
+          "config_type": "slack.notify",
+          "integer": false,
+          "advanced": false
+        },
+        {
+          "name": "template",
+          "label": "Message",
+          "kind": "template",
+          "required": true,
+          "help": "Variables such as {{task_name}}, {{task_id}}, {{queue}}, {{exception}}, {{hostname}}, {{state}} and {{task_url}} are replaced with the event's values.",
+          "placeholder": "Task {{task_name}} failed: {{exception}}",
+          "integer": false,
+          "advanced": false
+        },
+        {
+          "name": "channel",
+          "label": "Channel",
+          "kind": "string",
+          "required": false,
+          "help": "Only for legacy webhooks; app webhooks always post to their own channel.",
+          "placeholder": "#alerts",
+          "integer": false,
+          "advanced": true
+        },
+        {
+          "name": "color",
+          "label": "Color",
+          "kind": "select",
+          "required": false,
+          "options": [
+            {
+              "value": "",
+              "label": "Default"
+            },
+            {
+              "value": "#36a64f",
+              "label": "Green (success)"
+            },
+            {
+              "value": "#ff0000",
+              "label": "Red (error)"
+            },
+            {
+              "value": "#ffa500",
+              "label": "Orange (warning)"
+            },
+            {
+              "value": "#0000ff",
+              "label": "Blue (info)"
+            }
+          ],
+          "integer": false,
+          "advanced": true
+        },
+        {
+          "name": "include_context",
+          "label": "Add task fields",
+          "kind": "boolean",
+          "required": false,
+          "default": true,
+          "help": "Attach task ID, name, queue and error to the message.",
+          "integer": false,
+          "advanced": true
+        }
+      ]
+    },
+    {
+      "type": "task.retry",
+      "label": "Retry Task",
+      "description": "Retry the Celery task with optional delay",
+      "category": "task",
+      "testable": false,
+      "params": [
+        {
+          "name": "delay_seconds",
+          "label": "Delay (seconds)",
+          "kind": "number",
+          "required": false,
+          "default": 0,
+          "help": "Wait time before retrying (0 for immediate).",
+          "minimum": 0,
+          "integer": false,
+          "advanced": false
+        },
+        {
+          "name": "max_retries",
+          "label": "Most retries per task chain",
+          "kind": "number",
+          "required": false,
+          "default": 10,
+          "help": "Stops a task that keeps failing from being retried for ever.",
+          "minimum": 1,
+          "maximum": 100,
+          "integer": true,
+          "advanced": true
+        }
+      ]
+    }
+  ],
+  "condition_fields": [
+    {
+      "field": "task_name",
+      "label": "Task name",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ]
+    },
+    {
+      "field": "task_id",
+      "label": "Task ID",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ]
+    },
+    {
+      "field": "root_id",
+      "label": "Root ID (task chain)",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ]
+    },
+    {
+      "field": "parent_id",
+      "label": "Parent ID",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ]
+    },
+    {
+      "field": "queue",
+      "label": "Queue",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ],
+      "note": "Only task-sent events carry it: set task_send_sent_event = True on the Celery app that sends tasks, or this field is empty."
+    },
+    {
+      "field": "routing_key",
+      "label": "Routing key",
+      "type": "string",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ],
+      "note": "Only task-sent events carry it: set task_send_sent_event = True on the Celery app that sends tasks, or this field is empty."
+    },
+    {
+      "field": "hostname",
+      "label": "Worker",
+      "type": "string",
+      "triggers": [
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned",
+        "worker.online",
+        "worker.offline",
+        "worker.heartbeat"
+      ]
+    },
+    {
+      "field": "retries",
+      "label": "Celery retry number",
+      "type": "number",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked",
+        "task.orphaned"
+      ]
+    },
+    {
+      "field": "retry_count",
+      "label": "Kanchi retries in chain",
+      "type": "number",
+      "triggers": [
+        "task.sent",
+        "task.received",
+        "task.started",
+        "task.succeeded",
+        "task.failed",
+        "task.retried",
+        "task.revoked"
+      ]
+    },
+    {
+      "field": "exception_type",
+      "label": "Exception type",
+      "type": "string",
+      "triggers": [
+        "task.failed",
+        "task.retried"
+      ]
+    },
+    {
+      "field": "exception",
+      "label": "Exception message",
+      "type": "string",
+      "triggers": [
+        "task.failed",
+        "task.retried"
+      ]
+    },
+    {
+      "field": "runtime",
+      "label": "Runtime (seconds)",
+      "type": "number",
+      "triggers": [
+        "task.succeeded"
+      ]
+    }
+  ],
+  "operators": {
+    "string": [
+      "equals",
+      "not_equals",
+      "contains",
+      "starts_with",
+      "ends_with",
+      "matches",
+      "in",
+      "not_in"
+    ],
+    "number": [
+      "equals",
+      "not_equals",
+      "gt",
+      "gte",
+      "lt",
+      "lte",
+      "in",
+      "not_in"
+    ]
+  }
+}

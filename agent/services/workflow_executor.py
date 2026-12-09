@@ -1,13 +1,15 @@
 """Workflow executor for running workflow actions."""
 
+import asyncio
 import logging
 import traceback
-from typing import Dict, Any, Optional
+from typing import Any
+
 from sqlalchemy.orm import Session
 
-from models import TaskEvent, WorkerEvent, WorkflowDefinition
-from services.workflow_service import WorkflowService
-from services.action_executor import ActionExecutor
+from models import WorkflowDefinition
+from services.action_executor import ACTION_TIMEOUT_SECONDS, ActionExecutor
+from services.workflow_service import INTERRUPTED_MESSAGE, WorkflowService
 
 logger = logging.getLogger(__name__)
 
@@ -15,19 +17,36 @@ logger = logging.getLogger(__name__)
 class WorkflowExecutor:
     """Executes workflow actions and manages execution lifecycle."""
 
-    def __init__(self, session: Session, db_manager, monitor_instance=None):
+    def __init__(
+        self,
+        session: Session,
+        db_manager,
+        monitor_instance=None,
+        *,
+        inflight: set[int] | None = None,
+        action_timeout: float = ACTION_TIMEOUT_SECONDS,
+    ):
         self.session = session
         self.db_manager = db_manager
         self.monitor_instance = monitor_instance
+        # The engine's set of execution ids that are running, so shutdown can mark the
+        # ones it had to cancel.
+        self.inflight = inflight if inflight is not None else set()
+        self.action_timeout = action_timeout
 
     async def execute_workflow(
         self,
         workflow: WorkflowDefinition,
-        context: Dict[str, Any],
-        event: TaskEvent | WorkerEvent,
-        circuit_breaker_key: Optional[str] = None
-    ):
-        """Execute a workflow's actions."""
+        context: dict[str, Any],
+        event: Any = None,
+        circuit_breaker_key: str | None = None,
+    ) -> int:
+        """Record an execution, run the workflow's actions in order, record the outcome.
+
+        Returns the execution id. An action that fails stops the workflow unless it has
+        ``continue_on_failure``. If the run is cancelled (shutdown), the execution is
+        marked failed as interrupted and the cancellation propagates.
+        """
         workflow_service = WorkflowService(self.session)
 
         if circuit_breaker_key is None:
@@ -38,12 +57,14 @@ class WorkflowExecutor:
             trigger_type=workflow.trigger.type,
             trigger_event=context,
             workflow_snapshot=workflow.dict(),
-            circuit_breaker_key=circuit_breaker_key
+            circuit_breaker_key=circuit_breaker_key,
         )
+        self.inflight.add(execution_id)
 
         logger.info(f"Started workflow execution: {workflow.name} (execution_id={execution_id})")
 
-        action_results = []
+        action_context = {**context, "workflow_id": workflow.id, "workflow_name": workflow.name}
+        action_results: list[dict[str, Any]] = []
         overall_status = "completed"
         error_message = None
         stack_trace = None
@@ -52,44 +73,50 @@ class WorkflowExecutor:
             action_executor = ActionExecutor(
                 session=self.session,
                 db_manager=self.db_manager,
-                monitor_instance=self.monitor_instance
+                monitor_instance=self.monitor_instance,
+                timeout=self.action_timeout,
             )
 
             for idx, action_config in enumerate(workflow.actions):
                 logger.info(
-                    f"Executing action {idx+1}/{len(workflow.actions)}: "
+                    f"Executing action {idx + 1}/{len(workflow.actions)}: "
                     f"{action_config.type} (workflow={workflow.name})"
                 )
 
                 result = await action_executor.execute(
                     action_type=action_config.type,
-                    context=context,
-                    params=action_config.params
+                    context=action_context,
+                    params=action_config.params,
                 )
 
-                action_results.append({
-                    "action_type": result.action_type,
-                    "status": result.status,
-                    "result": result.result,
-                    "error_message": result.error_message,
-                    "duration_ms": result.duration_ms
-                })
+                action_results.append(
+                    {
+                        "action_type": result.action_type,
+                        "status": result.status,
+                        "result": result.result,
+                        "error_message": result.error_message,
+                        "duration_ms": result.duration_ms,
+                    }
+                )
 
                 if result.status == "failed":
                     logger.warning(
                         f"Action failed: {action_config.type} - {result.error_message} "
                         f"(workflow={workflow.name})"
                     )
+                    # The execution failed if any action failed; continue_on_failure only
+                    # decides whether the remaining actions still run.
+                    overall_status = "failed"
+                    error_message = error_message or (
+                        f"Action {action_config.type} failed: {result.error_message}"
+                    )
 
                     if not action_config.continue_on_failure:
-                        logger.info(f"Stopping workflow execution due to action failure")
-                        overall_status = "failed"
-                        error_message = f"Action {action_config.type} failed: {result.error_message}"
+                        logger.info("Stopping workflow execution due to action failure")
                         break
 
             workflow_service.update_workflow_stats(
-                workflow_id=workflow.id,
-                success=(overall_status == "completed")
+                workflow_id=workflow.id, success=(overall_status == "completed")
             )
 
             logger.info(
@@ -97,20 +124,30 @@ class WorkflowExecutor:
                 f"(status={overall_status}, actions={len(action_results)})"
             )
 
+        except asyncio.CancelledError:
+            overall_status = "failed"
+            error_message = INTERRUPTED_MESSAGE
+            raise
+
         except Exception as e:
             overall_status = "failed"
             error_message = str(e)
             stack_trace = traceback.format_exc()
-            logger.error(
-                f"Workflow execution error: {workflow.name} - {e}",
-                exc_info=True
-            )
+            logger.error(f"Workflow execution error: {workflow.name} - {e}", exc_info=True)
 
         finally:
-            workflow_service.update_workflow_execution(
-                execution_id=execution_id,
-                status=overall_status,
-                actions_executed=action_results,
-                error_message=error_message,
-                stack_trace=stack_trace
-            )
+            try:
+                workflow_service.update_workflow_execution(
+                    execution_id=execution_id,
+                    status=overall_status,
+                    actions_executed=action_results,
+                    error_message=error_message,
+                    stack_trace=stack_trace,
+                )
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error("Could not record the end of execution %s: %s", execution_id, exc)
+                self.session.rollback()
+            else:
+                self.inflight.discard(execution_id)
+
+        return execution_id

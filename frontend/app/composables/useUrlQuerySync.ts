@@ -7,7 +7,6 @@
 import { watch, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import type { ParsedFilter } from './useFilterParser'
-import type { TimeRange } from '~/components/TimeRangeFilter.vue'
 
 export interface UrlQueryState {
   search?: string | null
@@ -40,7 +39,7 @@ export const useUrlQuerySync = () => {
       pageSize: query.pageSize ? parseInt(query.pageSize as string, 10) : undefined,
       startTime: query.startTime as string | undefined,
       endTime: query.endTime as string | undefined,
-      environment: query.environment as string | undefined
+      environment: query.environment as string | undefined,
     }
   }
 
@@ -66,8 +65,8 @@ export const useUrlQuerySync = () => {
 
   function matchesQueryParams(state: UrlQueryState) {
     const query = buildQueryParams(state)
-    return Object.keys(query).length === Object.keys(route.query).length &&
-      Object.entries(query).every(([key, value]) => route.query[key] === value)
+    return Object.keys(query).length === Object.keys(route.query).length
+      && Object.entries(query).every(([key, value]) => route.query[key] === value)
   }
 
   async function updateQueryParams(state: UrlQueryState, replace = true) {
@@ -97,7 +96,7 @@ export const useUrlQuerySync = () => {
       async (newState) => {
         await updateQueryParams(newState, true)
       },
-      { deep: true }
+      { deep: true },
     )
   }
 
@@ -159,6 +158,6 @@ export const useUrlQuerySync = () => {
     initializeFromUrl,
     filtersToQuery,
     queryToFilters,
-    getShareableUrl
+    getShareableUrl,
   }
 }
