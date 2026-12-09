@@ -2,9 +2,8 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import anyio
 from fastapi import FastAPI
@@ -16,6 +15,7 @@ from models import TaskActionType, TaskEvent
 from services.task_action_service import TaskActionService
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
+from tests.dispatch import fake_dispatcher, install_fake_dispatcher
 
 
 async def post_json(app, path: str, payload: dict):
@@ -54,9 +54,7 @@ async def post_json(app, path: str, payload: dict):
 
     start = next(message for message in messages if message["type"] == "http.response.start")
     response_body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
     )
     return start["status"], json.loads(response_body.decode("utf-8"))
 
@@ -64,7 +62,7 @@ async def post_json(app, path: str, payload: dict):
 class TestTaskArgumentRecovery(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         self.metadata_kwargs = {
             "__start_time": "2024-01-01T12:00:00Z",
             "__user_profile_code": "profile-123",
@@ -112,11 +110,8 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
         self.assertEqual(latest.args, [8675309])
         self.assertEqual(latest.kwargs, self.metadata_kwargs)
 
-        send_task = Mock()
-        action_service = TaskActionService(
-            self.session,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
-        )
+        dispatcher, send_task = fake_dispatcher()
+        action_service = TaskActionService(self.session, dispatcher=dispatcher)
 
         action = action_service.create_action(
             action_type=TaskActionType.RERUN,
@@ -171,11 +166,8 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
         self.session.commit()
         self.assertEqual(received.args, [42])
 
-        send_task = Mock()
-        action_service = TaskActionService(
-            self.session,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
-        )
+        dispatcher, send_task = fake_dispatcher()
+        action_service = TaskActionService(self.session, dispatcher=dispatcher)
 
         action_service.create_action(
             action_type=TaskActionType.RERUN,
@@ -238,11 +230,10 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
                 )
             )
 
-        send_task = Mock()
+        send_task = install_fake_dispatcher(self)
         app_state = SimpleNamespace(
             config=Config(),
             db_manager=db_manager,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
             connection_manager=None,
             auth_dependencies=None,
         )

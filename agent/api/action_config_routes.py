@@ -1,17 +1,13 @@
 """API routes for action configuration management."""
 
-from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from models import (
-    ActionConfigDefinition,
-    ActionConfigCreateRequest,
-    ActionConfigUpdateRequest
-)
-from services.action_config_service import ActionConfigService
 from config import Config
+from models import ActionConfigCreateRequest, ActionConfigDefinition, ActionConfigUpdateRequest
 from security.dependencies import get_auth_dependency
+from services.action_config_service import ActionConfigService
+from services.name_conflict import DuplicateNameError
 
 
 def create_router(app_state) -> APIRouter:
@@ -33,35 +29,33 @@ def create_router(app_state) -> APIRouter:
 
     @router.post("", response_model=ActionConfigDefinition, status_code=201)
     def create_action_config(
-        config_data: ActionConfigCreateRequest,
-        session: Session = Depends(get_db)
+        config_data: ActionConfigCreateRequest, session: Session = Depends(get_db)
     ):
-        """Create a new action configuration (e.g., Slack webhook)."""
-        config_service = ActionConfigService(session)
-        config = config_service.create_config(config_data)
-        return config
+        """Create a new action configuration (e.g., Slack webhook).
 
-    @router.get("", response_model=List[ActionConfigDefinition])
+        Responses never contain a stored webhook URL: `config.webhook_url` is masked and
+        `config.webhook_url_set` says whether one is stored.
+        """
+        config_service = ActionConfigService(session)
+        try:
+            return config_service.create_config(config_data)
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.get("", response_model=list[ActionConfigDefinition])
     def list_action_configs(
-        action_type: Optional[str] = None,
+        action_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
-        session: Session = Depends(get_db)
+        session: Session = Depends(get_db),
     ):
         """List all action configurations."""
         config_service = ActionConfigService(session)
-        configs = config_service.list_configs(
-            action_type=action_type,
-            limit=limit,
-            offset=offset
-        )
+        configs = config_service.list_configs(action_type=action_type, limit=limit, offset=offset)
         return configs
 
     @router.get("/{config_id}", response_model=ActionConfigDefinition)
-    def get_action_config(
-        config_id: str,
-        session: Session = Depends(get_db)
-    ):
+    def get_action_config(config_id: str, session: Session = Depends(get_db)):
         """Get a specific action configuration."""
         config_service = ActionConfigService(session)
         config = config_service.get_config(config_id)
@@ -73,13 +67,17 @@ def create_router(app_state) -> APIRouter:
 
     @router.put("/{config_id}", response_model=ActionConfigDefinition)
     def update_action_config(
-        config_id: str,
-        updates: ActionConfigUpdateRequest,
-        session: Session = Depends(get_db)
+        config_id: str, updates: ActionConfigUpdateRequest, session: Session = Depends(get_db)
     ):
-        """Update an action configuration."""
+        """Update an action configuration.
+
+        A missing, empty or masked `config.webhook_url` keeps the stored one.
+        """
         config_service = ActionConfigService(session)
-        config = config_service.update_config(config_id, updates)
+        try:
+            config = config_service.update_config(config_id, updates)
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         if not config:
             raise HTTPException(status_code=404, detail="Action config not found")
@@ -87,10 +85,7 @@ def create_router(app_state) -> APIRouter:
         return config
 
     @router.delete("/{config_id}", status_code=204)
-    def delete_action_config(
-        config_id: str,
-        session: Session = Depends(get_db)
-    ):
+    def delete_action_config(config_id: str, session: Session = Depends(get_db)):
         """Delete an action configuration."""
         config_service = ActionConfigService(session)
         success = config_service.delete_config(config_id)

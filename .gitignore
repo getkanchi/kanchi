@@ -218,6 +218,14 @@ __marimo__/
 .streamlit/secrets.toml
 
 *.db
+*.db.migration-lock
 agent/ui/
 frontend/.output/
+frontend/.nuxt-local/
+.local/
+frontend/playwright-report/
+frontend/test-results/
 PLAN.md
+
+# macOS Finder metadata
+.DS_Store

@@ -6,10 +6,16 @@
     <!-- Task Name & Last Seen -->
     <div class="flex items-start justify-between mb-3">
       <div class="flex-1 min-w-0">
-        <h3 class="text-sm font-mono font-medium text-text-primary truncate mb-1">
+        <h3
+          class="text-sm font-mono font-medium text-text-primary truncate mb-1"
+          :title="task.human_readable_name || task.name"
+        >
           {{ task.human_readable_name || task.name }}
         </h3>
-        <p v-if="task.description" class="text-xs text-text-muted line-clamp-2">
+        <p
+          v-if="task.description"
+          class="text-xs text-text-muted line-clamp-2"
+        >
           {{ task.description }}
         </p>
       </div>
@@ -25,37 +31,50 @@
         v-if="timeline && timeline.buckets"
         :buckets="timeline.buckets"
       />
-      <div v-else class="h-12 bg-background-base rounded-md animate-pulse"></div>
+      <div
+        v-else
+        class="h-12 bg-background-base rounded-md animate-pulse"
+      />
     </div>
 
     <!-- Stats Grid -->
     <div class="grid grid-cols-5 gap-2 mb-3 font-mono text-xs">
       <div class="text-center">
-        <div class="text-text-muted uppercase mb-1">Exec</div>
+        <div class="text-text-muted uppercase mb-1">
+          Exec
+        </div>
         <div class="text-text-primary font-bold">
           {{ formatNumber(stats?.total_executions || 0) }}
         </div>
       </div>
       <div class="text-center">
-        <div class="text-text-muted uppercase mb-1">OK</div>
+        <div class="text-text-muted uppercase mb-1">
+          OK
+        </div>
         <div class="text-status-success font-bold">
           {{ formatNumber(stats?.succeeded || 0) }}
         </div>
       </div>
       <div class="text-center">
-        <div class="text-text-muted uppercase mb-1">Fail</div>
+        <div class="text-text-muted uppercase mb-1">
+          Fail
+        </div>
         <div class="text-status-error font-bold">
           {{ formatNumber(stats?.failed || 0) }}
         </div>
       </div>
       <div class="text-center">
-        <div class="text-text-muted uppercase mb-1">Retry</div>
+        <div class="text-text-muted uppercase mb-1">
+          Retry
+        </div>
         <div class="text-status-warning font-bold">
           {{ formatNumber(stats?.retried || 0) }}
         </div>
       </div>
       <div class="text-center">
-        <div class="text-text-muted uppercase mb-1">Avg</div>
+        <div class="text-text-muted uppercase mb-1">
+          Avg
+        </div>
         <div class="text-text-primary font-bold">
           {{ formatRuntime(stats?.avg_runtime) }}
         </div>
@@ -73,7 +92,7 @@
     </Alert>
 
     <!-- Spacer to push tags to bottom -->
-    <div class="flex-1"></div>
+    <div class="flex-1" />
 
     <!-- Tags & View Details -->
     <div class="flex items-center justify-between">
@@ -154,7 +173,7 @@ function formatRuntime(runtime: number | null | undefined) {
 onMounted(async () => {
   const [statsData, timelineData] = await Promise.all([
     taskRegistryStore.fetchTaskStats(props.task.name, 24),
-    taskRegistryStore.fetchTaskTimeline(props.task.name, 24, 60) // 24 hours, 1-hour buckets
+    taskRegistryStore.fetchTaskTimeline(props.task.name, 24, 60), // 24 hours, 1-hour buckets
   ])
 
   stats.value = statsData

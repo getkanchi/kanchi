@@ -3,7 +3,7 @@
  * Replicates backend filter logic to ensure consistency between server and client filtering
  */
 
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 import type { ParsedFilter } from '~/composables/useFilterParser'
 
 export const useEventMatcher = () => {
@@ -14,10 +14,10 @@ export const useEventMatcher = () => {
    * Returns true if event matches ALL criteria (filters are AND-ed together)
    */
   function matchesFilters(
-    event: TaskEventResponse,
+    event: TaskEvent,
     filters: ParsedFilter[],
     searchQuery?: string,
-    timeRange?: { start: string | null; end: string | null }
+    timeRange?: { start?: string | null, end?: string | null },
   ): boolean {
     if (searchQuery && !matchesSearch(event, searchQuery)) {
       return false
@@ -39,7 +39,7 @@ export const useEventMatcher = () => {
   /**
    * Dispatcher - routes to specific field matcher based on filter type
    */
-  function matchesFilter(event: TaskEventResponse, filter: ParsedFilter): boolean {
+  function matchesFilter(event: TaskEvent, filter: ParsedFilter): boolean {
     switch (filter.field) {
       case 'state':
         return matchesStateFilter(event, filter.operator, filter.values)
@@ -62,9 +62,9 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:607-635
    */
   function matchesStateFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     // Map event_type to user-friendly status (handles orphaned special case)
     const status = event.is_orphan ? 'ORPHANED' : eventTypeToStatus(event.event_type)
@@ -90,9 +90,9 @@ export const useEventMatcher = () => {
    * Used by worker, task, queue, and id filters
    */
   function matchesStringField(
-    value: string | undefined,
+    value: string | null | undefined,
     operator: string,
-    filterValues: string[]
+    filterValues: string[],
   ): boolean {
     if (!value) return false
 
@@ -106,9 +106,9 @@ export const useEventMatcher = () => {
       case 'not':
         return lowerValue !== lowerFilters[0]
       case 'contains':
-        return lowerValue.includes(lowerFilters[0])
+        return lowerValue.includes(lowerFilters[0]!)
       case 'starts':
-        return lowerValue.startsWith(lowerFilters[0])
+        return lowerValue.startsWith(lowerFilters[0]!)
       case 'in':
         return lowerFilters.includes(lowerValue)
       case 'not_in':
@@ -123,9 +123,9 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:637-655
    */
   function matchesWorkerFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.hostname, operator, values)
   }
@@ -135,9 +135,9 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:657-675
    */
   function matchesTaskFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.task_name, operator, values)
   }
@@ -147,9 +147,9 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:677-695
    */
   function matchesQueueFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.routing_key, operator, values)
   }
@@ -159,9 +159,9 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:697-715
    */
   function matchesIdFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
-    values: string[]
+    values: string[],
   ): boolean {
     return matchesStringField(event.task_id, operator, values)
   }
@@ -171,7 +171,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:243-255
    * Searches: task_name, task_id, hostname, event_type, args, kwargs
    */
-  function matchesSearch(event: TaskEventResponse, query: string): boolean {
+  function matchesSearch(event: TaskEvent, query: string): boolean {
     if (!query) return true
 
     const lowerQuery = query.toLowerCase()
@@ -184,11 +184,11 @@ export const useEventMatcher = () => {
       event.event_type,
       // Search in serialized args/kwargs (same as backend casting to text)
       event.args ? JSON.stringify(event.args) : '',
-      event.kwargs ? JSON.stringify(event.kwargs) : ''
+      event.kwargs ? JSON.stringify(event.kwargs) : '',
     ]
 
     return searchableFields.some(field =>
-      field?.toLowerCase().includes(lowerQuery)
+      field?.toLowerCase().includes(lowerQuery),
     )
   }
 
@@ -197,8 +197,8 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:204-228
    */
   function matchesTimeRange(
-    event: TaskEventResponse,
-    timeRange: { start: string | null; end: string | null }
+    event: TaskEvent,
+    timeRange: { start?: string | null, end?: string | null },
   ): boolean {
     if (!event.timestamp) return true
 
@@ -221,6 +221,6 @@ export const useEventMatcher = () => {
     matchesFilters,
     matchesFilter,
     matchesSearch,
-    matchesTimeRange
+    matchesTimeRange,
   }
 }

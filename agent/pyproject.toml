@@ -27,9 +27,10 @@ kanchi-sdk = "^0.0.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.2.0"
-black = "^26.10.1"
 mypy = "^2.4.1"
 ruff = "^0.17.6"
+httpx2 = "^2.17.0"
+pytest-cov = "^7.1.0"
 
 [tool.poetry.extras]
 db-postgres = ["psycopg", "psycopg2-binary"]
@@ -38,31 +39,16 @@ db-mysql = ["pymysql"]
 db-mysql-native = ["mysqlclient"]
 
 [tool.poetry.scripts]
-celery-monitor = "main:main"
 celery-monitor-server = "app:start_server"
 
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
 
-[tool.black]
-line-length = 100
-target-version = ['py311', 'py312']
-
-[tool.ruff]
-line-length = 100
-target-version = "py311"
-
-[tool.ruff.lint]
-select = [
-    "E",  # pycodestyle errors
-    "W",  # pycodestyle warnings
-    "F",  # pyflakes
-    "I",  # isort
-    "B",  # flake8-bugbear
-    "C4", # flake8-comprehensions
-    "UP", # pyupgrade
-]
+[tool.pytest.ini_options]
+# The backend is a flat set of top-level modules (app, database, services, ...), not a package.
+pythonpath = ["."]
+testpaths = ["tests"]
 
 [tool.mypy]
 python_version = "3.11"

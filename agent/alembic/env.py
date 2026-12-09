@@ -1,26 +1,32 @@
 import os
 import sys
-from logging.config import fileConfig
-
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
 
 from alembic import context
+from sqlalchemy import pool
 
 # Add parent directory to path to import our models
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 # Import our models and config
-from database import Base
 from config import Config
+from database import (
+    Base,
+    CurrentTimestamp,
+    UTCDateTime,
+    compare_server_default,
+    create_database_engine,
+    migration_lock,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
 
-# Get database URL from environment variable (supports BYOD)
-app_config = Config.from_env()
-config.set_main_option("sqlalchemy.url", app_config.database_url)
+# The URL comes from DatabaseManager.run_migrations when the app migrates its own
+# database, else (the alembic command line) from DATABASE_URL via Config. It is kept out
+# of the ini options on purpose: those go through configparser interpolation, which
+# rejects a "%" (a percent-encoded password) with a ValueError.
+database_url = config.attributes.get("database_url") or Config.from_env().database_url
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -38,6 +44,22 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def render_item(type_, obj, autogen_context):
+    """Render the models' own types as the plain column types they stand for.
+
+    A migration must not import the models, which change after it is written.
+    """
+    if type_ == "type" and isinstance(obj, UTCDateTime):
+        autogen_context.imports.add("from sqlalchemy.dialects import mysql")
+        return 'sa.DateTime(timezone=True).with_variant(mysql.DATETIME(fsp=6), "mysql")'
+    if type_ == "server_default" and isinstance(getattr(obj, "arg", None), CurrentTimestamp):
+        # Right for SQLite and PostgreSQL. MySQL refuses it on a DATETIME(6) column and
+        # needs CURRENT_TIMESTAMP(6): add that branch to the migration by hand (the
+        # MySQL migration check in CI fails without it).
+        return 'sa.text("CURRENT_TIMESTAMP")'
+    return False
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -50,12 +72,12 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        render_item=render_item,
     )
 
     with context.begin_transaction():
@@ -69,15 +91,14 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_database_engine(database_url, poolclass=pool.NullPool)
 
-    with connectable.connect() as connection:
+    with connectable.connect() as connection, migration_lock(connection):
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            render_item=render_item,
+            compare_server_default=compare_server_default,
         )
 
         with context.begin_transaction():

@@ -6,14 +6,14 @@ import { Input } from '~/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs'
 import CodemirrorJsonEditor from './CodemirrorJsonEditor.client.vue'
 import JsonValueEditor from './JsonValueEditor.vue'
-import type { RerunInputIssueDTO } from '~/services/apiClient'
+import type { RerunInputIssue } from '~/services/apiClient'
 
 const props = withDefaults(defineProps<{
   args: any[]
   kwargs: Record<string, any>
   baselineArgs: any[]
   baselineKwargs: Record<string, any>
-  issues?: RerunInputIssueDTO[]
+  issues?: RerunInputIssue[]
   disabled?: boolean
 }>(), {
   issues: () => [],
@@ -214,13 +214,22 @@ function assertNoDuplicateKeys(source: string) {
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     <div class="flex flex-wrap items-center gap-2">
-      <Tabs v-model="mode" class="min-w-0 flex-1">
+      <Tabs
+        v-model="mode"
+        class="min-w-0 flex-1"
+      >
         <TabsList class="h-9">
-          <TabsTrigger value="structured" class="gap-1 text-xs">
+          <TabsTrigger
+            value="structured"
+            class="gap-1 text-xs"
+          >
             <AlignJustify class="h-3.5 w-3.5" />
             Structured
           </TabsTrigger>
-          <TabsTrigger value="raw" class="gap-1 text-xs">
+          <TabsTrigger
+            value="raw"
+            class="gap-1 text-xs"
+          >
             <Braces class="h-3.5 w-3.5" />
             Raw JSON
           </TabsTrigger>
@@ -229,15 +238,27 @@ function assertNoDuplicateKeys(source: string) {
 
       <div class="relative min-w-[180px] flex-1 sm:max-w-xs">
         <Search class="absolute left-2 top-2.5 h-3.5 w-3.5 text-text-muted" />
-        <Input v-model="search" class="h-9 pl-8 text-xs" placeholder="Search inputs" />
+        <Input
+          v-model="search"
+          class="h-9 pl-8 text-xs"
+          placeholder="Search inputs"
+        />
       </div>
     </div>
 
-    <Tabs v-model="mode" class="min-h-0 flex-1">
-      <TabsContent value="structured" class="mt-0 min-h-0">
+    <Tabs
+      v-model="mode"
+      class="min-h-0 flex-1"
+    >
+      <TabsContent
+        value="structured"
+        class="mt-0 min-h-0"
+      >
         <div class="space-y-3">
           <section class="rounded-md border border-border-subtle bg-background-surface p-2">
-            <div class="mb-1 px-2 text-xs font-medium text-text-secondary">Positional arguments</div>
+            <div class="mb-1 px-2 text-xs font-medium text-text-secondary">
+              Positional arguments
+            </div>
             <JsonValueEditor
               :model-value="args"
               path="$.args"
@@ -252,7 +273,9 @@ function assertNoDuplicateKeys(source: string) {
           </section>
 
           <section class="rounded-md border border-border-subtle bg-background-surface p-2">
-            <div class="mb-1 px-2 text-xs font-medium text-text-secondary">Keyword arguments</div>
+            <div class="mb-1 px-2 text-xs font-medium text-text-secondary">
+              Keyword arguments
+            </div>
             <JsonValueEditor
               :model-value="kwargs"
               path="$.kwargs"
@@ -268,7 +291,10 @@ function assertNoDuplicateKeys(source: string) {
         </div>
       </TabsContent>
 
-      <TabsContent value="raw" class="mt-0">
+      <TabsContent
+        value="raw"
+        class="mt-0"
+      >
         <div class="space-y-2">
           <CodemirrorJsonEditor
             :model-value="rawText"
@@ -276,15 +302,30 @@ function assertNoDuplicateKeys(source: string) {
             @update:model-value="updateRawText"
           />
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="min-h-5 text-xs" :class="rawError ? 'text-status-error' : 'text-text-muted'">
+            <p
+              class="min-h-5 text-xs"
+              :class="rawError ? 'text-status-error' : 'text-text-muted'"
+            >
               {{ rawError || 'Edit the same draft as JSON. The document must contain args and kwargs.' }}
             </p>
             <div class="flex items-center gap-2">
-              <Button type="button" variant="outline" size="xs" :disabled="disabled" @click="formatRaw">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                :disabled="disabled"
+                @click="formatRaw"
+              >
                 <Wand2 class="h-3.5 w-3.5" />
                 Format
               </Button>
-              <Button type="button" variant="outline" size="xs" :disabled="disabled" @click="compactRaw">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                :disabled="disabled"
+                @click="compactRaw"
+              >
                 <Shrink class="h-3.5 w-3.5" />
                 Compact
               </Button>

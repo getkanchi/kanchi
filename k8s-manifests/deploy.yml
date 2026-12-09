@@ -1,99 +1,133 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  annotations:
   name: kanchi
-  namespace: {{YOUR_K8S_NAMESPACE}}
+  namespace: "{{YOUR_K8S_NAMESPACE}}"
 spec:
-  progressDeadlineSeconds: 600
+  # One pod only. Every Kanchi process consumes Celery events and runs migrations at
+  # start-up, so two pods would store every event twice and race on migrations; with
+  # SQLite they would also share one database file. Recreate stops the old pod first.
   replicas: 1
   revisionHistoryLimit: 10
   selector:
     matchLabels:
       app: kanchi
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
+    type: Recreate
   template:
     metadata:
-      creationTimestamp: null
       labels:
         app: kanchi
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # Makes the /data volume writable for the non-root user.
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-      - env:
+      - name: kanchi
+        # Pin a released version; avoid :latest so restarts do not change the version.
+        image: "getkanchi/kanchi:{{KANCHI_VERSION}}"
+        imagePullPolicy: IfNotPresent
+        env:
+        # Secrets come from kanchi-secret (secret.yml), never from plain values here.
         - name: CELERY_BROKER_URL
-          value: {{YOUR_CELERY_BROKER_URL}}
+          valueFrom:
+            secretKeyRef:
+              name: kanchi-secret
+              key: CELERY_BROKER_URL
+        - name: SESSION_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: kanchi-secret
+              key: SESSION_SECRET_KEY
+        # SQLite on the persistent volume. For PostgreSQL or MySQL, put the URL in
+        # kanchi-secret and read it with a secretKeyRef instead, for example
+        # postgresql://user:pass@host:5432/kanchi or mysql+pymysql://user:pass@host:3306/kanchi
+        - name: DATABASE_URL
+          value: "sqlite:////data/kanchi.db"
+        - name: AUTH_ENABLED
+          value: "true"
+        - name: AUTH_BASIC_ENABLED
+          value: "true"
+        - name: BASIC_AUTH_USERNAME
+          value: "{{YOUR_KANCHI_USER}}"
+        - name: BASIC_AUTH_PASSWORD_HASH
+          valueFrom:
+            secretKeyRef:
+              name: kanchi-secret
+              key: BASIC_AUTH_PASSWORD_HASH
+        # Host names Kanchi answers to: the ingress host, plus localhost for the probes
+        # below and for kubectl port-forward.
+        - name: ALLOWED_HOSTS
+          value: "{{YOUR_KANCHI_HOST}},localhost,127.0.0.1"
+        # The ingress controller's pods: Kanchi takes the client's address (sign-in limits)
+        # and scheme from their X-Forwarded-For and X-Forwarded-Proto. Use your cluster's
+        # pod network; the Service is ClusterIP, so only in-cluster clients reach Kanchi.
+        - name: FORWARDED_ALLOW_IPS
+          value: "{{YOUR_POD_CIDR}}"
+        - name: OAUTH_REDIRECT_BASE_URL
+          value: "https://{{YOUR_KANCHI_HOST}}"
         - name: NUXT_PUBLIC_API_URL
           value: ""
         - name: NUXT_PUBLIC_WS_URL
           value: "/ws"
         - name: NUXT_PUBLIC_FRONTEND_URL
           value: "/ui"
-        # Optional: Set to a public reverse-proxy path prefix, for example /kanchi.
+        # Optional: a public reverse-proxy path prefix, for example /kanchi.
         - name: KANCHI_ROOT_PATH
           value: ""
-        # Backwards compatible alias for existing deployments.
-        - name: NUXT_PUBLIC_URL_PREFIX
-          value: ""
-        # Optional: If you want to configure a different DB backend than SQLite.
-        # - name: DATABASE_URL
-        #   value: {{YOUR_DATABASE_URL}}
-        #   Syntax example for MySQL/MariaDB:
-        #   value: mysql+pymysql://{{MYSQL_USER}}:{{MYSQL_PASS}}@{{MYSQL_HOST}}:{{MYSQL_PORT}}/{{MYSQL_DB}}
-        - name: AUTH_ENABLED
-          value: "true"
-        - name: AUTH_BASIC_ENABLED
-          value: "true"
-        # Optional: If you want to use basic authentication.
-        - name: BASIC_AUTH_USERNAME
-          value: {{YOUR_KANCHI_USER}}
-        # Optional: If you want to use basic authentication.
-        - name: BASIC_AUTH_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              key: BASIC_AUTH_PASSWORD
-              name: kanchi-secret
-        image: getkanchi/kanchi:latest
-        imagePullPolicy: Always
-        livenessProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /api/health
-            port: 8765
-            scheme: HTTP
-          initialDelaySeconds: 30
-          periodSeconds: 30
-          successThreshold: 1
-          timeoutSeconds: 1
-        name: kanchi
         ports:
         - containerPort: 8765
           protocol: TCP
-        readinessProbe:
-          failureThreshold: 3
+        livenessProbe:
           httpGet:
             path: /api/health
             port: 8765
-            scheme: HTTP
-          initialDelaySeconds: 10
+            httpHeaders:
+            - name: Host
+              value: localhost
+          initialDelaySeconds: 30
           periodSeconds: 30
-          successThreshold: 1
-          timeoutSeconds: 1
-        resources: {}
-        terminationMessagePath: /dev/termination-log
-        terminationMessagePolicy: File
+          timeoutSeconds: 2
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 8765
+            httpHeaders:
+            - name: Host
+              value: localhost
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          timeoutSeconds: 2
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
         volumeMounts:
         - mountPath: /data
           name: kanchi-data
-      dnsPolicy: ClusterFirst
-      restartPolicy: Always
-      schedulerName: default-scheduler
-      securityContext: {}
+        # Writable scratch space; the root filesystem is read-only.
+        - mountPath: /tmp
+          name: tmp
       terminationGracePeriodSeconds: 30
       volumes:
       - name: kanchi-data
         persistentVolumeClaim:
           claimName: kanchi-data
+      - name: tmp
+        emptyDir: {}

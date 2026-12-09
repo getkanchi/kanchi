@@ -1,15 +1,15 @@
 """API routes for environment management."""
 
 import logging
-from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from models import EnvironmentResponse, EnvironmentCreate, EnvironmentUpdate
-from services import EnvironmentService
 from config import Config
+from models import EnvironmentCreate, EnvironmentResponse, EnvironmentUpdate
 from security.dependencies import get_auth_dependency
+from services import EnvironmentService
+from services.name_conflict import DuplicateNameError
 
 logger = logging.getLogger(__name__)
 
@@ -32,19 +32,18 @@ def create_router(app_state) -> APIRouter:
             yield session
 
     @router.post("", response_model=EnvironmentResponse, status_code=201)
-    def create_environment(
-        env_create: EnvironmentCreate,
-        session: Session = Depends(get_db)
-    ):
+    def create_environment(env_create: EnvironmentCreate, session: Session = Depends(get_db)):
         """Create a new environment."""
         try:
             service = EnvironmentService(session)
             return service.create_environment(env_create)
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as e:
             logger.error(f"Error creating environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
-    @router.get("", response_model=List[EnvironmentResponse])
+    @router.get("", response_model=list[EnvironmentResponse])
     def list_environments(session: Session = Depends(get_db)):
         """List all environments."""
         try:
@@ -52,7 +51,7 @@ def create_router(app_state) -> APIRouter:
             return service.list_environments()
         except Exception as e:
             logger.error(f"Error listing environments: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.get("/{env_id}", response_model=EnvironmentResponse)
     def get_environment(env_id: str, session: Session = Depends(get_db)):
@@ -67,13 +66,11 @@ def create_router(app_state) -> APIRouter:
             raise
         except Exception as e:
             logger.error(f"Error getting environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.patch("/{env_id}", response_model=EnvironmentResponse)
     def update_environment(
-        env_id: str,
-        env_update: EnvironmentUpdate,
-        session: Session = Depends(get_db)
+        env_id: str, env_update: EnvironmentUpdate, session: Session = Depends(get_db)
     ):
         """Update an environment."""
         try:
@@ -84,9 +81,11 @@ def create_router(app_state) -> APIRouter:
             return env
         except HTTPException:
             raise
+        except DuplicateNameError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as e:
             logger.error(f"Error updating environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     @router.delete("/{env_id}", status_code=204)
     def delete_environment(env_id: str, session: Session = Depends(get_db)):
@@ -94,14 +93,11 @@ def create_router(app_state) -> APIRouter:
         try:
             service = EnvironmentService(session)
             if not service.delete_environment(env_id):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Cannot delete environment (not found)"
-                )
+                raise HTTPException(status_code=400, detail="Cannot delete environment (not found)")
         except HTTPException:
             raise
         except Exception as e:
             logger.error(f"Error deleting environment: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(status_code=500, detail=str(e)) from e
 
     return router

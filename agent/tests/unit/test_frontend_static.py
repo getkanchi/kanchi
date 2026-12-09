@@ -37,14 +37,9 @@ async def request_app(app, path: str, root_path: str = "", accept: str = "text/h
 
     start = next(message for message in messages if message["type"] == "http.response.start")
     body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
     )
-    headers = {
-        key.decode().lower(): value.decode()
-        for key, value in start.get("headers", [])
-    }
+    headers = {key.decode().lower(): value.decode() for key, value in start.get("headers", [])}
     return start["status"], headers, body
 
 
@@ -187,7 +182,7 @@ def test_configured_root_path_serves_prefixed_ui_api_and_websocket(monkeypatch, 
         "application/json",
     )
     assert status == 200
-    assert b'"status":"healthy"' in body
+    assert b'"monitor_running":' in body
 
     messages = anyio.run(websocket_app, app, "/kanchi/ws")
     assert {
@@ -212,7 +207,8 @@ def test_url_prefix_configures_root_path_for_backwards_compatibility(monkeypatch
     assert headers["location"] == "/kanchi/ui/"
 
 
-def test_start_server_passes_normalized_root_path(monkeypatch):
+def test_start_server_leaves_the_root_path_to_fastapi(monkeypatch):
+    """Uvicorn would prepend it to every path (see test_root_path_server.py)."""
     captured = {}
 
     monkeypatch.setenv("KANCHI_ROOT_PATH", "kanchi")
@@ -224,4 +220,4 @@ def test_start_server_passes_normalized_root_path(monkeypatch):
 
     app_module.start_server()
 
-    assert captured["root_path"] == "/kanchi"
+    assert "root_path" not in captured
