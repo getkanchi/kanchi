@@ -42,7 +42,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
   function pruneExpired(referenceTime = Date.now()) {
     const cutoff = referenceTime - lookbackWindowMs.value
-    failedTasks.value = failedTasks.value.filter(task => {
+    failedTasks.value = failedTasks.value.filter((task) => {
       const timestamp = parseTimestamp(task.timestamp)
       return timestamp !== null && timestamp >= cutoff
     })
@@ -70,14 +70,14 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
 
   function applyResolutionState(taskId: string, resolved: boolean, resolved_by?: string | null, resolved_at?: string | null) {
     const normalizedResolvedAt = resolved_at ? new Date(resolved_at).toISOString() : null
-    failedTasks.value = failedTasks.value.map(task => {
+    failedTasks.value = failedTasks.value.map((task) => {
       if (task.task_id !== taskId) return task
       return {
         ...task,
         resolved,
         resolved_by: resolved_by ?? null,
         resolved_at: normalizedResolvedAt,
-      } as TaskEventResponse & { resolved?: boolean; resolved_by?: string | null; resolved_at?: string | null }
+      } as TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
     })
   }
 
@@ -105,7 +105,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
     lookbackHours.value = Math.max(MIN_LOOKBACK_HOURS, hours)
   }
 
-  async function fetchFailedTasks(options?: { hours?: number; limit?: number; includeRetried?: boolean }) {
+  async function fetchFailedTasks(options?: { hours?: number, limit?: number, includeRetried?: boolean }) {
     try {
       isLoading.value = true
       error.value = null
@@ -116,7 +116,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
       const response = await apiService.getRecentFailedTasks({
         hours: effectiveHours,
         limit: options?.limit,
-        include_retried: options?.includeRetried ?? false
+        include_retried: options?.includeRetried ?? false,
       })
 
       const filtered = response.filter(task => !shouldExclude(task))
@@ -139,7 +139,7 @@ export const useFailedTasksStore = defineStore('failedTasks', () => {
         taskId,
         true,
         response.resolved_by ?? resolvedBy ?? null,
-        response.resolved_at ?? new Date().toISOString()
+        response.resolved_at ?? new Date().toISOString(),
       )
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to resolve task'

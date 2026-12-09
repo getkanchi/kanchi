@@ -36,10 +36,12 @@ const setTheme = (newTheme: Theme) => {
 
 const toggleTheme = () => {
   // Cycle through: dark -> light -> system
-  const nextTheme: Theme =
-    theme.value === 'dark' ? 'light' :
-    theme.value === 'light' ? 'dark' :
-    'dark'
+  const nextTheme: Theme
+    = theme.value === 'dark'
+      ? 'light'
+      : theme.value === 'light'
+        ? 'dark'
+        : 'dark'
   setTheme(nextTheme)
 }
 
@@ -75,6 +77,6 @@ export const useTheme = () => {
     theme,
     resolvedTheme,
     setTheme,
-    toggleTheme
+    toggleTheme,
   }
 }

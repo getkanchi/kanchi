@@ -56,9 +56,9 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  preflight: []
-  submitted: [detail: TaskActionDetailDTO]
-  cancel: []
+  'preflight': []
+  'submitted': [detail: TaskActionDetailDTO]
+  'cancel': []
 }>()
 
 const taskActionsStore = useTaskActionsStore()
@@ -86,7 +86,7 @@ const summary = computed(() => {
     submitCount: 0,
   }
 
-  items.value.forEach(item => {
+  items.value.forEach((item) => {
     const draft = drafts.value[item.task_id]
     if (item.review_state === 'blocked') {
       counts.blocked += 1
@@ -114,7 +114,7 @@ const canSubmit = computed(() =>
   Boolean(props.preflight)
   && summary.value.submitCount > 0
   && summary.value.needsAttention === 0
-  && !isBusy.value
+  && !isBusy.value,
 )
 const summaryMetrics = computed(() => [
   { label: 'Ready as-is', value: summary.value.replay, tone: 'success' as const },
@@ -144,14 +144,14 @@ watch(() => props.preflight, (preflight) => {
   }
 
   const nextDrafts: Record<string, ReviewDraft> = {}
-  preflight.items.forEach(item => {
+  preflight.items.forEach((item) => {
     nextDrafts[item.task_id] = makeDraft(item)
   })
   drafts.value = nextDrafts
-  focusedTaskId.value =
-    preflight.items.find(item => item.review_state === 'repairable')?.task_id
-    || preflight.items[0]?.task_id
-    || null
+  focusedTaskId.value
+    = preflight.items.find(item => item.review_state === 'repairable')?.task_id
+      || preflight.items[0]?.task_id
+      || null
 }, { deep: true })
 
 function makeDraft(item: RerunPreflightItemDTO): ReviewDraft {
@@ -346,7 +346,7 @@ function pythonLiteral(value: any): string {
 async function submitReview() {
   if (!canSubmit.value) return
   submitError.value = null
-  const payload: RerunSubmitItemDTO[] = items.value.map(item => {
+  const payload: RerunSubmitItemDTO[] = items.value.map((item) => {
     const draft = drafts.value[item.task_id]
     if (item.review_state === 'blocked') {
       return {
@@ -382,7 +382,10 @@ async function submitReview() {
 </script>
 
 <template>
-  <Sheet :open="open" @update:open="(next) => next ? emit('update:open', true) : requestClose()">
+  <Sheet
+    :open="open"
+    @update:open="(next) => next ? emit('update:open', true) : requestClose()"
+  >
     <SheetContent
       side="right"
       class="flex h-screen w-full max-w-full flex-col border-l border-border-subtle bg-background-base p-0 md:w-[1180px] md:max-w-[96vw]"
@@ -393,7 +396,13 @@ async function submitReview() {
             <RefreshCw class="h-4 w-4 text-primary" />
             Review rerun inputs
           </SheetTitle>
-          <Button type="button" variant="ghost" size="icon" :disabled="isBusy" @click="requestClose">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            :disabled="isBusy"
+            @click="requestClose"
+          >
             <X class="h-4 w-4" />
           </Button>
         </div>
@@ -403,11 +412,17 @@ async function submitReview() {
         <DataMetricStrip :metrics="summaryMetrics" />
       </div>
 
-      <div v-if="isPreflighting" class="flex flex-1 items-center justify-center text-sm text-text-secondary">
+      <div
+        v-if="isPreflighting"
+        class="flex flex-1 items-center justify-center text-sm text-text-secondary"
+      >
         Checking what Kanchi can safely rerun...
       </div>
 
-      <div v-else-if="preflight && focusedItem && focusedDraft" class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_1fr]">
+      <div
+        v-else-if="preflight && focusedItem && focusedDraft"
+        class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_1fr]"
+      >
         <aside class="min-h-0 overflow-y-auto border-b border-border-subtle bg-background-surface/60 p-3 md:border-b-0 md:border-r">
           <div class="space-y-2">
             <button
@@ -419,13 +434,24 @@ async function submitReview() {
               @click="focusedTaskId = item.task_id"
             >
               <div class="flex min-w-0 items-center justify-between gap-2">
-                <TaskName :name="item.task_name || taskFor(item)?.task_name || 'Unknown task'" size="sm" :max-length="28" />
-                <Badge :variant="itemBadge(item).variant" class="shrink-0 text-[10px]">
+                <TaskName
+                  :name="item.task_name || taskFor(item)?.task_name || 'Unknown task'"
+                  size="sm"
+                  :max-length="28"
+                />
+                <Badge
+                  :variant="itemBadge(item).variant"
+                  class="shrink-0 text-[10px]"
+                >
                   {{ itemBadge(item).label }}
                 </Badge>
               </div>
               <div class="mt-1 flex items-center gap-2 text-xs text-text-muted">
-                <UuidDisplay :uuid="item.task_id" :truncate-length="12" size="sm" />
+                <UuidDisplay
+                  :uuid="item.task_id"
+                  :truncate-length="12"
+                  size="sm"
+                />
               </div>
             </button>
           </div>
@@ -436,19 +462,36 @@ async function submitReview() {
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <TaskName :name="focusedItem.task_name || taskFor(focusedItem)?.task_name || 'Unknown task'" size="md" :max-length="56" />
-                  <Badge :variant="statusMeta(taskFor(focusedItem)).variant" class="text-[11px]">
+                  <TaskName
+                    :name="focusedItem.task_name || taskFor(focusedItem)?.task_name || 'Unknown task'"
+                    size="md"
+                    :max-length="56"
+                  />
+                  <Badge
+                    :variant="statusMeta(taskFor(focusedItem)).variant"
+                    class="text-[11px]"
+                  >
                     {{ statusMeta(taskFor(focusedItem)).label }}
                   </Badge>
-                  <Badge :variant="itemBadge(focusedItem).variant" class="text-[11px]">
+                  <Badge
+                    :variant="itemBadge(focusedItem).variant"
+                    class="text-[11px]"
+                  >
                     {{ itemBadge(focusedItem).label }}
                   </Badge>
                 </div>
                 <div class="mt-2 grid gap-x-4 gap-y-1 text-xs text-text-muted sm:grid-cols-2 lg:grid-cols-4">
-                  <span>task <UuidDisplay :uuid="focusedItem.task_id" :truncate-length="12" size="sm" /></span>
+                  <span>task <UuidDisplay
+                    :uuid="focusedItem.task_id"
+                    :truncate-length="12"
+                    size="sm"
+                  /></span>
                   <span>queue <code class="text-text-primary">{{ focusedItem.target.queue || focusedItem.target.routing_key || 'default' }}</code></span>
                   <span>source <span class="text-text-primary">{{ baselineSourceLabel(focusedItem.baseline.source) }}</span></span>
-                  <span v-if="taskFor(focusedItem)?.exception" class="truncate">error {{ taskFor(focusedItem)?.exception }}</span>
+                  <span
+                    v-if="taskFor(focusedItem)?.exception"
+                    class="truncate"
+                  >error {{ taskFor(focusedItem)?.exception }}</span>
                 </div>
               </div>
 
@@ -476,13 +519,33 @@ async function submitReview() {
                   size="xs"
                   title="Copy Celery snippet"
                 />
-                <Button type="button" variant="ghost" size="icon" :disabled="focusedDraft.history.length === 0" title="Undo" @click="undo(focusedItem.task_id)">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  :disabled="focusedDraft.history.length === 0"
+                  title="Undo"
+                  @click="undo(focusedItem.task_id)"
+                >
                   <Undo2 class="h-4 w-4" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" :disabled="focusedDraft.future.length === 0" title="Redo" @click="redo(focusedItem.task_id)">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  :disabled="focusedDraft.future.length === 0"
+                  title="Redo"
+                  @click="redo(focusedItem.task_id)"
+                >
                   <Redo2 class="h-4 w-4" />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" title="Reset" @click="resetTask(focusedItem)">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Reset"
+                  @click="resetTask(focusedItem)"
+                >
                   <RotateCcw class="h-4 w-4" />
                 </Button>
                 <Button
@@ -524,14 +587,20 @@ async function submitReview() {
               :baseline-kwargs="focusedItem.baseline.kwargs"
               :issues="focusedItem.required_replacements"
               :disabled="focusedItem.review_state === 'blocked' || focusedDraft.skipped"
-              @update="(args, kwargs) => updateInputs(focusedItem.task_id, args, kwargs)"
+              @update="(args, kwargs) => updateInputs(focusedItem!.task_id, args, kwargs)"
             />
           </div>
         </main>
       </div>
 
-      <div v-else class="flex flex-1 items-center justify-center p-6">
-        <Alert variant="warning" title="No review loaded">
+      <div
+        v-else
+        class="flex flex-1 items-center justify-center p-6"
+      >
+        <Alert
+          variant="warning"
+          title="No review loaded"
+        >
           <span class="flex items-center gap-2">
             <AlertTriangle class="h-3.5 w-3.5" />
             Kanchi has not checked these tasks yet.
@@ -541,16 +610,35 @@ async function submitReview() {
 
       <div class="border-t border-border-subtle bg-background-surface px-5 py-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="min-h-5 text-xs" :class="submitError ? 'text-status-error' : 'text-text-muted'">
+          <p
+            class="min-h-5 text-xs"
+            :class="submitError ? 'text-status-error' : 'text-text-muted'"
+          >
             {{ submitError || `Kanchi will rerun ${summary.submitCount} task${summary.submitCount === 1 ? '' : 's'}.` }}
           </p>
           <div class="flex items-center gap-2">
-            <Button type="button" variant="outline" :disabled="isBusy" @click="requestClose">
+            <Button
+              type="button"
+              variant="outline"
+              :disabled="isBusy"
+              @click="requestClose"
+            >
               Cancel
             </Button>
-            <Button type="button" variant="primary" :disabled="!canSubmit" @click="submitReview">
-              <RefreshCw v-if="taskActionsStore.isCreating" class="h-4 w-4 animate-spin" />
-              <Check v-else class="h-4 w-4" />
+            <Button
+              type="button"
+              variant="primary"
+              :disabled="!canSubmit"
+              @click="submitReview"
+            >
+              <RefreshCw
+                v-if="taskActionsStore.isCreating"
+                class="h-4 w-4 animate-spin"
+              />
+              <Check
+                v-else
+                class="h-4 w-4"
+              />
               Rerun {{ summary.submitCount }}
             </Button>
           </div>

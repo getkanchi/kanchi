@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from constants import EventType
 from database import (
@@ -20,8 +20,10 @@ class TestRetentionService(DatabaseTestCase):
         super().setUp()
         self.service = RetentionService(self.session)
 
-    def _create_task_family(self, *, task_id: str, age_days: int, event_type: str, is_orphan: bool = False):
-        timestamp = datetime.now(timezone.utc) - timedelta(days=age_days)
+    def _create_task_family(
+        self, *, task_id: str, age_days: int, event_type: str, is_orphan: bool = False
+    ):
+        timestamp = datetime.now(UTC) - timedelta(days=age_days)
         self.create_task_event_db(
             task_id=task_id,
             task_name=f"tasks.{task_id}",
@@ -42,18 +44,54 @@ class TestRetentionService(DatabaseTestCase):
                 retry_count=0,
             )
         )
-        self.session.add(TaskProgressDB(task_id=task_id, task_name=f"tasks.{task_id}", progress=0.5, timestamp=timestamp))
-        self.session.add(TaskProgressLatestDB(task_id=task_id, task_name=f"tasks.{task_id}", progress=0.5, updated_at=timestamp))
-        self.session.add(TaskStepsDB(task_id=task_id, task_name=f"tasks.{task_id}", steps=[{"key": "one"}], defined_at=timestamp))
+        self.session.add(
+            TaskProgressDB(
+                task_id=task_id, task_name=f"tasks.{task_id}", progress=0.5, timestamp=timestamp
+            )
+        )
+        self.session.add(
+            TaskProgressLatestDB(
+                task_id=task_id, task_name=f"tasks.{task_id}", progress=0.5, updated_at=timestamp
+            )
+        )
+        self.session.add(
+            TaskStepsDB(
+                task_id=task_id,
+                task_name=f"tasks.{task_id}",
+                steps=[{"key": "one"}],
+                defined_at=timestamp,
+            )
+        )
 
     def test_cleanup_dry_run_counts_unsuccessful_tasks_separately(self):
-        now = datetime.now(timezone.utc)
-        self._create_task_family(task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED)
-        self._create_task_family(task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED)
+        now = datetime.now(UTC)
+        self._create_task_family(
+            task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED
+        )
+        self._create_task_family(
+            task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED
+        )
         self.create_worker_event_db(hostname="old-worker", timestamp=now - timedelta(days=45))
-        self.session.add(WorkflowExecutionDB(workflow_id="wf-1", trigger_type="task.failed", trigger_event={}, status="completed", triggered_at=now - timedelta(days=40)))
-        self.session.add(TaskDailyStatsDB(task_name="tasks.old", date=date.today() - timedelta(days=400)))
-        self.session.add(UserSessionDB(session_id="session-old", last_active=now - timedelta(days=31), created_at=now - timedelta(days=31), preferences={}))
+        self.session.add(
+            WorkflowExecutionDB(
+                workflow_id="wf-1",
+                trigger_type="task.failed",
+                trigger_event={},
+                status="completed",
+                triggered_at=now - timedelta(days=40),
+            )
+        )
+        self.session.add(
+            TaskDailyStatsDB(task_name="tasks.old", date=date.today() - timedelta(days=400))
+        )
+        self.session.add(
+            UserSessionDB(
+                session_id="session-old",
+                last_active=now - timedelta(days=31),
+                created_at=now - timedelta(days=31),
+                preferences={},
+            )
+        )
         self.session.commit()
 
         result = self.service.cleanup(dry_run=True)
@@ -72,12 +110,32 @@ class TestRetentionService(DatabaseTestCase):
         self.assertEqual(self.session.query(UserSessionDB).count(), 1)
 
     def test_cleanup_deletes_successful_tasks_before_unsuccessful_ones(self):
-        now = datetime.now(timezone.utc)
-        self._create_task_family(task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED)
-        self._create_task_family(task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED)
-        self._create_task_family(task_id="very-old-failed", age_days=45, event_type=EventType.TASK_FAILED)
-        self.session.add(UserSessionDB(session_id="session-old", last_active=now - timedelta(days=60), created_at=now - timedelta(days=60), preferences={}))
-        self.session.add(UserSessionDB(session_id="session-new", last_active=now - timedelta(days=1), created_at=now - timedelta(days=1), preferences={}))
+        now = datetime.now(UTC)
+        self._create_task_family(
+            task_id="old-success", age_days=20, event_type=EventType.TASK_SUCCEEDED
+        )
+        self._create_task_family(
+            task_id="old-failed", age_days=20, event_type=EventType.TASK_FAILED
+        )
+        self._create_task_family(
+            task_id="very-old-failed", age_days=45, event_type=EventType.TASK_FAILED
+        )
+        self.session.add(
+            UserSessionDB(
+                session_id="session-old",
+                last_active=now - timedelta(days=60),
+                created_at=now - timedelta(days=60),
+                preferences={},
+            )
+        )
+        self.session.add(
+            UserSessionDB(
+                session_id="session-new",
+                last_active=now - timedelta(days=1),
+                created_at=now - timedelta(days=1),
+                preferences={},
+            )
+        )
         self.session.commit()
 
         result = self.service.cleanup(dry_run=False)

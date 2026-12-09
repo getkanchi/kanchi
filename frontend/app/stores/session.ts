@@ -24,7 +24,7 @@ export const useSessionStore = defineStore('session', () => {
     sessionId.value = id
     apiService.setAuthContext(apiService.getAccessToken(), id)
 
-    if (!process.client) {
+    if (!import.meta.client) {
       return
     }
 
@@ -49,7 +49,7 @@ export const useSessionStore = defineStore('session', () => {
       const persist = options.persist ?? true
       let activeSessionId = providedSessionId || sessionId.value
 
-      if (!activeSessionId && process.client) {
+      if (!activeSessionId && import.meta.client) {
         activeSessionId = localStorage.getItem('kanchi_session_id')
       }
 
@@ -62,7 +62,7 @@ export const useSessionStore = defineStore('session', () => {
       session.value = await apiService.initializeSession(activeSessionId)
       isInitialized.value = true
 
-      console.log('[Session] Initialized:', session.value.session_id)
+      console.log('[Session] Initialized:', session.value!.session_id)
     } catch (err: any) {
       error.value = err.message || 'Failed to initialize session'
       console.error('[Session] Initialization failed:', err)
@@ -153,7 +153,7 @@ export const useSessionStore = defineStore('session', () => {
   function reset(options: ResetOptions = {}) {
     const reload = options.reload ?? true
 
-    if (process.client) {
+    if (import.meta.client) {
       localStorage.removeItem('kanchi_session_id')
     }
 

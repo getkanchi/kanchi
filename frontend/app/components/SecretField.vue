@@ -4,12 +4,18 @@
       {{ displayValue }}
     </code>
     <button
-      @click="toggleVisibility"
       class="text-text-muted hover:text-text-primary transition-colors flex-shrink-0 p-1 hover:bg-background-hover rounded"
       :title="isVisible ? 'Hide' : 'Show'"
+      @click="toggleVisibility"
     >
-      <Eye v-if="!isVisible" class="h-3.5 w-3.5" />
-      <EyeOff v-else class="h-3.5 w-3.5" />
+      <Eye
+        v-if="!isVisible"
+        class="h-3.5 w-3.5"
+      />
+      <EyeOff
+        v-else
+        class="h-3.5 w-3.5"
+      />
     </button>
   </div>
 </template>
@@ -24,7 +30,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  maskedValue: '***'
+  maskedValue: '***',
 })
 
 const isVisible = ref(false)

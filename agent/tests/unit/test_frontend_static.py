@@ -37,14 +37,9 @@ async def request_app(app, path: str, root_path: str = "", accept: str = "text/h
 
     start = next(message for message in messages if message["type"] == "http.response.start")
     body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
     )
-    headers = {
-        key.decode().lower(): value.decode()
-        for key, value in start.get("headers", [])
-    }
+    headers = {key.decode().lower(): value.decode() for key, value in start.get("headers", [])}
     return start["status"], headers, body
 
 

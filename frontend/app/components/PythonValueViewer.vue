@@ -5,14 +5,14 @@ import CopyButton from './CopyButton.vue'
 import PayloadTruncationNotice from '~/components/PayloadTruncationNotice.vue'
 
 interface Props {
-  value: any  // Can be object (from API/WebSocket) or string (legacy)
+  value: any // Can be object (from API/WebSocket) or string (legacy)
   title: string
   copyKey: string
   emptyMessage?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  emptyMessage: 'No data'
+  emptyMessage: 'No data',
 })
 
 // Parse the value (can be object or JSON string)
@@ -28,7 +28,7 @@ const parsedValue = computed(() => {
   if (typeof props.value === 'string') {
     try {
       return JSON.parse(props.value)
-    } catch (e) {
+    } catch {
       // If it's not valid JSON, return as string
       return props.value
     }
@@ -74,8 +74,13 @@ const copyValue = computed(() => {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div class="flex items-baseline gap-2">
-        <h4 class="text-xs font-medium text-text-muted uppercase tracking-wide">{{ title }}</h4>
-        <span v-if="!isEmpty && displayType !== 'value'" class="text-xs text-text-muted font-mono">
+        <h4 class="text-xs font-medium text-text-muted uppercase tracking-wide">
+          {{ title }}
+        </h4>
+        <span
+          v-if="!isEmpty && displayType !== 'value'"
+          class="text-xs text-text-muted font-mono"
+        >
           ({{ itemCount }})
         </span>
       </div>
@@ -103,14 +108,23 @@ const copyValue = computed(() => {
     </div>
 
     <!-- Content -->
-    <div v-else class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto">
+    <div
+      v-else
+      class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto"
+    >
       <!-- Simple value (single string/number) -->
-      <div v-if="displayType === 'value'" class="font-mono text-xs text-text-primary">
+      <div
+        v-if="displayType === 'value'"
+        class="font-mono text-xs text-text-primary"
+      >
         {{ parsedValue }}
       </div>
 
       <!-- Complex structure -->
-      <div v-else class="space-y-0">
+      <div
+        v-else
+        class="space-y-0"
+      >
         <!-- For tuples (arrays), display with index -->
         <template v-if="displayType === 'tuple'">
           <PythonValueNode

@@ -1,14 +1,14 @@
 """Service layer for worker-related operations."""
 
 import logging
-from typing import List, Dict, Any
+from typing import Any
 
-from sqlalchemy.orm import Session
 from sqlalchemy import desc
+from sqlalchemy.orm import Session
 
-from database import WorkerEventDB
-from models import WorkerEvent, WorkerInfo
 from constants import WORKER_STATUS_MAP
+from database import WorkerEventDB
+from models import WorkerEvent
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +33,15 @@ class WorkerService:
             Exception: If database operation fails
         """
         try:
-            status = WORKER_STATUS_MAP.get(worker_event.event_type, 'unknown')
+            status = WORKER_STATUS_MAP.get(worker_event.event_type, "unknown")
 
             worker_event_db = WorkerEventDB(
                 hostname=worker_event.hostname,
                 event_type=worker_event.event_type,
                 timestamp=worker_event.timestamp,
                 status=status,
-                active_tasks=getattr(worker_event, 'active', None),
-                processed=getattr(worker_event, 'processed', None)
+                active_tasks=getattr(worker_event, "active", None),
+                processed=getattr(worker_event, "processed", None),
             )
 
             self.session.add(worker_event_db)
@@ -53,7 +53,7 @@ class WorkerService:
             logger.error(f"Failed to save worker event for {worker_event.hostname}: {e}")
             raise
 
-    def get_recent_worker_events(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_recent_worker_events(self, limit: int = 50) -> list[dict[str, Any]]:
         """
         Get recent worker events.
 
