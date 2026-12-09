@@ -17,7 +17,7 @@ const label = computed(() => {
 })
 
 const hasFailures = computed(() =>
-  taskActionsStore.activeActions.some(action => action.item_failed > 0)
+  taskActionsStore.activeActions.some(action => action.item_failed > 0),
 )
 </script>
 
@@ -36,6 +36,9 @@ const hasFailures = computed(() =>
       tone="primary"
       class="ml-1"
     />
-    <AlertCircle v-if="hasFailures" class="h-3.5 w-3.5 text-status-error" />
+    <AlertCircle
+      v-if="hasFailures"
+      class="h-3.5 w-3.5 text-status-error"
+    />
   </Button>
 </template>

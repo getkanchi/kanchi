@@ -2,6 +2,9 @@
   "name": "nuxt-app",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=22.22.0"
+  },
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
@@ -11,7 +14,13 @@
     "postinstall": "nuxt prepare",
     "generate:api": "./generate-api-types.sh",
     "generate:api:local": "./generate-api-types.sh http://localhost:8765",
-    "test:workflows": "playwright test tests/e2e --workers=1"
+    "test:e2e": "playwright test",
+    "test:e2e:mocked": "playwright test --config playwright.mocked.config.ts",
+    "test:e2e:ui": "playwright test --ui",
+    "lint": "eslint . --max-warnings 171",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "nuxt typecheck",
+    "test:unit": "vitest run"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -20,35 +29,37 @@
     "@codemirror/view": "^6.44.2",
     "@fontsource/geist-mono": "^5.3.0",
     "@fontsource/geist-sans": "^5.3.0",
+    "@internationalized/date": "^3.12.4",
     "@lukeed/uuid": "^2.0.1",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "@pinia/nuxt": "^1.0.3",
-    "@radix-ui/colors": "^3.0.0",
-    "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-table": "^8.21.3",
     "@vueuse/core": "^15.1.0",
-    "autoprefixer": "^10.7.1",
+    "axios": "^1.21.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-vue-next": "^1.0.0",
     "nuxt": "^4.7.1",
     "pinia": "^4.1.0",
-    "postcss": "^8.5.34",
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.2",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
-    "vite-tsconfig-paths": "^6.1.1",
     "vue": "^3.5.46",
     "vue-router": "^5.6.0"
   },
   "devDependencies": {
-    "@apidevtools/swagger-parser": "^13.1.0",
+    "@nuxt/eslint": "^1.17.0",
+    "@nuxt/test-utils": "^4.4.0",
     "@playwright/test": "1.65.1",
+    "@types/node": "^26.6.11",
     "@vue/devtools-kit": "^8.2.1",
-    "axios": "^1.21.1",
-    "openapi-typescript": "^7.13.0",
-    "swagger-typescript-api": "^13.15.0"
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.16.0",
+    "happy-dom": "^21.0.4",
+    "swagger-typescript-api": "^13.15.0",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.3.14"
   }
 }

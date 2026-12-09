@@ -1,25 +1,29 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from connection_manager import ConnectionManager
-from database import DatabaseManager
-from models import TaskEvent, WorkerEvent
 from constants import EventType
-from services import (
-    OrphanDetectionService,
-    TaskService,
-    WorkerService,
-    TaskRegistryService,
-    DailyStatsService,
-    ProgressService
-)
+from database import DatabaseManager
 from metrics import metrics_collector
+from models import TaskEvent, WorkerEvent
+from services import (
+    DailyStatsService,
+    OrphanDetectionService,
+    ProgressService,
+    TaskRegistryService,
+    TaskService,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class EventHandler:
-    def __init__(self, db_manager: DatabaseManager, connection_manager: ConnectionManager, workflow_engine=None):
+    def __init__(
+        self,
+        db_manager: DatabaseManager,
+        connection_manager: ConnectionManager,
+        workflow_engine=None,
+    ):
         self.db_manager = db_manager
         self.connection_manager = connection_manager
         self.workflow_engine = workflow_engine
@@ -65,7 +69,9 @@ class EventHandler:
             if self.workflow_engine:
                 self.workflow_engine.process_event(progress_event)
         except Exception as exc:
-            logger.error(f"Error handling progress event {progress_event.task_id}: {exc}", exc_info=True)
+            logger.error(
+                f"Error handling progress event {progress_event.task_id}: {exc}", exc_info=True
+            )
 
     def handle_steps_event(self, steps_event):
         try:
@@ -93,8 +99,10 @@ class EventHandler:
 
             with self.db_manager.get_session() as session:
                 if worker_event.event_type == EventType.WORKER_OFFLINE.value:
-                    logger.info(f"Worker {worker_event.hostname} went offline, marking tasks as orphaned")
-                    orphaned_at = datetime.now(timezone.utc)
+                    logger.info(
+                        f"Worker {worker_event.hostname} went offline, marking tasks as orphaned"
+                    )
+                    orphaned_at = datetime.now(UTC)
                     self._mark_tasks_as_orphaned(session, worker_event.hostname, orphaned_at)
 
             self.connection_manager.queue_worker_broadcast(worker_event)
@@ -106,11 +114,7 @@ class EventHandler:
             logger.error(f"Error handling worker event {worker_event.hostname}: {e}", exc_info=True)
 
     def _mark_tasks_as_orphaned(
-        self,
-        session,
-        hostname: str,
-        orphaned_at: datetime,
-        grace_period_seconds: int = 2
+        self, session, hostname: str, orphaned_at: datetime, grace_period_seconds: int = 2
     ):
         try:
             import time
@@ -122,7 +126,7 @@ class EventHandler:
             orphaned_tasks = orphan_service.find_and_mark_orphaned_tasks(
                 hostname=hostname,
                 orphaned_at=orphaned_at,
-                grace_period_seconds=grace_period_seconds
+                grace_period_seconds=grace_period_seconds,
             )
 
             if orphaned_tasks:
@@ -131,5 +135,7 @@ class EventHandler:
                 )
 
         except Exception as e:
-            logger.error(f"Error marking tasks as orphaned for worker {hostname}: {e}", exc_info=True)
+            logger.error(
+                f"Error marking tasks as orphaned for worker {hostname}: {e}", exc_info=True
+            )
             session.rollback()

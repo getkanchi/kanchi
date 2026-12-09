@@ -21,7 +21,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   src: '',
   alt: '',
-  class: ''
+  class: '',
 })
 
 const hasError = ref(false)

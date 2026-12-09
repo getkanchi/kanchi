@@ -53,16 +53,19 @@
       class="flex items-center gap-1.5 text-xs"
     >
       <span
-        class="font-medium transition-colors duration-200"
         v-if="!props.short"
+        class="font-medium transition-colors duration-200"
         :class="[
           timeData.colorClass,
-          'group-hover/time:text-gray-200'
+          'group-hover/time:text-gray-200',
         ]"
       >
         {{ timeData.contextLabel }}
       </span>
-      <span v-if="!props.short" class="text-gray-600">•</span>
+      <span
+        v-if="!props.short"
+        class="text-gray-600"
+      >•</span>
       <span class="font-mono text-gray-400 tabular-nums text-[11px] group-hover/time:text-gray-300">
         {{ timeData.timeStr }}
       </span>
@@ -77,7 +80,7 @@
           class="text-xs font-medium transition-colors duration-200"
           :class="[
             timeData.colorClass,
-            'group-hover/time:text-gray-200'
+            'group-hover/time:text-gray-200',
           ]"
         >
           {{ timeData.contextLabel }}
@@ -95,7 +98,7 @@
           v-if="timeData.diffSeconds < 300"
           class="h-0.5 w-full bg-gradient-to-r from-emerald-400/20 to-transparent rounded-full mt-0.5"
           :style="{
-            opacity: Math.max(0, 1 - timeData.diffSeconds / 300)
+            opacity: Math.max(0, 1 - timeData.diffSeconds / 300),
           }"
         />
       </div>
@@ -133,7 +136,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   autoRefresh: true,
   refreshInterval: 10000, // 10 seconds default
-  layout: 'auto'
+  layout: 'auto',
 })
 
 // Use the time refresh composable (with Page Visibility API integration)

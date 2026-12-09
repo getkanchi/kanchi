@@ -38,7 +38,10 @@ const meta = computed(() => {
 </script>
 
 <template>
-  <Badge :variant="meta.variant" class="text-[11px]">
+  <Badge
+    :variant="meta.variant"
+    class="text-[11px]"
+  >
     {{ meta.label }}
   </Badge>
 </template>
