@@ -1,4 +1,4 @@
-FROM node:20-alpine as frontend-builder
+FROM node:26-alpine as frontend-builder
 
 WORKDIR /app/frontend
 

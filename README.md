@@ -252,9 +252,9 @@ Every login issues short-lived access tokens plus refresh tokens. You can adjust
 
 ### Prerequisites
 
-- Python 3.8+
+- Python 3.11+
 - Poetry
-- Node.js 20+
+- Node.js 22.22+ (24 or 26 LTS recommended)
 - Celery broker (RabbitMQ or Redis)
 
 ### Installation
