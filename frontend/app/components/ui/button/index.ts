@@ -3,29 +3,31 @@ import { cva } from 'class-variance-authority'
 
 export { default as Button } from './Button.vue'
 
+/**
+ * Buttons from the design: a grey fill at rest (default), the one solid button per view
+ * (primary), text only (ghost), red only for what destroys something (destructive). 32 px high,
+ * 28 px small; pressing shrinks them a little.
+ */
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border text-sm font-normal transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background-base disabled:pointer-events-none disabled:opacity-40 cursor-pointer [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-[background-color,color,opacity,transform] duration-fast enabled:active:scale-[.97] disabled:pointer-events-none disabled:opacity-45 cursor-pointer [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-background-raised text-text-primary border-border-subtle hover:bg-background-surface active:bg-background-base',
-        primary: 'bg-solid text-on-solid border-primary-border hover:bg-primary-hover active:bg-primary-hover font-medium',
-        destructive:
-          'bg-status-error/10 text-status-error border-status-error-border hover:bg-status-error/15 active:bg-status-error/20',
-        outline:
-          'bg-transparent border-border rounded-md hover:bg-background-hover text-text-primary active:bg-background-active',
-        secondary:
-          'bg-background-surface/60 text-text-secondary border-border-subtle hover:bg-background-hover hover:text-text-primary active:bg-background-active',
-        ghost: 'border-transparent hover:bg-background-hover-subtle text-text-secondary hover:text-text-primary active:bg-background-active',
-        link: 'border-transparent text-text-secondary hover:text-text-primary underline-offset-4 hover:underline',
+        default: 'bg-fill text-fg hover:bg-fill-hover active:bg-fill-active',
+        primary: 'bg-solid text-on-solid hover:opacity-[.88]',
+        destructive: 'bg-danger-bg text-danger shadow-[inset_0_0_0_1px_var(--danger-border)] hover:bg-danger/15',
+        outline: 'bg-transparent text-fg shadow-ring hover:bg-hover active:bg-fill',
+        secondary: 'bg-fill text-fg-muted hover:bg-fill-hover hover:text-fg active:bg-fill-active',
+        ghost: 'bg-transparent text-fg-muted hover:bg-hover hover:text-fg active:bg-fill',
+        link: 'h-auto px-0 bg-transparent text-fg underline decoration-line underline-offset-[3px] hover:decoration-fg-subtle',
       },
       size: {
-        default: 'h-8 px-4',
-        xs: 'h-7 px-3 text-xs',
-        sm: 'h-7.5 px-3.5 py-1 text-xs',
-        md: 'h-7 px-3 py-1',
-        lg: 'h-9 px-5',
-        icon: 'h-7 w-7',
+        default: 'h-control-md px-3',
+        xs: 'h-control-xs px-2 text-xs',
+        sm: 'h-control-sm px-2.5 text-xs',
+        md: 'h-control-sm px-2.5',
+        lg: 'h-control-lg px-4',
+        icon: 'h-control-md w-control-md px-0',
       },
     },
     defaultVariants: {

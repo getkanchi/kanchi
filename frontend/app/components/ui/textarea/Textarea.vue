@@ -23,7 +23,7 @@ const modelValue = useVModel(props, 'modelValue', emits, {
   <textarea
     v-model="modelValue"
     :class="cn(
-      'flex min-h-[60px] w-full rounded-md border border-border-subtle bg-transparent px-3 py-2 text-sm text-text-primary shadow-sm placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50',
+      'flex min-h-[60px] w-full rounded-lg border border-line-control bg-sunken px-[9px] py-2 font-mono text-xs leading-5 tracking-mono text-fg placeholder:text-fg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45',
       props.class,
     )"
   />

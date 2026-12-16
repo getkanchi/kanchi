@@ -68,6 +68,8 @@
   --bg-highlight: color-mix(in oklab, var(--accent) var(--mix-line), transparent);
   /* Behind a dialog. */
   --bg-backdrop: rgba(0, 0, 0, 0.45);
+  /* The chevron of a native select, in the quiet text colour. */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2393939b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
   /* The pressed option in a segmented control: a raised surface sitting on a fill. */
   --segment-selected: oklch(0.2862 0.0054 var(--neutral-hue));
 
@@ -158,6 +160,7 @@
   --switch-knob-shadow: 0 1px 2px oklch(0.1708 0.0103 var(--neutral-hue) / 0.25);
   --bg-backdrop: oklch(0.1708 0.0103 var(--neutral-hue) / 0.18);
   --segment-selected: var(--bg-raised);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23676770' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3 3 3-3'/%3E%3C/svg%3E");
   --shadow-raised: 0 0 0 1px var(--border-default), 0 1px 2px oklch(0.1708 0.0103 var(--neutral-hue) / 0.05);
   --shadow-overlay: 0 0 0 1px oklch(0.1708 0.0103 var(--neutral-hue) / 0.08), 0 16px 40px -10px oklch(0.1708 0.0103 var(--neutral-hue) / 0.22), 0 4px 10px oklch(0.1708 0.0103 var(--neutral-hue) / 0.06);
 
