@@ -218,6 +218,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 *.db
+*.db.migration-lock
 agent/ui/
 frontend/.output/
 frontend/.nuxt-local/

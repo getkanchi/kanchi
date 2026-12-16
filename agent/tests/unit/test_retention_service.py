@@ -1,5 +1,6 @@
 import unittest
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
 
 from constants import EventType
 from database import (
@@ -149,6 +150,46 @@ class TestRetentionService(DatabaseTestCase):
         self.assertEqual(self.session.query(TaskProgressDB).count(), 1)
         self.assertEqual(self.session.query(UserSessionDB).count(), 1)
         self.assertGreaterEqual(result.total_deleted, 11)
+
+    def test_cleanup_deletes_in_committed_chunks(self):
+        for index in range(5):
+            self._create_task_family(
+                task_id=f"old-{index}", age_days=20, event_type=EventType.TASK_SUCCEEDED
+            )
+        self.session.commit()
+
+        deletes_per_commit = []
+        pending = {"deletes": 0}
+        real_commit = self.session.commit
+
+        def counting_commit():
+            deletes_per_commit.append(pending["deletes"])
+            pending["deletes"] = 0
+            real_commit()
+
+        def count_delete(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("DELETE FROM TASK_EVENTS"):
+                pending["deletes"] += 1
+
+        from sqlalchemy import event
+
+        event.listen(self.engine, "before_cursor_execute", count_delete)
+        try:
+            with (
+                patch("services.retention_service.DELETE_CHUNK_SIZE", 2),
+                patch.object(self.session, "commit", counting_commit),
+            ):
+                result = self.service.cleanup(dry_run=False)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", count_delete)
+
+        by_key = {item.key: item.deleted for item in result.results}
+        self.assertEqual(by_key["task_events_successful"], 5)
+        self.assertEqual(by_key["task_latest_successful"], 5)
+        self.assertEqual(self.session.query(TaskLatestDB).count(), 0)
+        # 5 task_events rows in chunks of 2: three DELETEs, each in its own transaction.
+        self.assertEqual(sum(deletes_per_commit), 3)
+        self.assertTrue(all(count <= 1 for count in deletes_per_commit))
 
     def test_cleanup_rejects_overlapping_runs(self):
         self.assertTrue(_cleanup_lock.acquire(blocking=False))

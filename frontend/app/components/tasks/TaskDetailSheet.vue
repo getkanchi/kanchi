@@ -6,7 +6,11 @@
     <SheetContent
       side="right"
       class="w-[800px] max-w-[95vw] p-0 border-l border-border-subtle bg-background-base"
+      :aria-describedby="undefined"
     >
+      <SheetTitle class="sr-only">
+        {{ task ? (task.human_readable_name || task.name) : 'Task type' }}
+      </SheetTitle>
       <div
         v-if="task"
         class="h-full flex flex-col"
@@ -30,6 +34,7 @@
             <h2
               v-else
               class="text-base font-mono font-semibold text-text-primary mb-1 truncate"
+              :title="task.human_readable_name || task.name"
             >
               {{ task.human_readable_name || task.name }}
             </h2>
@@ -321,9 +326,9 @@
               Metadata
             </div>
             <div class="space-y-1.5 text-xs font-mono">
-              <div class="flex justify-between items-center py-1">
-                <span class="text-text-muted">Task Name</span>
-                <span class="text-text-primary font-medium">{{ task.name }}</span>
+              <div class="flex justify-between items-center gap-4 py-1">
+                <span class="shrink-0 text-text-muted">Task Name</span>
+                <span class="min-w-0 text-right text-text-primary font-medium [overflow-wrap:anywhere]">{{ task.name }}</span>
               </div>
               <div class="flex justify-between items-center py-1 border-t border-border-subtle">
                 <span class="text-text-muted">First Seen</span>
@@ -360,7 +365,7 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import { Pencil, AlertTriangle, X } from 'lucide-vue-next'
-import { Sheet, SheetContent } from '~/components/ui/sheet'
+import { Sheet, SheetContent, SheetTitle } from '~/components/ui/sheet'
 import { Button } from '~/components/ui/button'
 import TaskFrequencyTimeline from './TaskFrequencyTimeline.vue'
 import Tag from '~/components/common/Tag.vue'
@@ -368,7 +373,7 @@ import { Badge } from '~/components/ui/badge'
 import IconButton from '~/components/common/IconButton.vue'
 import FailureCard from '~/components/FailureCard.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { RerunPreflightResponseDTO, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEventResponse } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent } from '~/services/apiClient'
 
 interface Props {
   isOpen: boolean
@@ -386,14 +391,14 @@ const apiService = useApiService()
 const stats = ref<TaskRegistryStats | null>(null)
 const timeline = ref<TaskTimelineResponse | null>(null)
 const trend = ref<any | null>(null)
-const failures = ref<TaskEventResponse[]>([])
+const failures = ref<TaskEvent[]>([])
 const failuresExpanded = ref(true)
 const showAllFailures = ref(false)
 
 // Rerun dialog state
 const currentRerunTaskId = ref<string | null>(null)
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 const currentRerunTask = computed(() => {
   if (!currentRerunTaskId.value) return null
   return failures.value.find(failure => failure.task_id === currentRerunTaskId.value) ?? null

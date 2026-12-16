@@ -6,9 +6,10 @@ def test_callback_script_escapes_provider_values():
     html = _build_oauth_callback_html(
         {"error": attack}, "/ui/login", ["https://example.test"], attack
     )
-    assert html.count("</script>") == 1
+    # The JSON data block and the fixed script; the attack closes neither.
+    assert html.count("</script>") == 2
     assert attack not in html
-    assert "\\u003c/script>" in html
+    assert "\\u003c/script\\u003e" in html
 
 
 def test_callback_does_not_render_tokens_without_a_receiver():

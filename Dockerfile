@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && pip install poetry && \
     cd agent && \
     poetry config virtualenvs.create false && \
-    poetry install --without dev --extras "db-postgres db-postgres-async db-mysql db-mysql-native" && \
+    poetry install --without dev --extras "db-postgres db-mysql db-mysql-native" && \
     apt-get purge -y gcc pkg-config && \
     apt-get autoremove -y && \
     rm -rf /var/lib/apt/lists/*

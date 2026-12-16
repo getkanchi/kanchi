@@ -1,5 +1,3 @@
-import ast
-import json
 from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any, Literal, Optional
@@ -7,6 +5,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from utils.payload_sanitizer import sanitize_payload
+from utils.task_payload import decode_args, decode_kwargs
 
 
 class TaskEvent(BaseModel):
@@ -83,61 +82,14 @@ class TaskEvent(BaseModel):
     @field_validator("args", mode="before")
     @classmethod
     def validate_args(cls, v):
-        if v is None:
-            return []
-        if isinstance(v, list):
-            sanitized, _ = sanitize_payload(v)
-            if isinstance(sanitized, list):
-                return sanitized
-            return [] if sanitized is None else [sanitized]
-        if isinstance(v, tuple):
-            sanitized, _ = sanitize_payload(list(v))
-            if isinstance(sanitized, list):
-                return sanitized
-            return [] if sanitized is None else [sanitized]
-        if isinstance(v, str):
-            try:
-                if not v or v == "()":
-                    parsed = []
-                else:
-                    try:
-                        parsed = json.loads(v)
-                    except (json.JSONDecodeError, ValueError):
-                        parsed = ast.literal_eval(v)
-                if isinstance(parsed, tuple):
-                    parsed = list(parsed)
-                elif not isinstance(parsed, list):
-                    parsed = []
-                sanitized, _ = sanitize_payload(parsed)
-                return sanitized if isinstance(sanitized, list) else []
-            except (TypeError, ValueError, SyntaxError):
-                return []
-        sanitized, _ = sanitize_payload(v)
-        return sanitized if isinstance(sanitized, list) else []
+        # Celery's argsrepr text, or a stored list; see utils.task_payload for the contract.
+        return decode_args(v).value
 
     @field_validator("kwargs", mode="before")
     @classmethod
     def validate_kwargs(cls, v):
-        if v is None:
-            return {}
-        if isinstance(v, dict):
-            sanitized, _ = sanitize_payload(v)
-            return sanitized if isinstance(sanitized, dict) else {}
-        if isinstance(v, str):
-            try:
-                if not v or v == "{}":
-                    parsed = {}
-                else:
-                    try:
-                        parsed = json.loads(v)
-                    except (json.JSONDecodeError, ValueError):
-                        parsed = ast.literal_eval(v)
-                sanitized, _ = sanitize_payload(parsed if isinstance(parsed, dict) else {})
-                return sanitized if isinstance(sanitized, dict) else {}
-            except (TypeError, ValueError, SyntaxError):
-                return {}
-        sanitized, _ = sanitize_payload(v)
-        return sanitized if isinstance(sanitized, dict) else {}
+        # A kwargs text that cannot be read becomes one marker object keeping the text.
+        return decode_kwargs(v).value
 
     @field_validator("timestamp", "orphaned_at", "resolved_at", mode="before")
     @classmethod
@@ -301,13 +253,26 @@ class RerunInputIssue(BaseModel):
     message: str
 
 
+class RerunQueueSource(str, Enum):
+    """How Kanchi knows the queue a rerun is sent to (see services.task_dispatcher)."""
+
+    TASK_SENT_EVENT = "task_sent_event"
+    KANCHI_RERUN_RECORD = "kanchi_rerun_record"
+    ORIGINAL_TASK = "original_task"
+    UNKNOWN = "unknown"
+
+
 class RerunSubmissionTarget(BaseModel):
     """Read-only task identity and routing target for manual rerun submission."""
 
     task_name: str | None = None
+    # The queue the rerun is sent to; null when Kanchi does not know it (queue_source
+    # "unknown"): the rerun is then sent without a queue and Celery's default routing applies.
     queue: str | None = None
     routing_key: str | None = None
     exchange: str | None = None
+    queue_source: RerunQueueSource | None = None
+    note: str | None = None
 
 
 class RerunInputBaseline(BaseModel):
@@ -414,7 +379,11 @@ class TaskActionSummary(BaseModel):
     status: TaskActionStatus
     initiated_by_user_id: str | None = None
     initiated_by: str | None = None
-    initiated_session_id: str | None = None
+    # The initiator's session ID is a credential-like value (it names an auth session), so it
+    # is kept for server-side use and never serialised to clients.
+    initiated_session_id: str | None = Field(default=None, exclude=True)
+    # Set per WebSocket client: true on the client whose session started the action.
+    initiated_by_current_session: bool = False
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -446,6 +415,42 @@ class TaskActionListResponse(BaseModel):
 
     data: list[TaskActionSummary]
     max_selection_size: int
+
+
+class TaskActionConfigResponse(BaseModel):
+    """Limits the UI needs before it builds a task action."""
+
+    max_selection_size: int
+
+
+class LegacyTaskRetryResponse(BaseModel):
+    """Response of the deprecated POST /api/tasks/{task_id}/retry."""
+
+    status: Literal["success"] = "success"
+    message: str
+    original_task_id: str
+    new_task_id: str
+    task_name: str
+    was_orphaned: bool
+    timestamp: str
+    # The task action that recorded this rerun.
+    action_id: str
+
+
+class TaskListPagination(BaseModel):
+    page: int
+    limit: int
+    total: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+
+
+class TaskListResponse(BaseModel):
+    """One page of the task list (GET /api/events/recent)."""
+
+    data: list[TaskEvent]
+    pagination: TaskListPagination
 
 
 class TaskActionWebSocketEvent(TaskActionDetail):
@@ -615,9 +620,6 @@ class TaskDailyStatsResponse(BaseModel):
     avg_runtime: float | None = None
     min_runtime: float | None = None
     max_runtime: float | None = None
-    p50_runtime: float | None = None
-    p95_runtime: float | None = None
-    p99_runtime: float | None = None
     first_execution: datetime | None = None
     last_execution: datetime | None = None
 

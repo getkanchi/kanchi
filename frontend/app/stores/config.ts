@@ -2,18 +2,18 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import {
   useApiService,
-  type AppConfigSnapshotDTO,
-  type AppSettingDTO,
-  type AppSettingInput,
-  type DataRetentionConfigDTO,
-  type RetentionCleanupResponseDTO,
-  type RetentionLastRunDTO,
-  type RetentionScheduleConfigDTO,
+  type AppConfigSnapshot,
+  type AppSetting,
+  type AppSettingUpdate,
+  type DataRetentionConfig,
+  type RetentionCleanupResponse,
+  type RetentionLastRun,
+  type RetentionScheduleConfig,
 } from '~/services/apiClient'
 
 const TASK_ISSUE_LOOKBACK_DEFAULT = 24
 const TASK_ISSUE_LOOKBACK_KEY = 'task_issue_summary.lookback_hours'
-const RETENTION_DEFAULTS: DataRetentionConfigDTO = {
+const RETENTION_DEFAULTS: DataRetentionConfig = {
   task_successful_days: 14,
   task_unsuccessful_days: 30,
   worker_events_days: 30,
@@ -38,7 +38,7 @@ const RETENTION_SCHEDULE_KEYS = {
   month_day: 'data_retention.schedule.month_day',
   timezone: 'data_retention.schedule.timezone',
 } as const
-const RETENTION_SCHEDULE_DEFAULTS: RetentionScheduleConfigDTO = {
+const RETENTION_SCHEDULE_DEFAULTS: RetentionScheduleConfig = {
   enabled: false,
   preset: 'daily',
   hour: 3,
@@ -47,29 +47,32 @@ const RETENTION_SCHEDULE_DEFAULTS: RetentionScheduleConfigDTO = {
   month_day: 1,
   timezone: 'UTC',
 }
-const RETENTION_LAST_RUN_DEFAULTS: RetentionLastRunDTO = {
+const RETENTION_LAST_RUN_DEFAULTS: RetentionLastRun = {
   status: 'never',
+  started_at: null,
+  finished_at: null,
   total_deleted: 0,
   dry_run: false,
+  error: null,
   results: [],
 }
 
 export const useConfigStore = defineStore('config', () => {
   const apiService = useApiService()
 
-  const config = ref<AppConfigSnapshotDTO | null>(null)
-  const settings = ref<AppSettingDTO[]>([])
+  const config = ref<AppConfigSnapshot | null>(null)
+  const settings = ref<AppSetting[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
-  const settingsMap = computed<Record<string, AppSettingDTO>>(() => {
+  const settingsMap = computed<Record<string, AppSetting>>(() => {
     return settings.value.reduce((acc, setting) => {
       acc[setting.key] = setting
       return acc
-    }, {} as Record<string, AppSettingDTO>)
+    }, {} as Record<string, AppSetting>)
   })
 
-  const dataRetention = computed<DataRetentionConfigDTO>(() => {
+  const dataRetention = computed<DataRetentionConfig>(() => {
     return config.value?.data_retention ?? {
       task_successful_days: Number(settingsMap.value[RETENTION_KEYS.task_successful_days]?.value ?? RETENTION_DEFAULTS.task_successful_days),
       task_unsuccessful_days: Number(settingsMap.value[RETENTION_KEYS.task_unsuccessful_days]?.value ?? RETENTION_DEFAULTS.task_unsuccessful_days),
@@ -91,7 +94,7 @@ export const useConfigStore = defineStore('config', () => {
     return TASK_ISSUE_LOOKBACK_DEFAULT
   })
 
-  const retentionSchedule = computed<RetentionScheduleConfigDTO>(() => {
+  const retentionSchedule = computed<RetentionScheduleConfig>(() => {
     return config.value?.retention_schedule ?? {
       enabled: Boolean(settingsMap.value[RETENTION_SCHEDULE_KEYS.enabled]?.value ?? RETENTION_SCHEDULE_DEFAULTS.enabled),
       preset: (settingsMap.value[RETENTION_SCHEDULE_KEYS.preset]?.value as 'hourly' | 'daily' | 'weekly' | 'monthly' | undefined) ?? RETENTION_SCHEDULE_DEFAULTS.preset,
@@ -103,7 +106,7 @@ export const useConfigStore = defineStore('config', () => {
     }
   })
 
-  const retentionLastRun = computed<RetentionLastRunDTO>(() => {
+  const retentionLastRun = computed<RetentionLastRun>(() => {
     return config.value?.retention_last_run ?? RETENTION_LAST_RUN_DEFAULTS
   })
 
@@ -125,7 +128,7 @@ export const useConfigStore = defineStore('config', () => {
     }
   }
 
-  async function upsertSetting(key: string, payload: AppSettingInput) {
+  async function upsertSetting(key: string, payload: AppSettingUpdate) {
     try {
       const updated = await apiService.upsertSetting(key, payload)
       const existingIndex = settings.value.findIndex(setting => setting.key === key)
@@ -149,7 +152,7 @@ export const useConfigStore = defineStore('config', () => {
 
       const retentionEntry = Object.entries(RETENTION_KEYS).find(([, settingKey]) => settingKey === key)
       if (retentionEntry) {
-        const [retentionField] = retentionEntry as [keyof DataRetentionConfigDTO, string]
+        const [retentionField] = retentionEntry as [keyof DataRetentionConfig, string]
         config.value = {
           ...(config.value ?? {
             task_issue_summary: { lookback_hours: TASK_ISSUE_LOOKBACK_DEFAULT },
@@ -166,7 +169,7 @@ export const useConfigStore = defineStore('config', () => {
 
       const scheduleEntry = Object.entries(RETENTION_SCHEDULE_KEYS).find(([, settingKey]) => settingKey === key)
       if (scheduleEntry) {
-        const [scheduleField] = scheduleEntry as [keyof RetentionScheduleConfigDTO, string]
+        const [scheduleField] = scheduleEntry as [keyof RetentionScheduleConfig, string]
         const value = ['hour', 'minute', 'weekday', 'month_day'].includes(scheduleField)
           ? Number(updated.value)
           : updated.value
@@ -204,7 +207,7 @@ export const useConfigStore = defineStore('config', () => {
 
       const retentionEntry = Object.entries(RETENTION_KEYS).find(([, settingKey]) => settingKey === key)
       if (retentionEntry && config.value) {
-        const [retentionField] = retentionEntry as [keyof DataRetentionConfigDTO, string]
+        const [retentionField] = retentionEntry as [keyof DataRetentionConfig, string]
         config.value = {
           ...config.value,
           data_retention: {
@@ -216,7 +219,7 @@ export const useConfigStore = defineStore('config', () => {
 
       const scheduleEntry = Object.entries(RETENTION_SCHEDULE_KEYS).find(([, settingKey]) => settingKey === key)
       if (scheduleEntry && config.value) {
-        const [scheduleField] = scheduleEntry as [keyof RetentionScheduleConfigDTO, string]
+        const [scheduleField] = scheduleEntry as [keyof RetentionScheduleConfig, string]
         config.value = {
           ...config.value,
           retention_schedule: {
@@ -239,8 +242,8 @@ export const useConfigStore = defineStore('config', () => {
     })
   }
 
-  async function updateDataRetention(values: DataRetentionConfigDTO) {
-    const entries = Object.entries(RETENTION_KEYS) as Array<[keyof DataRetentionConfigDTO, string]>
+  async function updateDataRetention(values: DataRetentionConfig) {
+    const entries = Object.entries(RETENTION_KEYS) as Array<[keyof DataRetentionConfig, string]>
     for (const [field, key] of entries) {
       await upsertSetting(key, {
         value: Number(values[field]),
@@ -251,7 +254,7 @@ export const useConfigStore = defineStore('config', () => {
     await fetchConfig()
   }
 
-  async function updateRetentionSchedule(values: RetentionScheduleConfigDTO) {
+  async function updateRetentionSchedule(values: RetentionScheduleConfig) {
     await upsertSetting(RETENTION_SCHEDULE_KEYS.enabled, {
       value: values.enabled,
       value_type: 'boolean',
@@ -290,7 +293,7 @@ export const useConfigStore = defineStore('config', () => {
     await fetchConfig()
   }
 
-  async function runRetentionCleanup(dryRun = true): Promise<RetentionCleanupResponseDTO> {
+  async function runRetentionCleanup(dryRun = true): Promise<RetentionCleanupResponse> {
     return apiService.runRetentionCleanup(dryRun)
   }
 

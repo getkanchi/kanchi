@@ -54,8 +54,8 @@
               >
                 {{ config.description }}
               </p>
-              <p class="text-[11px] text-text-secondary">
-                Webhook destination stored securely.
+              <p class="text-[11px] text-text-secondary font-mono">
+                {{ config.config?.webhook_url_set ? config.config.webhook_url : 'No webhook URL set' }}
               </p>
             </div>
             <div class="flex flex-col items-end gap-2 shrink-0">
@@ -128,14 +128,20 @@
             </div>
             <div>
               <label class="text-[11px] font-medium text-text-secondary mb-1 block">
-                Webhook URL *
+                {{ keepsCurrentUrl ? 'Webhook URL' : 'Webhook URL *' }}
               </label>
               <Input
                 :value="form.webhook_url"
                 type="url"
-                placeholder="https://hooks.slack.com/services/..."
+                :placeholder="keepsCurrentUrl ? 'Leave empty to keep the current webhook' : 'https://hooks.slack.com/services/...'"
                 @input="form.webhook_url = ($event.target as HTMLInputElement).value"
               />
+              <p
+                v-if="keepsCurrentUrl"
+                class="mt-1 text-[11px] text-text-muted"
+              >
+                Current: <span class="font-mono">{{ currentMaskedUrl }}</span>. The full URL is never shown again; paste a new one to replace it.
+              </p>
             </div>
           </div>
           <div class="flex justify-end gap-2">
@@ -252,8 +258,18 @@ const form = reactive({
 
 const error = computed(() => workflowStore.error)
 
+// The API never returns a stored webhook URL, only a masked form and webhook_url_set.
+// Saving an edit with the URL field empty keeps the stored URL.
+const currentMaskedUrl = computed<string | null>(() => {
+  const config = editingConfig.value?.config
+  return config?.webhook_url_set ? (config.webhook_url as string) : null
+})
+
+const keepsCurrentUrl = computed(() => Boolean(editingConfig.value?.id && currentMaskedUrl.value))
+
 const isFormValid = computed(() => {
-  return form.name.trim().length > 0 && form.webhook_url.trim().length > 0
+  const hasUrl = form.webhook_url.trim().length > 0 || keepsCurrentUrl.value
+  return form.name.trim().length > 0 && hasUrl
 })
 
 async function ensureLoaded() {
@@ -291,7 +307,7 @@ function startEdit(config: ActionConfigDefinition) {
   mode.value = 'form'
   form.name = config.name
   form.description = config.description || ''
-  form.webhook_url = config.config.webhook_url || ''
+  form.webhook_url = ''
 }
 
 function cancelForm() {
@@ -312,21 +328,22 @@ async function saveForm() {
 
   saving.value = true
   try {
+    const webhookUrl = form.webhook_url.trim()
     const payload = {
       name: form.name.trim(),
       description: form.description.trim() || undefined,
-      config: {
-        webhook_url: form.webhook_url.trim(),
-      },
     }
 
     let result: ActionConfigDefinition
     if (editingConfig.value && editingConfig.value.id) {
-      const updatePayload: ActionConfigUpdateRequest = payload
+      const updatePayload: ActionConfigUpdateRequest = webhookUrl
+        ? { ...payload, config: { webhook_url: webhookUrl } }
+        : payload
       result = await workflowStore.updateActionConfig(editingConfig.value.id, updatePayload)
     } else {
       const createPayload: ActionConfigCreateRequest = {
         ...payload,
+        config: { webhook_url: webhookUrl },
         action_type: 'slack.notify',
       }
       result = await workflowStore.createActionConfig(createPayload)

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from api.task_routes import cap_limit
 from config import Config
 from models import WorkerInfo
 from security.dependencies import get_auth_dependency
@@ -82,6 +83,6 @@ def create_router(app_state) -> APIRouter:
     def get_recent_worker_events(limit: int = 50, session: Session = Depends(get_db)):
         """Get recent worker events."""
         worker_service = WorkerService(session)
-        return worker_service.get_recent_worker_events(limit)
+        return worker_service.get_recent_worker_events(cap_limit(limit))
 
     return router

@@ -106,10 +106,10 @@ import { RefreshCw, ChevronRight, ChevronDown } from 'lucide-vue-next'
 import UuidDisplay from './UuidDisplay.vue'
 import CopyButton from './CopyButton.vue'
 import IconButton from '~/components/common/IconButton.vue'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 
 interface Props {
-  failure: TaskEventResponse
+  failure: TaskEvent
 }
 
 const props = defineProps<Props>()

@@ -12,11 +12,28 @@ import {
 } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
-import { isPayloadPlaceholder } from '~/utils/payload'
+import {
+  PLACEHOLDER_REASON_LABELS,
+  TYPED_VALUE_EXAMPLES,
+  TYPED_VALUE_TYPES,
+  getPlaceholderMessage,
+  getPlaceholderOriginal,
+  getPlaceholderReason,
+  isPayloadPlaceholder,
+  isTypedValue,
+  typedValue,
+  typedValueHint,
+  type TypedValueType,
+} from '~/utils/payload'
 
 defineOptions({ name: 'JsonValueEditor' })
 
-type JsonKind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object'
+/**
+ * The JSON kinds, the typed values the backend turns back into Python objects
+ * (sent as {"__type__", "__value__"}), and a value Kanchi could not rebuild,
+ * which must be replaced.
+ */
+type JsonKind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | TypedValueType | 'placeholder'
 
 const props = withDefaults(defineProps<{
   modelValue: any
@@ -50,6 +67,8 @@ const keyDraft = ref(String(props.label ?? ''))
 const numberDraft = ref('')
 
 const kind = computed<JsonKind>(() => {
+  if (isPayloadPlaceholder(props.modelValue)) return 'placeholder'
+  if (isTypedValue(props.modelValue)) return props.modelValue.__type__
   if (Array.isArray(props.modelValue)) return 'array'
   if (props.modelValue === null) return 'null'
   if (typeof props.modelValue === 'object') return 'object'
@@ -59,6 +78,15 @@ const kind = computed<JsonKind>(() => {
 })
 
 const isComplex = computed(() => kind.value === 'array' || kind.value === 'object')
+const typedKind = computed<TypedValueType | null>(() => (isTypedValue(props.modelValue) ? props.modelValue.__type__ : null))
+const typedText = computed(() => (isTypedValue(props.modelValue) ? String(props.modelValue.__value__ ?? '') : ''))
+const typedHint = computed(() => (typedKind.value ? typedValueHint(typedKind.value, typedText.value) : null))
+const placeholderLabel = computed(() => PLACEHOLDER_REASON_LABELS[getPlaceholderReason(props.modelValue)])
+const placeholderOriginal = computed(() => getPlaceholderOriginal(props.modelValue))
+
+function isTypedKind(value: JsonKind): value is TypedValueType {
+  return (TYPED_VALUE_TYPES as readonly string[]).includes(value)
+}
 const entries = computed(() => {
   if (Array.isArray(props.modelValue)) {
     return props.modelValue.map((value, index) => ({ key: index, value }))
@@ -204,8 +232,14 @@ function addChild() {
 }
 
 function setKind(nextKind: JsonKind) {
-  if (props.disabled || nextKind === kind.value) return
-  const nextValueByKind: Record<JsonKind, any> = {
+  if (props.disabled || nextKind === kind.value || nextKind === 'placeholder') return
+  if (isTypedKind(nextKind)) {
+    // Keep text the user already has (a string, or another typed value's text).
+    const text = typeof props.modelValue === 'string' ? props.modelValue : typedText.value
+    emit('update:modelValue', typedValue(nextKind, text))
+    return
+  }
+  const nextValueByKind: Record<'string' | 'number' | 'boolean' | 'null' | 'array' | 'object', any> = {
     string: '',
     number: 0,
     boolean: false,
@@ -305,10 +339,52 @@ function resetValue() {
         <option value="object">
           object
         </option>
+        <optgroup label="Python value">
+          <option
+            v-for="type in TYPED_VALUE_TYPES"
+            :key="type"
+            :value="type"
+          >
+            {{ type }}
+          </option>
+        </optgroup>
+        <option
+          v-if="kind === 'placeholder'"
+          value="placeholder"
+          disabled
+        >
+          needs a value
+        </option>
       </select>
 
       <Input
-        v-if="kind === 'string'"
+        v-if="typedKind"
+        :model-value="typedText"
+        :disabled="disabled"
+        :placeholder="TYPED_VALUE_EXAMPLES[typedKind]"
+        :aria-label="`${typedKind} value`"
+        class="h-7 min-w-0 flex-1 font-mono text-xs"
+        @update:model-value="emit('update:modelValue', typedValue(typedKind, String($event)))"
+      />
+      <div
+        v-else-if="kind === 'placeholder'"
+        class="flex min-w-0 flex-1 items-baseline gap-2 text-xs"
+        :title="getPlaceholderMessage(modelValue)"
+        data-testid="editor-placeholder"
+      >
+        <span class="shrink-0 text-status-warning">{{ placeholderLabel }}</span>
+        <code
+          v-if="placeholderOriginal"
+          class="min-w-0 truncate text-text-muted"
+          :title="placeholderOriginal"
+        >{{ placeholderOriginal }}</code>
+        <span
+          v-else
+          class="text-text-muted"
+        >choose a type to replace it</span>
+      </div>
+      <Input
+        v-else-if="kind === 'string'"
         :model-value="modelValue"
         :disabled="disabled"
         class="h-7 min-w-0 flex-1 font-mono text-xs"
@@ -410,10 +486,17 @@ function resetValue() {
     </div>
 
     <div
-      v-if="issueHere"
+      v-if="issueHere || kind === 'placeholder'"
       class="px-10 pb-2 text-xs text-status-warning"
     >
-      Replace this value
+      Replace this value: choose its type and enter what the task should receive.
+    </div>
+    <div
+      v-else-if="typedHint"
+      class="px-10 pb-2 text-xs text-status-warning"
+      data-testid="typed-value-hint"
+    >
+      {{ typedHint }}
     </div>
 
     <div v-if="isComplex && open">

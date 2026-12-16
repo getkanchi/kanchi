@@ -3,7 +3,7 @@
  * Replicates backend filter logic to ensure consistency between server and client filtering
  */
 
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 import type { ParsedFilter } from '~/composables/useFilterParser'
 
 export const useEventMatcher = () => {
@@ -14,7 +14,7 @@ export const useEventMatcher = () => {
    * Returns true if event matches ALL criteria (filters are AND-ed together)
    */
   function matchesFilters(
-    event: TaskEventResponse,
+    event: TaskEvent,
     filters: ParsedFilter[],
     searchQuery?: string,
     timeRange?: { start?: string | null, end?: string | null },
@@ -39,7 +39,7 @@ export const useEventMatcher = () => {
   /**
    * Dispatcher - routes to specific field matcher based on filter type
    */
-  function matchesFilter(event: TaskEventResponse, filter: ParsedFilter): boolean {
+  function matchesFilter(event: TaskEvent, filter: ParsedFilter): boolean {
     switch (filter.field) {
       case 'state':
         return matchesStateFilter(event, filter.operator, filter.values)
@@ -62,7 +62,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:607-635
    */
   function matchesStateFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
     values: string[],
   ): boolean {
@@ -123,7 +123,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:637-655
    */
   function matchesWorkerFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
     values: string[],
   ): boolean {
@@ -135,7 +135,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:657-675
    */
   function matchesTaskFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
     values: string[],
   ): boolean {
@@ -147,7 +147,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:677-695
    */
   function matchesQueueFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
     values: string[],
   ): boolean {
@@ -159,7 +159,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:697-715
    */
   function matchesIdFilter(
-    event: TaskEventResponse,
+    event: TaskEvent,
     operator: string,
     values: string[],
   ): boolean {
@@ -171,7 +171,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:243-255
    * Searches: task_name, task_id, hostname, event_type, args, kwargs
    */
-  function matchesSearch(event: TaskEventResponse, query: string): boolean {
+  function matchesSearch(event: TaskEvent, query: string): boolean {
     if (!query) return true
 
     const lowerQuery = query.toLowerCase()
@@ -197,7 +197,7 @@ export const useEventMatcher = () => {
    * Mirrors backend logic: agent/services/task_service.py:204-228
    */
   function matchesTimeRange(
-    event: TaskEventResponse,
+    event: TaskEvent,
     timeRange: { start?: string | null, end?: string | null },
   ): boolean {
     if (!event.timestamp) return true

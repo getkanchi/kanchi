@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import anyio
 from fastapi import FastAPI
@@ -16,6 +15,7 @@ from models import TaskActionType, TaskEvent
 from services.task_action_service import TaskActionService
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
+from tests.dispatch import fake_dispatcher, install_fake_dispatcher
 
 
 async def post_json(app, path: str, payload: dict):
@@ -110,11 +110,8 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
         self.assertEqual(latest.args, [8675309])
         self.assertEqual(latest.kwargs, self.metadata_kwargs)
 
-        send_task = Mock()
-        action_service = TaskActionService(
-            self.session,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
-        )
+        dispatcher, send_task = fake_dispatcher()
+        action_service = TaskActionService(self.session, dispatcher=dispatcher)
 
         action = action_service.create_action(
             action_type=TaskActionType.RERUN,
@@ -169,11 +166,8 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
         self.session.commit()
         self.assertEqual(received.args, [42])
 
-        send_task = Mock()
-        action_service = TaskActionService(
-            self.session,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
-        )
+        dispatcher, send_task = fake_dispatcher()
+        action_service = TaskActionService(self.session, dispatcher=dispatcher)
 
         action_service.create_action(
             action_type=TaskActionType.RERUN,
@@ -236,11 +230,10 @@ class TestTaskArgumentRecovery(DatabaseTestCase):
                 )
             )
 
-        send_task = Mock()
+        send_task = install_fake_dispatcher(self)
         app_state = SimpleNamespace(
             config=Config(),
             db_manager=db_manager,
-            monitor_instance=SimpleNamespace(app=SimpleNamespace(send_task=send_task)),
             connection_manager=None,
             auth_dependencies=None,
         )

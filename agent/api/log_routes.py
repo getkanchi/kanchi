@@ -9,6 +9,17 @@ from config import Config
 from models import LogEntry
 from security.dependencies import get_auth_dependency
 
+MAX_FRONTEND_LOG_LENGTH = 4000
+
+
+def single_log_line(text: str) -> str:
+    """Keep a client-supplied message on one bounded line, so it cannot forge log entries."""
+    escaped = text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+    escaped = "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in escaped)
+    if len(escaped) > MAX_FRONTEND_LOG_LENGTH:
+        return escaped[:MAX_FRONTEND_LOG_LENGTH] + "...(truncated)"
+    return escaped
+
 
 def create_router(app_state) -> APIRouter:
     """Create log router with dependency injection."""
@@ -52,6 +63,7 @@ def create_router(app_state) -> APIRouter:
             message = log_entry.message
             if log_entry.context:
                 message = f"{message} | Context: {log_entry.context}"
+            message = single_log_line(message)
 
             # Log with the appropriate level
             logger.log(level, message)

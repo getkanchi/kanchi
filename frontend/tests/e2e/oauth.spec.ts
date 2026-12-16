@@ -18,7 +18,7 @@ async function popup(page: Page) {
 }
 
 async function expectAuthenticated(page: Page) {
-  await expect(page).toHaveURL(/\/ui\/$/)
+  await expect(page).toHaveURL(/\/ui\/(\?.*)?$/)
   await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('kanchi_access_token')))).toBe(true)
   const response = await page.evaluate(async () => {
     const headers = {
@@ -72,7 +72,7 @@ test('provider denial with no opener reaches the main tab and permits retry', as
   const closed = provider.waitForEvent('close')
   await provider.getByRole('link', { name: 'Deny without window.opener' }).click()
   await closed
-  await expect(page.getByText('access_denied', { exact: true })).toBeVisible()
+  await expect(page.getByText('Sign-in was cancelled or denied at the provider.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
   expect(await page.evaluate(() => localStorage.getItem('kanchi_access_token'))).toBeNull()
   const retry = await popup(page)

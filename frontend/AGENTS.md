@@ -10,22 +10,22 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors; `no-explicit-any` only warns (about 170 warnings). `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (114); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
-| `npm run test:e2e:mocked` | Playwright against a `nuxt dev` server it starts on a free port; specs in `tests/e2e-mocked` mock every `/api` call. No backend or Docker. | ~10 s |
-| `npm run test:e2e` | Playwright against the full local sandbox (`../scripts/local.py`: Redis in Docker, Celery worker, FastAPI, Nuxt, local OAuth fixture). Specs in `tests/e2e`. Needs Docker running. | ~1 min |
+| `npm run test:e2e:mocked` | Playwright against a `nuxt dev` server it starts on a free port; specs in `tests/e2e-mocked` mock every `/api` call. No backend or Docker. | ~1 min |
+| `npm run check:api` | Regenerates the API types into a temporary folder and fails when `app/src/types/api.ts` differs (needs `../agent/.venv` or Poetry). | ~3 s |
+| `make test-e2e` (repository root) | Playwright against the full local sandbox (`../scripts/local.py`: Redis from Docker or a local `redis-server`, a Celery worker, FastAPI with sign-in, Nuxt, local OAuth fixture). Specs in `tests/e2e`; helpers for signing in and submitting sample tasks in `tests/e2e/support/sandbox.ts`. Set `KANCHI_LOCAL_{UI,API,OAUTH,REDIS}_PORT` when another sandbox uses the defaults. | ~1 min |
 
-Run the first five before you commit; run `test:e2e` too when you touch login,
-the WebSocket or anything that needs the real backend. Browsers for Playwright:
+Run the first five and `check:api` before you commit; run `make test-e2e` too
+when you touch login, the WebSocket, reruns or anything that needs the real
+backend. Browsers for Playwright:
 `npx playwright install chromium`. Times are from a recent laptop; first runs
 after `npm ci` are slower.
 
-Tests marked `it.fails(...)` with `TODO(overhaul step 2)` describe known bugs.
-When you fix one, change it to `it(...)`. `// @ts-expect-error` and
-`<!-- @vue-expect-error -->` comments with the same TODO mark known type
-errors that are real bugs.
+A test marked `it.fails(...)` describes a known bug; when you fix it, change it
+to `it(...)`. None are left.
 
 ## Writing tests
 
@@ -35,9 +35,14 @@ errors that are real bugs.
 - Mock the API client with `vi.mock('~/services/apiClient', ...)` returning a
   fake `useApiService`. Include `getAuthConfig` in the fake, because the auth
   plugin calls it when the test app starts. See `tests/unit/tasks-store.spec.ts`.
-- Mocked browser specs answer `/api` with `page.route` and use the `baseURL`
-  fixture. Register the catch-all `${baseURL}/api/**` route first; later routes
-  take precedence.
+- Mocked browser specs use `tests/e2e-mocked/support/kanchi.ts`: `mockKanchi()`
+  answers every `/api` route the dashboard reads as an empty install (override
+  one path with a JSON value or a route handler, or change it later with
+  `set()`), and `mockSocket()` scripts `/ws` like the backend: it answers
+  hello and `set_environment`, frames `send(...)` messages in batches, and
+  can drop the socket or refuse new ones. `mockSocket(page, { protocol: 1 })`
+  plays a server without protocol 2. Pass `exact: true` to `getByRole` names that are substrings
+  of others ("Resolve" is in "1 unresolved").
 
 ## Running the app
 
@@ -59,15 +64,18 @@ app/
     common/       shared custom components; index.ts exports Pill, Tag, IconButton, Select, TimeInput
   stores/         Pinia setup stores (tasks, workers, websocket, environment, ...)
   services/       apiClient.ts (API wrapper), logger.ts
-  composables/    filter parser and matcher, time formatting, backend URLs, ...
+  composables/    filter parser and matcher, environment matcher, time formatting, backend URLs, ...
+  utils/          no Vue: liveConnection and liveSession (WebSocket), payload (typed
+                  values and markers), rerunTarget (where a rerun goes), requestError
   plugins/        auth.client.ts loads the auth config and session before the app renders
   middleware/     auth.global.ts
-  types/          hand-written types (workflow, task registry, worker extras)
+  types/          hand-written types: live.ts (WebSocket messages), workflow.ts
   src/types/api.ts  generated from the backend OpenAPI schema; never edit by hand
 tests/
   unit/           Vitest
   e2e-mocked/     Playwright, API mocked (playwright.mocked.config.ts)
   e2e/            Playwright, full sandbox (playwright.config.ts)
+scripts/openapi-schema.py  prints the backend's schema for generate-api-types.sh
 ```
 
 Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
@@ -75,18 +83,66 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
 ## Talking to the backend
 
 - `services/apiClient.ts` wraps the generated client from
-  `src/types/api.ts`. Many methods still call `this.api.request({ path })`
-  directly and return `any`; prefer the generated methods and types.
+  `src/types/api.ts` and re-exports the generated types under their schema
+  names (`TaskEvent`, `TaskActionDetail`, `RerunPreflightResponse`, ...).
+  Every method calls a generated method; only the workflow and action-config
+  methods still use `this.api.request({ path })` and return `any`. Declare a
+  type by hand only for a response the backend's schema leaves undescribed
+  (`TaskResolution`, `OAuthAuthorization`, `TaskTrendSummary`, health) and
+  say so next to it. Path segments go through `encodeURIComponent` there,
+  because the generated client does not escape them.
 - URLs come from `composables/useBackendUrls.ts`. By default the API is the
   page's own origin and the WebSocket is `/ws`. FastAPI injects
   `window.__KANCHI_BACKEND_URLS__` when it serves the build; the sandbox
   injects it through `nuxt.config.ts`.
-- `stores/websocket.ts` connects to `/ws` and routes `task-*` and `worker-*`
-  messages to the tasks and workers stores. It retries 5 times with
-  exponential backoff, then gives up until the page reloads.
-- Regenerate the API types after a backend schema change, with the backend
-  running: `npm run generate:api:local` (or `./generate-api-types.sh <url>`).
-  The script uses swagger-typescript-api's axios template.
+- The live stream speaks WebSocket protocol 2 (`../docs/websocket-protocol.md`)
+  in three layers, the first two without Vue and unit-tested with a fake
+  socket. `utils/liveConnection.ts` keeps one socket: unlimited retries with
+  capped, jittered backoff (longer after 1013), a reconnect when the browser
+  comes back online or the tab becomes visible, the `auth` message (URL token
+  fallback for an older backend), and the liveness check.
+  `utils/liveSession.ts` is the protocol: hello (falling back to protocol 1 on
+  an error or no answer), batches, load-then-follow, `resync`,
+  `set_environment` and the heartbeat. `stores/websocket.ts` applies each
+  batch with one update per store and runs the loaders.
+- Pages register what they show with `wsStore.onLoad(({ reason }) => promise)`.
+  Loaders run after every (re)connect, after a `resync` and after an
+  environment change; live events are held back until they settle and then
+  applied on top. Do not refetch on environment changes yourself on a page
+  that registers a loader.
+- The server filters task and worker events by the active environment; the
+  stores do not. On protocol 1 `stores/websocket.ts` filters with
+  `composables/useEnvironmentMatcher.ts`.
+- The server may coalesce a task's, worker's or action's messages into the
+  newest one. Never count events or rely on seeing each step: stores apply
+  each message as the latest state, and counts come from the API (the task
+  table asks for its total, at most every 1.5 s, after events for tasks it
+  does not show). The client never sends `set_mode`, `subscribe` or
+  `get_stored`; pausing the task table is only `tasksStore.isLiveMode`.
+- Task arguments arrive as JSON, as typed values (`{"__type__": "datetime",
+  "__value__": "..."}` for datetime, date, time, uuid, decimal and bytes) and
+  as markers for values Kanchi could not rebuild (`__kanchi_placeholder__`
+  with `reason` truncated or unreadable, and Celery's `original` text).
+  `utils/payload.ts` recognises both; the value viewer and the rerun editor
+  show them as values, and an edited typed value goes back in exactly that
+  two-key shape (the backend's `utils/task_payload.py` reads it).
+- A rerun's queue may be unknown (`target.queue` null, `queue_source`
+  "unknown"): the backend then sends it without a queue and Celery's default
+  routing decides. Say that (`utils/rerunTarget.ts`); never print "default".
+- Every status the UI shows has three values: known good, known bad and not
+  known. Not known is never drawn as good. `stores/health.ts` reads
+  `GET /api/health` (a missing field is not known), `composables/useSystemStatus.ts`
+  combines it with the socket state, and stores record `loadedAt` and a
+  classified error (`utils/requestError.ts`: unreachable, rejected, failed) so
+  pages can show loading, failure and stale data where the data would be.
+- Errors nothing handles become notifications (`stores/notifications.ts`,
+  `plugins/error-handler.client.ts`); failed reads are shown in place instead.
+- Regenerate the API types after a backend schema change with
+  `npm run generate:api`; `npm run check:api` fails when they are stale.
+  `generate-api-types.sh` reads the schema from the backend's `create_app()`
+  (no server, broker or database; `../agent/.venv` or Poetry), or from
+  `<url>/openapi.json` when given a URL, and runs swagger-typescript-api's
+  axios template with enums as string unions.
 
 ## Configuration
 

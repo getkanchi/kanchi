@@ -20,13 +20,14 @@ import CopyButton from '~/components/CopyButton.vue'
 import DataMetricStrip from '~/components/common/DataMetricStrip.vue'
 import RerunInputEditor from './RerunInputEditor.vue'
 import { containsTruncatedValue } from '~/utils/payload'
+import { describeRerunTarget, sendTaskSnippet } from '~/utils/rerunTarget'
 import type {
   RerunKind,
-  RerunPreflightItemDTO,
-  RerunPreflightResponseDTO,
-  RerunSubmitItemDTO,
-  TaskActionDetailDTO,
-  TaskEventResponse,
+  RerunPreflightItem,
+  RerunPreflightResponse,
+  RerunSubmitItem,
+  TaskActionDetail,
+  TaskEvent,
 } from '~/services/apiClient'
 
 interface DraftSnapshot {
@@ -43,8 +44,8 @@ interface ReviewDraft extends DraftSnapshot {
 const props = withDefaults(defineProps<{
   open: boolean
   taskIds: string[]
-  tasks?: TaskEventResponse[]
-  preflight?: RerunPreflightResponseDTO | null
+  tasks?: TaskEvent[]
+  preflight?: RerunPreflightResponse | null
   isLoading?: boolean
   isPreflighting?: boolean
 }>(), {
@@ -57,7 +58,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:open': [open: boolean]
   'preflight': []
-  'submitted': [detail: TaskActionDetailDTO]
+  'submitted': [detail: TaskActionDetail]
   'cancel': []
 }>()
 
@@ -72,6 +73,8 @@ const taskMap = computed(() => new Map(props.tasks.map(task => [task.task_id, ta
 const items = computed(() => props.preflight?.items || [])
 const focusedItem = computed(() => items.value.find(item => item.task_id === focusedTaskId.value) || items.value[0] || null)
 const focusedDraft = computed(() => focusedItem.value ? drafts.value[focusedItem.value.task_id] : null)
+/** Where the focused task's rerun goes, and how Kanchi knows. */
+const focusedTarget = computed(() => focusedItem.value ? describeRerunTarget(focusedItem.value.target) : null)
 const isBusy = computed(() => props.isLoading || props.isPreflighting || taskActionsStore.isCreating)
 
 const summary = computed(() => {
@@ -154,7 +157,7 @@ watch(() => props.preflight, (preflight) => {
       || null
 }, { deep: true })
 
-function makeDraft(item: RerunPreflightItemDTO): ReviewDraft {
+function makeDraft(item: RerunPreflightItem): ReviewDraft {
   return {
     args: clone(item.baseline?.args || []),
     kwargs: clone(item.baseline?.kwargs || {}),
@@ -172,12 +175,12 @@ function stable(value: any) {
   return JSON.stringify(value)
 }
 
-function taskFor(item: RerunPreflightItemDTO | null) {
+function taskFor(item: RerunPreflightItem | null) {
   if (!item) return null
   return item.task || taskMap.value.get(item.task_id) || null
 }
 
-function statusMeta(task: TaskEventResponse | null) {
+function statusMeta(task: TaskEvent | null) {
   if (!task) return { label: 'Unknown', variant: 'outline' as const }
   if (task.is_orphan) return { label: 'Orphaned', variant: 'orphaned' as const }
   const status = eventTypeToStatus(task.event_type || 'unknown')
@@ -213,13 +216,13 @@ function updateInputs(taskId: string, args: any[], kwargs: Record<string, any>) 
   applySnapshot(taskId, { args, kwargs, skipped: draft.skipped })
 }
 
-function toggleSkip(item: RerunPreflightItemDTO) {
+function toggleSkip(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft || item.review_state !== 'repairable' || items.value.length === 1) return
   applySnapshot(item.task_id, { args: draft.args, kwargs: draft.kwargs, skipped: !draft.skipped })
 }
 
-function resetTask(item: RerunPreflightItemDTO) {
+function resetTask(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft) return
   applySnapshot(item.task_id, {
@@ -254,23 +257,23 @@ function isDraftValid(draft: ReviewDraft) {
     && !containsTruncatedValue(draft.kwargs)
 }
 
-function hasInputChanges(item: RerunPreflightItemDTO, draft: ReviewDraft) {
+function hasInputChanges(item: RerunPreflightItem, draft: ReviewDraft) {
   return stable(item.baseline.args) !== stable(draft.args)
     || stable(item.baseline.kwargs) !== stable(draft.kwargs)
 }
 
-function isItemDirty(item: RerunPreflightItemDTO) {
+function isItemDirty(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft) return false
   return draft.skipped || hasInputChanges(item, draft)
 }
 
-function rerunKind(item: RerunPreflightItemDTO, draft: ReviewDraft): RerunKind {
+function rerunKind(item: RerunPreflightItem, draft: ReviewDraft): RerunKind {
   if (item.review_state === 'repairable') return 'repaired_override'
   return hasInputChanges(item, draft) ? 'edited_override' : 'replay'
 }
 
-function itemBadge(item: RerunPreflightItemDTO) {
+function itemBadge(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (item.review_state === 'blocked') return { label: 'Cannot rerun', variant: 'destructive' as const }
   if (draft?.skipped) return { label: 'Skipped by you', variant: 'pending' as const }
@@ -306,12 +309,12 @@ function requestClose() {
   emit('cancel')
 }
 
-function effectiveInputsText(item: RerunPreflightItemDTO) {
+function effectiveInputsText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   return JSON.stringify({ args: draft?.args || [], kwargs: draft?.kwargs || {} }, null, 2)
 }
 
-function inputDiffText(item: RerunPreflightItemDTO) {
+function inputDiffText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   const diff = {
     args: !draft || stable(item.baseline.args) === stable(draft.args)
@@ -324,29 +327,16 @@ function inputDiffText(item: RerunPreflightItemDTO) {
   return JSON.stringify(diff, null, 2)
 }
 
-function celerySnippetText(item: RerunPreflightItemDTO) {
+function celerySnippetText(item: RerunPreflightItem) {
   const draft = drafts.value[item.task_id]
   if (!draft || !item.target.task_name) return ''
-  const queue = item.target.queue || item.target.routing_key || 'default'
-  return `app.send_task(${pythonLiteral(item.target.task_name)}, args=${pythonLiteral(draft.args)}, kwargs=${pythonLiteral(draft.kwargs)}, queue=${pythonLiteral(queue)})`
-}
-
-function pythonLiteral(value: any): string {
-  if (value === null) return 'None'
-  if (typeof value === 'boolean') return value ? 'True' : 'False'
-  if (typeof value === 'string') return JSON.stringify(value)
-  if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return `[${value.map(pythonLiteral).join(', ')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value).map(([key, val]) => `${JSON.stringify(key)}: ${pythonLiteral(val)}`).join(', ')}}`
-  }
-  return JSON.stringify(value)
+  return sendTaskSnippet(item.target.task_name, draft.args, draft.kwargs, item.target)
 }
 
 async function submitReview() {
   if (!canSubmit.value) return
   submitError.value = null
-  const payload: RerunSubmitItemDTO[] = items.value.map((item) => {
+  const payload: RerunSubmitItem[] = items.value.map((item) => {
     const draft = drafts.value[item.task_id]
     if (item.review_state === 'blocked') {
       return {
@@ -486,13 +476,30 @@ async function submitReview() {
                     :truncate-length="12"
                     size="sm"
                   /></span>
-                  <span>queue <code class="text-text-primary">{{ focusedItem.target.queue || focusedItem.target.routing_key || 'default' }}</code></span>
+                  <span data-testid="rerun-target">
+                    {{ focusedTarget?.label }}
+                    <template v-if="focusedTarget?.value">
+                      <code class="text-text-primary">{{ focusedTarget.value }}</code>
+                      <span class="text-text-muted"> ({{ focusedTarget.detail }})</span>
+                    </template>
+                    <span
+                      v-else
+                      class="text-status-warning"
+                    >not known</span>
+                  </span>
                   <span>source <span class="text-text-primary">{{ baselineSourceLabel(focusedItem.baseline.source) }}</span></span>
                   <span
                     v-if="taskFor(focusedItem)?.exception"
                     class="truncate"
                   >error {{ taskFor(focusedItem)?.exception }}</span>
                 </div>
+                <p
+                  v-if="focusedTarget && !focusedTarget.known"
+                  data-testid="rerun-target-note"
+                  class="mt-2 max-w-3xl text-xs text-text-secondary"
+                >
+                  {{ focusedTarget.note || 'Kanchi does not know which queue this task ran on. The rerun is sent without a queue, so Celery\'s default routing decides.' }}
+                </p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2">

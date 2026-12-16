@@ -7,7 +7,7 @@ from typing import Any
 import aiohttp
 
 from models import ActionResult
-from services.action_config_service import ActionConfigService
+from services.action_config_service import ActionConfigService, mask_webhook_url
 
 from .base import ActionHandler
 
@@ -29,7 +29,7 @@ class SlackActionHandler(ActionHandler):
                 )
 
             config_service = ActionConfigService(self.session)
-            config = config_service.get_config(params["config_id"])
+            config = config_service.get_config(params["config_id"], reveal_secrets=True)
 
             if not config:
                 return ActionResult(
@@ -62,13 +62,13 @@ class SlackActionHandler(ActionHandler):
 
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
+                # The response body is never read into the result, which the API shows.
                 async with session.post(webhook_url, json=payload) as response:
                     if response.status != 200:
-                        error_text = await response.text()
                         return ActionResult(
                             action_type="slack.notify",
                             status="failed",
-                            error_message=f"Slack API error: {response.status} - {error_text}",
+                            error_message=f"Slack returned HTTP {response.status}",
                             duration_ms=int((datetime.now() - start_time).total_seconds() * 1000),
                         )
 
@@ -81,19 +81,19 @@ class SlackActionHandler(ActionHandler):
                 status="success",
                 result={
                     "message": message,
-                    "webhook_url": webhook_url[:30] + "...",  # Truncate for security
+                    "webhook_url": mask_webhook_url(webhook_url),
                     "channel": params.get("channel"),
                 },
                 duration_ms=duration,
             )
 
         except Exception as e:
-            logger.error(f"Slack notification failed: {e}", exc_info=True)
+            logger.error("Slack notification failed: %s", type(e).__name__)
             duration = int((datetime.now() - start_time).total_seconds() * 1000)
             return ActionResult(
                 action_type="slack.notify",
                 status="failed",
-                error_message=str(e),
+                error_message=f"Slack request failed ({type(e).__name__})",
                 duration_ms=duration,
             )
 

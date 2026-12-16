@@ -35,23 +35,34 @@
                 <!-- Agent Connection Status -->
                 <Popover>
                   <PopoverTrigger as-child>
-                    <Badge
-                      :variant="displayConnected ? 'online' : 'offline'"
-                      class="cursor-pointer hover:bg-background-hover"
+                    <button
+                      type="button"
+                      class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      :aria-label="`Connection: ${systemStatus.label}. ${systemStatus.detail}`"
+                      data-testid="connection-status"
+                      :data-status="systemStatus.key"
                     >
-                      <StatusDot
-                        :status="displayConnected ? 'online' : 'offline'"
-                        :pulse="displayConnected"
-                        class="mr-2"
-                      />
-                      {{ displayConnected ? "Connected" : "Disconnected" }}
-                    </Badge>
+                      <Badge
+                        :variant="statusBadgeVariant[systemStatus.level]"
+                        class="cursor-pointer hover:bg-background-hover"
+                      >
+                        <StatusDot
+                          :status="statusDot[systemStatus.level]"
+                          :pulse="systemStatus.level === 'ok'"
+                          class="mr-2"
+                        />
+                        {{ systemStatus.label }}
+                      </Badge>
+                    </button>
                   </PopoverTrigger>
                   <PopoverContent class="w-[420px] bg-background-surface border-border-subtle text-text-primary p-4">
-                    <div class="mb-3">
+                    <div class="mb-3 space-y-1">
                       <h3 class="font-semibold text-sm text-text-primary">
-                        Agent Connection Details
+                        Connection
                       </h3>
+                      <p class="text-xs text-text-secondary">
+                        {{ systemStatus.detail }}
+                      </p>
                     </div>
                     <AgentConnectionDetails ref="connectionDetailsRef" />
                   </PopoverContent>
@@ -79,7 +90,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, computed } from 'vue'
+import { statusBadgeVariant, statusDot } from '~/composables/useSystemStatus'
 import { useRoute } from '#imports'
 import {
   NavigationMenu,
@@ -95,21 +107,12 @@ import { storeToRefs } from 'pinia'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import UserControls from '~/components/UserControls.vue'
 
-// Use the WebSocket store instead of the composable
-const wsStore = useWebSocketStore()
+const { status: systemStatus } = useSystemStatus()
 const connectionDetailsRef = ref<InstanceType<typeof AgentConnectionDetails> | null>(null)
 const route = useRoute()
 
 const authStore = useAuthStore()
 const { authEnabled, isAuthenticated } = storeToRefs(authStore)
-
-// Force client-side only rendering to avoid hydration mismatch
-const isClientSide = ref(false)
-onMounted(() => {
-  isClientSide.value = true
-})
-
-const displayConnected = computed(() => isClientSide.value && wsStore.isConnected)
 
 const isLoginRoute = computed(() => route.path === '/login')
 const showNavigationMenu = computed(() => !isLoginRoute.value && (!authEnabled.value || isAuthenticated.value))
@@ -132,10 +135,6 @@ const linkClass = (path: string) => {
     ? 'active'
     : 'inactive'
 }
-
-onMounted(() => {
-  // client only
-})
 </script>
 
 <style>

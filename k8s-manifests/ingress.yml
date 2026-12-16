@@ -2,18 +2,27 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: kanchi
-  namespace: {{YOUR_K8S_NAMESPACE}}
+  namespace: "{{YOUR_K8S_NAMESPACE}}"
   annotations:
-    kubernetes.io/ingress.class: {{YOUR_INGRESS_CONTROLLER_CLASS}}
-    nginx.ingress.kubernetes.io/force-ssl-redirect: "false"
-    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    # Sign-in credentials and tokens must never travel over plain HTTP.
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    # Keep the live-update WebSocket open longer than nginx's 60 s default.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 spec:
+  ingressClassName: "{{YOUR_INGRESS_CONTROLLER_CLASS}}"
+  tls:
+  - hosts:
+    - "{{YOUR_KANCHI_HOST}}"
+    # A kubernetes.io/tls Secret with the certificate, for example one cert-manager issues.
+    secretName: "{{YOUR_TLS_SECRET_NAME}}"
   rules:
-  - host: {{YOUR_KANCHI_HOST}}
+  - host: "{{YOUR_KANCHI_HOST}}"
     http:
       paths:
       - path: /
-        pathType: ImplementationSpecific
+        pathType: Prefix
         backend:
           service:
             name: kanchi

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { useApiService, type AuthConfigDTO, type LoginResponseDTO, type UserInfoDTO } from '~/services/apiClient'
+import { useApiService, type AuthConfigResponse, type LoginResponse, type UserInfo } from '~/services/apiClient'
 import { useSessionStore } from './session'
 
 const ACCESS_TOKEN_KEY = 'kanchi_access_token'
@@ -11,11 +11,11 @@ export const useAuthStore = defineStore('auth', () => {
   const apiService = useApiService()
   const sessionStore = useSessionStore()
 
-  const config = ref<AuthConfigDTO | null>(null)
+  const config = ref<AuthConfigResponse | null>(null)
   const configLoading = ref(false)
   const configError = ref<string | null>(null)
 
-  const user = ref<UserInfoDTO | null>(null)
+  const user = ref<UserInfo | null>(null)
   const accessToken = ref<string | null>(null)
   const refreshToken = ref<string | null>(null)
   const sessionId = ref<string | null>(null)
@@ -79,7 +79,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function applyLoginResponse(payload: LoginResponseDTO, options: { persistSession?: boolean } = {}) {
+  async function applyLoginResponse(payload: LoginResponse, options: { persistSession?: boolean } = {}) {
     user.value = payload.user
     accessToken.value = payload.tokens.access_token
     refreshToken.value = payload.tokens.refresh_token
@@ -208,7 +208,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function handleOAuthLogin(response: LoginResponseDTO) {
+  async function handleOAuthLogin(response: LoginResponse) {
     if (!authEnabled.value) {
       console.warn('[Auth] Received OAuth response while auth disabled')
       return

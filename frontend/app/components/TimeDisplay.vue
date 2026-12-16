@@ -139,9 +139,10 @@ const props = withDefaults(defineProps<Props>(), {
   layout: 'auto',
 })
 
-// Use the time refresh composable (with Page Visibility API integration)
+// All TimeDisplays share one clock (one interval and one visibility listener
+// per page). refreshInterval is kept for compatibility; the clock ticks every 10s.
 const { currentTime } = props.autoRefresh
-  ? useTimeRefresh(props.refreshInterval)
+  ? useTimeRefresh()
   : { currentTime: computed(() => new Date()) }
 
 // Compute time data

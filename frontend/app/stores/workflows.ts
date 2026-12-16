@@ -9,7 +9,23 @@ import type {
   ActionConfigDefinition,
   ActionConfigCreateRequest,
   ActionConfigUpdateRequest,
+  ActionResult,
+  ActionTestRequest,
+  ActionTypeMetadata,
+  ConditionFieldMetadata,
+  ConditionOperator,
+  TriggerMetadata,
+  WorkflowMetadata,
+  WorkflowTestResponse,
 } from '~/types/workflow'
+
+/** The API's own message (FastAPI `detail`) when there is one, so a 400 says what is wrong. */
+function errorMessage(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  if (typeof detail === 'string' && detail) return detail
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg)
+  return err instanceof Error ? err.message : fallback
+}
 
 export const useWorkflowsStore = defineStore('workflows', () => {
   const apiService = useApiService()
@@ -18,8 +34,13 @@ export const useWorkflowsStore = defineStore('workflows', () => {
   const currentWorkflow = ref<WorkflowDefinition | null>(null)
   const executions = ref<WorkflowExecutionRecord[]>([])
   const actionConfigs = ref<ActionConfigDefinition[]>([])
-  const triggerCatalog = ref<{ type: string, label: string, description: string, category: string }[]>([])
-  const actionCatalog = ref<{ type: string, label: string, description: string, category: string }[]>([])
+  const triggerCatalog = ref<TriggerMetadata[]>([])
+  const actionCatalog = ref<ActionTypeMetadata[]>([])
+  const conditionFields = ref<ConditionFieldMetadata[]>([])
+  const conditionOperators = ref<{ string: ConditionOperator[], number: ConditionOperator[] }>({
+    string: [],
+    number: [],
+  })
   const metadataLoaded = ref(false)
 
   const isLoading = ref(false)
@@ -46,12 +67,14 @@ export const useWorkflowsStore = defineStore('workflows', () => {
   async function fetchWorkflowMetadata(force = false) {
     if (metadataLoaded.value && !force) return
     try {
-      const metadata = await apiService.getWorkflowMetadata()
+      const metadata: WorkflowMetadata = await apiService.getWorkflowMetadata()
       triggerCatalog.value = metadata.triggers || []
       actionCatalog.value = metadata.actions || []
+      conditionFields.value = metadata.condition_fields || []
+      conditionOperators.value = metadata.operators || { string: [], number: [] }
       metadataLoaded.value = true
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to load workflow metadata'
+      error.value = errorMessage(err, 'Failed to load workflow metadata')
       throw err
     }
   }
@@ -65,7 +88,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       error.value = null
       workflows.value = await apiService.getWorkflows(params)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch workflows'
+      error.value = errorMessage(err, 'Failed to fetch workflows')
       throw err
     } finally {
       isLoading.value = false
@@ -80,7 +103,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       currentWorkflow.value = workflow
       return workflow
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch workflow'
+      error.value = errorMessage(err, 'Failed to fetch workflow')
       currentWorkflow.value = null
       throw err
     } finally {
@@ -96,7 +119,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       workflows.value.unshift(workflow)
       return workflow
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to create workflow'
+      error.value = errorMessage(err, 'Failed to create workflow')
       throw err
     } finally {
       isLoading.value = false
@@ -120,7 +143,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
 
       return updated
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to update workflow'
+      error.value = errorMessage(err, 'Failed to update workflow')
       throw err
     } finally {
       isLoading.value = false
@@ -139,7 +162,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
         currentWorkflow.value = null
       }
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to delete workflow'
+      error.value = errorMessage(err, 'Failed to delete workflow')
       throw err
     } finally {
       isLoading.value = false
@@ -162,7 +185,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       error.value = null
       executions.value = await apiService.getWorkflowExecutions(workflowId, params)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch executions'
+      error.value = errorMessage(err, 'Failed to fetch executions')
       throw err
     } finally {
       isLoading.value = false
@@ -178,30 +201,52 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       error.value = null
       executions.value = await apiService.getRecentWorkflowExecutions(params)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch recent executions'
+      error.value = errorMessage(err, 'Failed to fetch recent executions')
       throw err
     } finally {
       isLoading.value = false
     }
   }
 
-  async function testWorkflow(workflowId: string, testContext: any) {
+  async function testWorkflow(
+    workflowId: string,
+    testContext: Record<string, unknown>,
+    runActions = false,
+  ): Promise<WorkflowTestResponse> {
     try {
       error.value = null
-      return await apiService.testWorkflow(workflowId, testContext)
+      return await apiService.testWorkflow(workflowId, testContext, runActions)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to test workflow'
-      throw err
+      throw new Error(errorMessage(err, 'Failed to test workflow'), { cause: err })
     }
+  }
+
+  /** Send one action once with a sample event; the result says whether it was delivered. */
+  async function testAction(request: ActionTestRequest): Promise<ActionResult> {
+    try {
+      return await apiService.testWorkflowAction(request)
+    } catch (err) {
+      throw new Error(errorMessage(err, 'Failed to send the test'), { cause: err })
+    }
+  }
+
+  function conditionFieldsFor(triggerType: string | undefined): ConditionFieldMetadata[] {
+    if (!triggerType) return []
+    return conditionFields.value.filter(field => field.triggers.includes(triggerType))
   }
 
   async function fetchActionConfigs(params?: { action_type?: string }) {
     try {
       isLoading.value = true
       error.value = null
-      actionConfigs.value = await apiService.getActionConfigs(params)
+      const loaded: ActionConfigDefinition[] = await apiService.getActionConfigs(params)
+      // Loading one type replaces only that type: the builder may need more than one kind
+      // of destination at the same time.
+      actionConfigs.value = params?.action_type
+        ? [...actionConfigs.value.filter(c => c.action_type !== params.action_type), ...loaded]
+        : loaded
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch action configs'
+      error.value = errorMessage(err, 'Failed to fetch action configs')
       throw err
     } finally {
       isLoading.value = false
@@ -216,7 +261,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       actionConfigs.value.unshift(config)
       return config
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to create action config'
+      error.value = errorMessage(err, 'Failed to create action config')
       throw err
     } finally {
       isLoading.value = false
@@ -236,7 +281,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
 
       return updated
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to update action config'
+      error.value = errorMessage(err, 'Failed to update action config')
       throw err
     } finally {
       isLoading.value = false
@@ -250,7 +295,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
       await apiService.deleteActionConfig(configId)
       actionConfigs.value = actionConfigs.value.filter(c => c.id !== configId)
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to delete action config'
+      error.value = errorMessage(err, 'Failed to delete action config')
       throw err
     } finally {
       isLoading.value = false
@@ -278,6 +323,8 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     workflowsByTrigger,
     triggerCatalog,
     actionCatalog,
+    conditionFields,
+    conditionOperators,
 
     fetchWorkflows,
     fetchWorkflow,
@@ -288,6 +335,8 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     fetchWorkflowExecutions,
     fetchRecentExecutions,
     testWorkflow,
+    testAction,
+    conditionFieldsFor,
     fetchActionConfigs,
     createActionConfig,
     updateActionConfig,

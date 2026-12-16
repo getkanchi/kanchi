@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""One-command local sandbox and browser tests. Requires uv, Node.js and Docker."""
+"""One-command local sandbox and browser tests.
+
+Requires uv and Node.js, and Redis: from Docker, or a local redis-server when Docker is not
+installed (or when KANCHI_LOCAL_REDIS_SERVER names the binary).
+"""
 
 import argparse
 import hashlib
@@ -28,8 +32,19 @@ def digest(paths):
     return hashlib.sha256(b"".join(path.read_bytes() for path in paths)).hexdigest()
 
 
+def local_redis():
+    """The redis-server binary to run instead of the Docker container, or None for Docker."""
+    explicit = os.environ.get("KANCHI_LOCAL_REDIS_SERVER")
+    if explicit:
+        return explicit
+    if not shutil.which("docker"):
+        return shutil.which("redis-server")
+    return None
+
+
 def bootstrap():
-    for executable in ("uv", "npm", "docker"):
+    required = ("uv", "npm") if local_redis() else ("uv", "npm", "docker")
+    for executable in required:
         if not shutil.which(executable):
             raise RuntimeError(
                 f"Install {executable} first; see README.md's local sandbox instructions."
@@ -162,6 +177,16 @@ def wait_ready(url, processes, timeout=120):
     raise RuntimeError(f"Timed out waiting for {url}; inspect .local logs.")
 
 
+def wait_port(port, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", int(port))) == 0:
+                return
+        time.sleep(0.2)
+    raise RuntimeError(f"Nothing answered on port {port}; inspect the logs.")
+
+
 def stop_processes(processes):
     for process in reversed(processes):
         if process.poll() is None:
@@ -212,8 +237,27 @@ def serve(e2e):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, interrupted)
+    redis_server = local_redis()
     try:
-        run(compose(e2e, directory) + ["up", "--detach", "--wait"], env=env)
+        if redis_server:
+            start(
+                "redis",
+                [
+                    redis_server,
+                    "--port",
+                    ports["redis"],
+                    "--bind",
+                    "127.0.0.1",
+                    "--save",
+                    "",
+                    "--appendonly",
+                    "no",
+                ],
+                directory,
+            )
+            wait_port(ports["redis"])
+        else:
+            run(compose(e2e, directory) + ["up", "--detach", "--wait"], env=env)
         start(
             "oauth",
             [
@@ -293,7 +337,8 @@ def serve(e2e):
         stop_processes(processes)
         for log in logs:
             log.close()
-        run(compose(e2e, directory) + ["down"], env=env)
+        if not redis_server:
+            run(compose(e2e, directory) + ["down"], env=env)
 
 
 def main():
@@ -315,7 +360,7 @@ def main():
         if not PYTHON.exists():
             raise RuntimeError("Run make local first.")
         run([PYTHON, ROOT / "scripts/local/tasks.py"], env=env)
-    else:
+    elif not local_redis():
         run(compose(args.e2e, directory) + ["down"], env=env)
 
 

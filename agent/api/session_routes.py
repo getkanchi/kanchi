@@ -1,6 +1,7 @@
 """API routes for session management."""
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
@@ -19,7 +20,10 @@ def create_router(app_state) -> APIRouter:
     router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
     config = app_state.config or Config.from_env()
+    # /init is the only public route: the UI calls it before anyone has signed in. Every
+    # other route requires a signed-in user when authentication is on.
     optional_user_dep = get_auth_dependency(app_state, require=False)
+    require_user_dep = get_auth_dependency(app_state, require=True)
 
     def get_db() -> Session:
         """FastAPI dependency for database sessions."""
@@ -47,6 +51,13 @@ def create_router(app_state) -> APIRouter:
                 status_code=400, detail="session_id required in X-Session-Id header"
             )
 
+        if config.auth_enabled and not isinstance(current_user, AuthenticatedUser):
+            # Before sign-in: answer with a blank session and store nothing, so anonymous
+            # callers can neither create rows nor read an existing session's preferences.
+            # Sign-in creates the row.
+            now = datetime.now(UTC)
+            return UserSessionResponse(session_id=session_id, created_at=now, last_active=now)
+
         try:
             service = SessionService(db_session)
             user_id = (
@@ -72,7 +83,7 @@ def create_router(app_state) -> APIRouter:
     def get_current_session(
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
+        current_user: AuthenticatedUser | None = Depends(require_user_dep),
     ):
         """Get current session info."""
         if not session_id:
@@ -103,7 +114,7 @@ def create_router(app_state) -> APIRouter:
         session_update: UserSessionUpdate,
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
+        current_user: AuthenticatedUser | None = Depends(require_user_dep),
     ):
         """Update current session preferences."""
         if not session_id:
@@ -134,7 +145,7 @@ def create_router(app_state) -> APIRouter:
         environment_id: str,
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
+        current_user: AuthenticatedUser | None = Depends(require_user_dep),
     ):
         """Set active environment for current session."""
         if not session_id:
@@ -164,7 +175,7 @@ def create_router(app_state) -> APIRouter:
     def clear_session_environment(
         session_id: str = Depends(get_session_id),
         db_session: Session = Depends(get_db),
-        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
+        current_user: AuthenticatedUser | None = Depends(require_user_dep),
     ):
         """Clear active environment for current session (show all)."""
         if not session_id:

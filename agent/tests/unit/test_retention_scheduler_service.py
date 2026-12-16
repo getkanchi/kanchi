@@ -88,3 +88,14 @@ class TestRetentionSchedulerService(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_a_standby_process_runs_no_scheduled_cleanup():
+    from services.retention_scheduler_service import RetentionSchedulerService
+
+    class NoDatabase:
+        def get_session(self):
+            raise AssertionError("a standby must not even read the schedule")
+
+    scheduler = RetentionSchedulerService(NoDatabase(), is_leader=lambda: False)
+    assert scheduler.run_once_if_due() is False

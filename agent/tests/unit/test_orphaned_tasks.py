@@ -1,7 +1,7 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from database import RetryRelationshipDB
+from database import RetryRelationshipDB, TaskRerunRelationshipDB
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
 
@@ -47,6 +47,18 @@ class TestGetUnretriedOrphanedTasks(DatabaseTestCase):
         result = self.service.get_unretried_orphaned_tasks()
 
         self.assertEqual(len(result), 0)
+
+    def test_excludes_task_rerun_by_hand_from_kanchi(self):
+        """An orphan a person reran from Kanchi is handled, like one a workflow retried."""
+        self._orphaned("task-rerun")
+        self.session.add(
+            TaskRerunRelationshipDB(original_task_id="task-rerun", rerun_task_id="task-new")
+        )
+        self.session.commit()
+
+        result = self.service.get_unretried_orphaned_tasks()
+
+        self.assertEqual(result, [])
 
     def test_excludes_task_with_final_state_event(self):
         """Orphaned task that also has a task-succeeded event is excluded."""

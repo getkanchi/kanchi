@@ -1,24 +1,37 @@
 <template>
   <div>
-    <!-- Command Palette -->
-    <CommandPalette
-      :is-live-mode="tasksStore.isLiveMode"
-      @toggle-live-mode="handleToggleLiveMode"
-      @rerun-task="handleRerunTask"
+    <DataFreshnessBanner
+      :errors="[tasksStore.listError, failedTasksStore.fetchError, workersStore.fetchError]"
+      :loaded-at="tasksStore.loadedAt"
+      @retry="refreshAll"
     />
 
     <!-- Workers Overview -->
     <div class="mb-6 workers-section">
       <WorkerStatusSummary
         :workers="workersStore.workers"
-        @update="workersStore.updateWorker"
+        :loaded-at="workersStore.loadedAt"
+        :fetch-error="workersStore.fetchError"
       />
     </div>
 
+    <!-- A new install: what has to be true before anything shows, instead of a green zero. -->
+    <FirstRunChecklist
+      v-if="isFirstRun"
+      class="mb-6"
+    />
+
     <!-- Failure & Orphaned Tasks Overview -->
-    <div class="mb-6 flex flex-col gap-4 failure-insights-section">
+    <div
+      v-else
+      class="mb-6 flex flex-col gap-4 failure-insights-section"
+    >
       <TaskIssueSummary
+        data-testid="failed-tasks-panel"
         :tasks="failedTasksStore.failedTasks"
+        :count-is-lower-bound="failedTasksStore.isTruncated"
+        :loaded-at="failedTasksStore.lastFetchedAt"
+        :fetch-error="failedTasksStore.fetchError"
         :is-loading="failedTasksStore.isLoading"
         :status="failedCardStatus"
         :summary-variant="failedSummaryVariant"
@@ -95,6 +108,8 @@
 
       <TaskIssueSummary
         :tasks="uniqueOrphanedTasks"
+        :loaded-at="orphanTasksStore.loadedAt"
+        :fetch-error="orphanTasksStore.fetchError"
         :is-loading="orphanTasksStore.isLoading"
         :status="orphanCardStatus"
         :summary-variant="orphanSummaryVariant"
@@ -219,7 +234,8 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { getTaskColumns } from '~/config/tableColumns'
 import DataTable from '~/components/data-table.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
-import CommandPalette from '~/components/CommandPalette.vue'
+import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
+import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
 import TaskIssueSummary from '~/components/TaskIssueSummary.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
@@ -231,10 +247,17 @@ import type { ParsedFilter } from '~/composables/useFilterParser'
 import type { TimeRange } from '~/components/TimeRangeFilter.vue'
 import { useUrlQuerySync } from '~/composables/useUrlQuerySync'
 import type { UrlQueryState } from '~/composables/useUrlQuerySync'
-import type { RerunPreflightResponseDTO, TaskEventResponse } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
 import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
+import { describeRequestError } from '~/utils/requestError'
 
 const tasksStore = useTasksStore()
+const notifications = useNotificationsStore()
+
+function notifyFailure(title: string, error: unknown) {
+  const info = describeRequestError(error)
+  notifications.notify({ kind: 'error', title, message: info.summary })
+}
 const workersStore = useWorkersStore()
 const orphanTasksStore = useOrphanTasksStore()
 const failedTasksStore = useFailedTasksStore()
@@ -280,8 +303,8 @@ const secondsSinceUpdate = computed(() => {
   return Math.floor((Date.now() - tasksStore.lastRefreshTime.getTime()) / 1000)
 })
 
-const uniqueOrphanedTasks = computed<TaskEventResponse[]>(() => {
-  const taskMap = new Map<string, TaskEventResponse>()
+const uniqueOrphanedTasks = computed<TaskEvent[]>(() => {
+  const taskMap = new Map<string, TaskEvent>()
 
   const parseTime = (value?: string | null) => {
     if (!value) return 0
@@ -307,6 +330,19 @@ const uniqueOrphanedTasks = computed<TaskEventResponse[]>(() => {
   return Array.from(taskMap.values())
 })
 
+/**
+ * No task has ever been recorded: the table loaded with nothing in it and no
+ * filter narrowing it, and no failure is known either.
+ */
+const isFirstRun = computed(() => {
+  const f = tasksStore.filters
+  const narrowed = Boolean(f.search || f.filters || f.start_time || f.end_time)
+  return Boolean(tasksStore.loadedAt) && !tasksStore.listError && !narrowed
+    && (tasksStore.pagination.total ?? 0) === 0 && tasksStore.events.length === 0
+    && Boolean(failedTasksStore.lastFetchedAt) && failedTasksStore.failedTasks.length === 0
+    && uniqueOrphanedTasks.value.length === 0
+})
+
 const failedCardStatus = computed(() => failedTasksStore.failedTasks.length > 0 ? 'error' : 'success')
 const failedSummaryVariant = computed(() => failedTasksStore.failedTasks.length > 0 ? 'error' : 'success')
 const orphanCardStatus = computed(() => uniqueOrphanedTasks.value.length > 0 ? 'warning' : 'success')
@@ -322,10 +358,10 @@ const formatLookbackLabel = (hours: number) => {
 const failedTasksTitle = computed(() => `Failed tasks (${formatLookbackLabel(failedTasksLookbackHours.value)})`)
 const failedTasksEmptyTitle = computed(() => `No failed tasks detected in the last ${formatLookbackLabel(failedTasksLookbackHours.value)}`)
 
-const retryDialogState = ref<{ task: TaskEventResponse, type: 'failed' | 'orphan' } | null>(null)
+const retryDialogState = ref<{ task: TaskEvent, type: 'failed' | 'orphan' } | null>(null)
 const isRetryingTask = computed(() => taskActionsStore.isCreating && Boolean(retryDialogState.value))
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const retryDialogTask = computed(() => retryDialogState.value?.task ?? null)
 
@@ -338,8 +374,8 @@ const retryLoadingIds = computed(() => {
 
 const resolutionLoadingIds = ref<string[]>([])
 
-const isTaskResolved = (task: TaskEventResponse) => {
-  return Boolean((task as TaskEventResponse & { resolved?: boolean }).resolved)
+const isTaskResolved = (task: TaskEvent) => {
+  return Boolean((task as TaskEvent & { resolved?: boolean }).resolved)
 }
 
 function setResolutionLoading(taskId: string, isLoading: boolean) {
@@ -373,22 +409,17 @@ const currentFilters = computed((): ParsedFilter[] => {
 const columns = getTaskColumns()
 
 function handleToggleLiveMode() {
-  const newMode = !tasksStore.isLiveMode
-  wsStore.setMode(newMode ? 'live' : 'static')
-  tasksStore.setLiveMode(newMode)
-
-  if (newMode) {
-    // Reset to first page for live mode to see newest events
-    tasksStore.setPage(0)
-  } else {
-    tasksStore.fetchRecentEvents()
-  }
+  // Only the table stops following live events; the socket stays live so worker
+  // status and the failed and orphaned panels keep updating.
+  tasksStore.toggleLiveMode()
 }
 
 function handleLookbackChange(hours: number) {
   const normalized = normalizeLookback(hours)
   failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {})
+  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
+    // Recorded in failedTasksStore.fetchError and shown on the panel.
+  })
 }
 
 function handleSetSorting(sorting: { id: string, desc: boolean }[]) {
@@ -417,29 +448,17 @@ function handleSetTimeRange(range: TimeRange) {
   tasksStore.setTimeRange(startTime, endTime)
 }
 
-async function handleRerunTask(taskId: string) {
-  try {
-    const events = await tasksStore.getTaskEvents(taskId)
-    const task = events[events.length - 1]
-    if (task) {
-      openRetryDialog(task, 'failed')
-    }
-  } catch (error) {
-    console.error('Failed to rerun task:', error)
-  }
-}
-
-function openRetryDialog(task: TaskEventResponse, type: 'failed' | 'orphan') {
+function openRetryDialog(task: TaskEvent, type: 'failed' | 'orphan') {
   retryDialogState.value = { task, type }
   rerunPreflight.value = null
   rerunDialogOpen.value = true
 }
 
-function handleFailedRetryAction(task: TaskEventResponse) {
+function handleFailedRetryAction(task: TaskEvent) {
   openRetryDialog(task, 'failed')
 }
 
-function handleOrphanRetryAction(task: TaskEventResponse) {
+function handleOrphanRetryAction(task: TaskEvent) {
   openRetryDialog(task, 'orphan')
 }
 
@@ -459,7 +478,7 @@ async function preflightRetry() {
   rerunPreflight.value = await taskActionsStore.preflightRerun([retryDialogTask.value.task_id])
 }
 
-async function handleResolveAction(task: TaskEventResponse, source: 'failed' | 'orphan') {
+async function handleResolveAction(task: TaskEvent, source: 'failed' | 'orphan') {
   if (!task.task_id) return
   setResolutionLoading(task.task_id, true)
   try {
@@ -478,7 +497,7 @@ async function handleResolveAction(task: TaskEventResponse, source: 'failed' | '
       }
     }
   } catch (error) {
-    console.error('Failed to toggle resolution state:', error)
+    notifyFailure('Could not change the resolution state', error)
   } finally {
     setResolutionLoading(task.task_id, false)
   }
@@ -512,20 +531,33 @@ const getCurrentState = computed((): UrlQueryState => ({
 
 let isRestoringFromUrl = false
 
+/** A link to a later page or a fixed time range opens with the table paused. */
+function opensPausedView(state: UrlQueryState) {
+  return (state.page ?? 0) > 0 || Boolean(state.startTime) || Boolean(state.endTime)
+}
+
+/**
+ * Refetch the panels around the table. Each store records its own error, so
+ * one failing request neither hides the others nor stops the caller.
+ */
 function refreshSupportingData() {
-  return Promise.all([
-    tasksStore.fetchStats(),
+  return Promise.allSettled([
     workersStore.fetchWorkers(),
     orphanTasksStore.fetchOrphanedTasks(),
     failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }),
-    taskActionsStore.fetchConfig().catch(() => {}),
-    taskActionsStore.fetchActions().catch(() => {}),
+    taskActionsStore.fetchConfig(),
+    taskActionsStore.fetchActions(),
   ])
+}
+
+/** Everything the dashboard shows, fetched quietly (no loading flicker). */
+function refreshAll() {
+  return Promise.allSettled([tasksStore.fetchRecentEvents(true), refreshSupportingData()])
 }
 
 async function applyStateFromUrl(state: UrlQueryState) {
   isRestoringFromUrl = true
-  let environmentChanged = Boolean(
+  const environmentChanged = Boolean(
     state.environment && state.environment !== environmentStore.activeEnvironment?.id,
   )
 
@@ -535,12 +567,10 @@ async function applyStateFromUrl(state: UrlQueryState) {
         await environmentStore.activateEnvironment(state.environment!)
       } catch {
         // Unknown or inaccessible environment in the URL: keep the active one.
-        environmentChanged = false
       }
     }
 
-    if ((state.page ?? 0) > 0 || state.startTime || state.endTime) {
-      wsStore.setMode('static')
+    if (opensPausedView(state)) {
       tasksStore.setLiveMode(false)
     }
 
@@ -556,10 +586,8 @@ async function applyStateFromUrl(state: UrlQueryState) {
       sort_order: state.sortOrder || 'desc',
     })
 
+    // A changed environment also makes the live stream refetch everything (onLoad below).
     void urlQuerySync.updateQueryParams(getCurrentState.value)
-    if (environmentChanged && !isInitializing.value) {
-      return Promise.all([request, refreshSupportingData()])
-    }
     return request
   } finally {
     isRestoringFromUrl = false
@@ -577,64 +605,78 @@ watch(() => route.query, () => {
   void applyStateFromUrl(urlQuerySync.parseQueryParams())
 })
 
-watch(() => environmentStore.activeEnvironment, async () => {
-  if (isInitializing.value || isRestoringFromUrl) return
-  await Promise.all([tasksStore.fetchRecentEvents(), refreshSupportingData()])
-}, { flush: 'sync' })
-
 watch(() => configStore.taskIssueLookbackHours, (hours) => {
   const normalized = normalizeLookback(hours)
   if (normalized === failedTasksStore.lookbackHours) {
     return
   }
   failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {})
+  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
+    // Recorded in failedTasksStore.fetchError and shown on the panel.
+  })
 })
 
-// Store interval IDs at component scope
+// Load, then follow: after every (re)connect, a resync from the server and an
+// environment change, the live stream holds its events back until this
+// refetch is done, then applies them on top. While the page is still loading
+// for the first time, that first load is the refetch.
+let initialLoad: Promise<unknown> | null = null
+const stopLoad = wsStore.onLoad(({ reason }) => {
+  if (isInitializing.value) return initialLoad
+  if (reason === 'environment') {
+    // Different data: show loading instead of the old environment's rows.
+    return Promise.allSettled([tasksStore.fetchRecentEvents().catch(() => {}), refreshSupportingData()])
+  }
+  return refreshAll()
+})
+
 let orphanTasksInterval: ReturnType<typeof setInterval> | null = null
 let failedTasksInterval: ReturnType<typeof setInterval> | null = null
 let workerInterval: ReturnType<typeof setInterval> | null = null
 
-// Lifecycle
 onMounted(async () => {
   document.addEventListener('mousemove', handleMouseMove)
 
-  await configStore.fetchConfig().catch(() => {})
+  // Polling starts first, so a backend that is down at load still gets retried.
+  orphanTasksInterval = setInterval(() => {
+    orphanTasksStore.fetchOrphanedTasks().catch(() => {
+      // recorded in orphanTasksStore.error
+    })
+  }, 60_000)
+  failedTasksInterval = setInterval(() => {
+    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }).catch(() => {
+      // recorded in failedTasksStore.error
+    })
+  }, 60_000)
+  // Worker status also arrives live, but a poll catches workers that went away
+  // without an event and anything missed while the socket was down.
+  workerInterval = setInterval(() => {
+    workersStore.fetchWorkers().catch(() => {
+      // recorded in workersStore.error
+    })
+  }, 30_000)
+
+  await configStore.fetchConfig().catch(() => {
+    // The lookback falls back to its default.
+  })
   failedTasksStore.setLookbackHours(normalizeLookback(configStore.taskIssueLookbackHours))
 
   const initialState = urlQuerySync.parseQueryParams()
   const initialEnvironmentId = initialState.environment || environmentStore.activeEnvironment?.id
-  await applyStateFromUrl(initialState)
-  await refreshSupportingData()
+  initialLoad = Promise.allSettled([applyStateFromUrl(initialState), refreshSupportingData()])
+  await initialLoad
 
-  tasksStore.setLiveMode(wsStore.clientMode === 'live')
+  tasksStore.setLiveMode(!opensPausedView(initialState))
 
-  // Mark initialization as complete
   isInitializing.value = false
   void urlQuerySync.updateQueryParams(getCurrentState.value)
   if (environmentStore.activeEnvironment?.id !== initialEnvironmentId) {
-    await Promise.all([tasksStore.fetchRecentEvents(), refreshSupportingData()])
+    await refreshAll()
   }
-
-  orphanTasksInterval = setInterval(() => {
-    orphanTasksStore.fetchOrphanedTasks().catch(() => {})
-  }, 60000) // Poll every 60 seconds for orphaned tasks
-
-  failedTasksInterval = setInterval(() => {
-    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }).catch(() => {})
-  }, 60000) // Poll every 60 seconds for failed tasks
-
-  workerInterval = setInterval(() => {
-    // Only fetch if WebSocket is not connected
-    if (!wsStore.isConnected) {
-      workersStore.fetchWorkers()
-    }
-  }, 30000)
 })
 
 onUnmounted(() => {
-  // Clean up intervals
+  stopLoad()
   if (orphanTasksInterval) clearInterval(orphanTasksInterval)
   if (failedTasksInterval) clearInterval(failedTasksInterval)
   if (workerInterval) clearInterval(workerInterval)

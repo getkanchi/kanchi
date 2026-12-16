@@ -1,0 +1,825 @@
+[
+ {
+  "name": "no environment",
+  "target": {
+   "hostname": "w",
+   "queue": null,
+   "routing_key": "dev-q"
+  },
+  "environment": null,
+  "expected": true
+ },
+ {
+  "name": "environment without patterns",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "dev-q"
+  },
+  "environment": {
+   "queue_patterns": [],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "queue pattern matches routing key",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prod-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "queue pattern does not match",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "dev-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "case-insensitive",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prod-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "PROD-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "routing key wins over queue",
+  "target": {
+   "hostname": null,
+   "queue": "prod-q",
+   "routing_key": "dev-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "null routing key falls back to queue",
+  "target": {
+   "hostname": null,
+   "queue": "prod-q",
+   "routing_key": null
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "missing routing key falls back to queue",
+  "target": {
+   "hostname": null,
+   "queue": "prod-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "empty routing key does not fall back",
+  "target": {
+   "hostname": null,
+   "queue": "prod-q",
+   "routing_key": ""
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "worker pattern matches hostname",
+  "target": {
+   "hostname": "celery@prod-1",
+   "queue": null,
+   "routing_key": "default"
+  },
+  "environment": {
+   "queue_patterns": [],
+   "worker_patterns": [
+    "celery@prod-*"
+   ]
+  },
+  "expected": true
+ },
+ {
+  "name": "patterns are anchored",
+  "target": {
+   "hostname": "celery@prod-1",
+   "queue": null,
+   "routing_key": "default"
+  },
+  "environment": {
+   "queue_patterns": [],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": false
+ },
+ {
+  "name": "queue or worker: worker matches",
+  "target": {
+   "hostname": "prod-w",
+   "queue": null,
+   "routing_key": "dev-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": true
+ },
+ {
+  "name": "queue or worker: queue matches",
+  "target": {
+   "hostname": "dev-w",
+   "queue": null,
+   "routing_key": "prod-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": true
+ },
+ {
+  "name": "queue or worker: neither",
+  "target": {
+   "hostname": "dev-w",
+   "queue": null,
+   "routing_key": "dev-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": false
+ },
+ {
+  "name": "worker event, queue-only environment",
+  "target": {
+   "hostname": "prod-w",
+   "queue": null
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "worker event, worker environment",
+  "target": {
+   "hostname": "prod-w",
+   "queue": null
+  },
+  "environment": {
+   "queue_patterns": [],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": true
+ },
+ {
+  "name": "worker event, both kinds of patterns",
+  "target": {
+   "hostname": "prod-w",
+   "queue": null
+  },
+  "environment": {
+   "queue_patterns": [
+    "x"
+   ],
+   "worker_patterns": [
+    "prod-*"
+   ]
+  },
+  "expected": true
+ },
+ {
+  "name": "task without hostname, worker-only environment",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prod-q"
+  },
+  "environment": {
+   "queue_patterns": [],
+   "worker_patterns": [
+    "*"
+   ]
+  },
+  "expected": false
+ },
+ {
+  "name": "? is one character",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "q1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "q?"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "? is not two characters",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "q12"
+  },
+  "environment": {
+   "queue_patterns": [
+    "q?"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "? is not zero characters",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "q?"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "dot is literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "aXb"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a.b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "dot matches itself",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a.b"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a.b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "plus is literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a+b"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a+b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "parentheses are literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "(x)"
+  },
+  "environment": {
+   "queue_patterns": [
+    "(x)"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "brackets are literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a"
+  },
+  "environment": {
+   "queue_patterns": [
+    "[ab]"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "brackets match themselves",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "[ab]"
+  },
+  "environment": {
+   "queue_patterns": [
+    "[ab]"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "braces are literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "aa"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a{2}"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "bar is literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a|b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "caret and dollar are literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "^prod$"
+  },
+  "environment": {
+   "queue_patterns": [
+    "^prod$"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "backslash is literal",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a\\xyz"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a\\*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "underscore is not a wildcard",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prodXq"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod_q"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "percent is not a wildcard",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prodXq"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod%"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "pattern is trimmed",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prod-1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "  prod-*  "
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "value is trimmed",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": " prod-1 "
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "blank value never matches",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "   "
+  },
+  "environment": {
+   "queue_patterns": [
+    "*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "empty pattern matches nothing",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "x"
+  },
+  "environment": {
+   "queue_patterns": [
+    ""
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "star matches any value",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "anything"
+  },
+  "environment": {
+   "queue_patterns": [
+    "*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "several stars",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "xxaYYb"
+  },
+  "environment": {
+   "queue_patterns": [
+    "*a*b*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "several stars, wrong order",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "xxbYYa"
+  },
+  "environment": {
+   "queue_patterns": [
+    "*a*b*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "non-ASCII letters fold",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "ärger-1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "ÄRGER*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "dotless i does not fold to I",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "ı"
+  },
+  "environment": {
+   "queue_patterns": [
+    "I"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "long s does not fold to S",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "ſ"
+  },
+  "environment": {
+   "queue_patterns": [
+    "s"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "sharp s does not fold to SS",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "ß"
+  },
+  "environment": {
+   "queue_patterns": [
+    "SS"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "sharp s matches itself",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "ß"
+  },
+  "environment": {
+   "queue_patterns": [
+    "ß"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "star does not cross a line break",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a\nb"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a*b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "? does not match a line break",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a\nb"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a?b"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "a literal line break matches",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "a\nb"
+  },
+  "environment": {
+   "queue_patterns": [
+    "a\nb"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "? is one UTF-16 unit, not an emoji",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "😀"
+  },
+  "environment": {
+   "queue_patterns": [
+    "?"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "?? matches an emoji",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "😀"
+  },
+  "environment": {
+   "queue_patterns": [
+    "??"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "star matches an emoji",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "x😀y"
+  },
+  "environment": {
+   "queue_patterns": [
+    "x*y"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "no-break space is trimmed",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": " prod-1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "byte order mark is trimmed",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "﻿prod-1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ },
+ {
+  "name": "NEL is not trimmed",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "prod-1"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": false
+ },
+ {
+  "name": "one of several patterns",
+  "target": {
+   "hostname": null,
+   "queue": null,
+   "routing_key": "staging-q"
+  },
+  "environment": {
+   "queue_patterns": [
+    "prod-*",
+    "staging-*"
+   ],
+   "worker_patterns": []
+  },
+  "expected": true
+ }
+]

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from database import EnvironmentDB
 from models import EnvironmentCreate, EnvironmentResponse, EnvironmentUpdate
+from services.name_conflict import commit_unique_name
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ class EnvironmentService:
         )
 
         self.session.add(env_db)
-        self.session.commit()
+        commit_unique_name(self.session, "An environment", env_create.name)
         self.session.refresh(env_db)
 
         logger.info(f"Created environment: {env_create.name}")
@@ -84,7 +85,7 @@ class EnvironmentService:
 
         env.updated_at = datetime.now(UTC)
 
-        self.session.commit()
+        commit_unique_name(self.session, "An environment", env.name)
         self.session.refresh(env)
 
         logger.info(f"Updated environment: {env.name}")

@@ -5,9 +5,9 @@ import { Button } from '~/components/ui/button'
 import TaskName from '~/components/TaskName.vue'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import { RefreshCw } from 'lucide-vue-next'
-import type { TaskEventResponse } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 
-export function getTaskColumns(): ColumnDef<TaskEventResponse>[] {
+export function getTaskColumns(): ColumnDef<TaskEvent>[] {
   return [
     {
       accessorKey: 'task_name',
@@ -97,7 +97,7 @@ export function getTaskColumns(): ColumnDef<TaskEventResponse>[] {
 export function getOrphanTaskColumns(options?: {
   onRetryClick?: (taskId: string) => void
   isRetrying?: (taskId: string) => boolean
-}): ColumnDef<TaskEventResponse>[] {
+}): ColumnDef<TaskEvent>[] {
   return [
     {
       accessorKey: 'task_name',

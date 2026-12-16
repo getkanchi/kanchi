@@ -2,34 +2,11 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useApiService } from '~/services/apiClient'
 import { useSessionStore } from '~/stores/session'
+import type { EnvironmentCreate, EnvironmentResponse, EnvironmentUpdate } from '~/services/apiClient'
 
-export interface Environment {
-  id: string
-  name: string
-  description?: string
-  queue_patterns: string[]
-  worker_patterns: string[]
-  is_active: boolean
-  is_default: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface EnvironmentCreate {
-  name: string
-  description?: string
-  queue_patterns: string[]
-  worker_patterns: string[]
-  is_default?: boolean
-}
-
-export interface EnvironmentUpdate {
-  name?: string
-  description?: string
-  queue_patterns?: string[]
-  worker_patterns?: string[]
-  is_default?: boolean
-}
+/** An environment as GET /api/environments returns it. */
+export type Environment = EnvironmentResponse
+export type { EnvironmentCreate, EnvironmentUpdate }
 
 export const useEnvironmentStore = defineStore('environment', () => {
   const environments = ref<Environment[]>([])

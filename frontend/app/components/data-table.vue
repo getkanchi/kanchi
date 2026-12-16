@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="TData, TValue">
+import { formatClock } from '~/composables/useDateTimeFormatters'
 import type { ColumnDef } from '@tanstack/vue-table'
 import { computed, ref } from 'vue'
 import {
@@ -34,7 +35,7 @@ import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vu
 import TaskActionActivityButton from '~/components/tasks/TaskActionActivityButton.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
-import type { RerunPreflightResponseDTO } from '~/services/apiClient'
+import type { RerunPreflightResponse } from '~/services/apiClient'
 
 const props = defineProps<{
   columns: ColumnDef<TData, TValue>[]
@@ -76,14 +77,35 @@ onUnmounted(() => {
 
 // Use task action store for manual rerun functionality
 const tasksStore = useTasksStore()
+const wsStore = useWebSocketStore()
+
+/** loading: nothing loaded yet; error: the first load failed; ready: data (possibly stale) is shown. */
+const tableState = computed<'loading' | 'error' | 'ready'>(() => {
+  if (tasksStore.loadedAt) return 'ready'
+  return tasksStore.listError ? 'error' : 'loading'
+})
+const hasNarrowingFilters = computed(() =>
+  Boolean(props.searchQuery) || (props.filters?.length ?? 0) > 0
+  || Boolean(props.timeRange?.start) || Boolean(props.timeRange?.end))
+
+/** live: following events; interrupted: wants to follow but the socket is down; off: paused by the user. */
+const liveState = computed(() => {
+  if (!props.isLiveMode) return 'off'
+  return wsStore.isConnected ? 'live' : 'interrupted'
+})
+const liveTitle = computed(() => ({
+  live: 'Following new events. Click to pause the table.',
+  interrupted: 'The live connection is down; reconnecting. Rows may be out of date. Click to pause the table.',
+  off: 'The table is paused. Click to follow new events.',
+})[liveState.value])
 const taskActionsStore = useTaskActionsStore()
 const currentRetryTaskId = ref<string | null>(null)
 const singleRerunDialogOpen = ref(false)
-const singleRerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const singleRerunPreflight = ref<RerunPreflightResponse | null>(null)
 const selectedTaskIds = ref(new Set<string>())
 const bulkAction = ref<BulkTaskAction>('rerun')
 const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponseDTO | null>(null)
+const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const handleSearch = (value: string) => {
   searchInput.value = value
@@ -179,7 +201,9 @@ const toggleRowExpansion = (taskId: string | undefined) => {
     expandedRows.value.add(taskId)
     // Fetch progress/steps snapshot lazily when expanding
     if (!tasksStore.getProgressSnapshot(taskId)) {
-      tasksStore.getTaskProgress(taskId).catch(() => null)
+      tasksStore.getTaskProgress(taskId).catch(() => {
+        // Most tasks report no progress; the row simply shows none.
+      })
     }
   }
 }
@@ -274,7 +298,10 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
 </script>
 
 <template>
-  <div class="border border-border-subtle rounded-md bg-background-surface glow-border">
+  <div
+    class="border border-border-subtle rounded-md bg-background-surface glow-border"
+    data-testid="task-table"
+  >
     <!-- Header with search and live mode controls -->
     <div class="flex items-center border-border-subtle justify-between p-4 border-b">
       <div class="flex items-center gap-3 flex-1">
@@ -296,32 +323,62 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
       </div>
 
       <div class="ml-4 flex shrink-0 items-center gap-2">
+        <Button
+          v-if="tasksStore.pendingNewCount > 0"
+          variant="outline"
+          size="xs"
+          data-testid="pending-new-tasks"
+          @click="tasksStore.fetchRecentEvents()"
+        >
+          <RefreshCw class="h-3.5 w-3.5" />
+          {{ tasksStore.pendingNewCount }} new, refresh
+        </Button>
         <TaskActionActivityButton />
 
-        <!-- Live mode indicator badge -->
-        <Badge
-          v-if="isLiveMode"
-          variant="success"
+        <!-- Live mode: the table follows events only while the socket is really open. -->
+        <button
+          type="button"
+          class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          data-testid="live-toggle"
+          :data-state="liveState"
+          :title="liveTitle"
           @click="emit('toggleLiveMode')"
         >
-          <StatusDot
-            status="success"
-            :pulse="true"
-            class="mr-1.5"
-          />
-          Live
-        </Badge>
-        <Badge
-          v-else
-          variant="outline"
-          @click="emit('toggleLiveMode')"
-        >
-          <StatusDot
-            status="muted"
-            class="mr-1.5"
-          />
-          Start Live Mode
-        </Badge>
+          <Badge
+            v-if="liveState === 'live'"
+            variant="success"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="success"
+              :pulse="true"
+              class="mr-1.5"
+            />
+            Live
+          </Badge>
+          <Badge
+            v-else-if="liveState === 'interrupted'"
+            variant="pending"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="warning"
+              class="mr-1.5"
+            />
+            Live paused: reconnecting
+          </Badge>
+          <Badge
+            v-else
+            variant="outline"
+            class="cursor-pointer"
+          >
+            <StatusDot
+              status="muted"
+              class="mr-1.5"
+            />
+            Start Live Mode
+          </Badge>
+        </button>
       </div>
     </div>
 
@@ -551,13 +608,64 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
             </TableRow>
           </template>
         </template>
+        <template v-else-if="tableState === 'loading'">
+          <TableRow
+            v-for="n in 3"
+            :key="`loading-${n}`"
+            class="border-border-subtle"
+            :aria-hidden="n > 1 ? 'true' : undefined"
+          >
+            <TableCell
+              :colspan="columns.length + 2"
+              class="h-12"
+            >
+              <span
+                v-if="n === 1"
+                role="status"
+                class="text-sm text-text-muted"
+              >Loading tasks…</span>
+              <div
+                v-else
+                class="h-3 w-2/3 rounded bg-background-hover-subtle animate-pulse"
+              />
+            </TableCell>
+          </TableRow>
+        </template>
+        <template v-else-if="tableState === 'error'">
+          <TableRow class="border-border-subtle">
+            <TableCell
+              :colspan="columns.length + 2"
+              class="h-24 text-center"
+            >
+              <div
+                role="alert"
+                class="flex flex-col items-center gap-2"
+              >
+                <p class="text-sm font-medium text-text-primary">
+                  Could not load tasks
+                </p>
+                <p class="text-xs text-status-warning">
+                  {{ tasksStore.listError?.summary }}
+                </p>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  @click="tasksStore.fetchRecentEvents()"
+                >
+                  <RefreshCw class="h-3.5 w-3.5" />
+                  Try again
+                </Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </template>
         <template v-else>
           <TableRow class="border-border-subtle">
             <TableCell
               :colspan="columns.length + 2"
               class="h-24 text-center"
             >
-              No results.
+              {{ hasNarrowingFilters ? 'No tasks match these filters.' : 'No task events recorded yet.' }}
             </TableCell>
           </TableRow>
         </template>
@@ -573,12 +681,25 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
           Loading...
         </span>
         <span
-          v-else
+          v-else-if="(pagination?.total || 0) > 0"
           class="text-sm text-gray-500"
         >
           Showing {{ pageIndex * pageSize + 1 }} to
           {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }}
           of {{ pagination?.total || 0 }} entries
+        </span>
+        <span
+          v-if="tasksStore.loadedAt"
+          class="text-xs"
+          :class="tasksStore.listError ? 'text-status-warning' : 'text-text-muted'"
+          data-testid="table-freshness"
+        >
+          <template v-if="tasksStore.listError">
+            Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ formatClock(tasksStore.loadedAt) }}.
+          </template>
+          <template v-else>
+            Updated {{ formatClock(tasksStore.loadedAt) }}
+          </template>
         </span>
       </div>
 

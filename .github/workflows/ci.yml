@@ -49,6 +49,39 @@ jobs:
       - name: pytest
         run: poetry run pytest
 
+  api-types:
+    # The frontend's API types are generated from the backend's schema; a route or model change
+    # without `npm run generate:api` fails here.
+    name: Generated API types are current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: agent/poetry.lock
+      - name: Install backend dependencies
+        working-directory: agent
+        run: |
+          poetry env use "${{ steps.python.outputs.python-path }}"
+          poetry install --no-interaction --without dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: npm ci
+        working-directory: frontend
+        run: npm ci
+      - name: npm run check:api
+        working-directory: frontend
+        run: npm run check:api
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
@@ -87,7 +120,7 @@ jobs:
 
   migrations:
     # The owner supports SQLite, PostgreSQL and MySQL; every migration must run on all three.
-    name: Migrations and boot (SQLite, PostgreSQL, MySQL)
+    name: Migrations, upgrade path, boot and backend tests (SQLite, PostgreSQL, MySQL)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -126,7 +159,7 @@ jobs:
         working-directory: agent
         run: |
           poetry env use "${{ steps.python.outputs.python-path }}"
-          poetry install --no-interaction --without dev
+          poetry install --no-interaction --extras "db-postgres db-mysql"
       - name: SQLite
         run: scripts/ci/smoke-database.sh "sqlite:///${RUNNER_TEMP}/kanchi.db"
       - name: PostgreSQL with psycopg2 (postgresql://)
@@ -137,6 +170,46 @@ jobs:
           scripts/ci/smoke-database.sh "postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_psycopg"
       - name: MySQL with PyMySQL (mysql+pymysql://)
         run: scripts/ci/smoke-database.sh "mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi"
+      # Servers often run in the host's local time zone; Kanchi must not depend on it.
+      # Everything below runs against servers whose default zone is not UTC.
+      - name: Give the servers a time zone other than UTC
+        run: |
+          PGPASSWORD=kanchi psql -h 127.0.0.1 -U kanchi -d kanchi \
+            -c "CREATE DATABASE kanchi_tests" -c "CREATE DATABASE kanchi_upgrade" \
+            -c "ALTER DATABASE kanchi_tests SET timezone TO 'Asia/Kolkata'" \
+            -c "ALTER DATABASE kanchi_upgrade SET timezone TO 'America/New_York'"
+          mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL time_zone = '+05:30';
+            CREATE DATABASE kanchi_tests; GRANT ALL ON kanchi_tests.* TO 'kanchi'@'%';
+            GRANT ALL ON kanchi_tests_other_install.* TO 'kanchi'@'%';
+            CREATE DATABASE kanchi_upgrade; GRANT ALL ON kanchi_upgrade.* TO 'kanchi'@'%'"
+      # A database filled under the schema main ships, upgraded to head (timed, checked for
+      # lost rows and shifted timestamps, downgraded and upgraded again), then booted.
+      - name: Upgrade path with data on SQLite
+        run: |
+          url="sqlite:///${RUNNER_TEMP}/upgrade.db"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on PostgreSQL
+        run: |
+          url="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      - name: Upgrade path with data on MySQL
+        run: |
+          url="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_upgrade"
+          (cd agent && poetry run python ../scripts/ci/upgrade-path.py "$url" --events 20000)
+          scripts/ci/smoke-database.sh "$url"
+      # The whole backend suite: the unit tests build their schema per test, and the
+      # migration, drift, concurrent-migration and API integration tests migrate the
+      # database KANCHI_TEST_DATABASE_URL names. Each gets a database of its own.
+      - name: Backend tests on PostgreSQL
+        working-directory: agent
+        run: |
+          KANCHI_TEST_DATABASE_URL="postgresql+psycopg://kanchi:kanchi@127.0.0.1:5432/kanchi_tests" poetry run pytest -q
+      - name: Backend tests on MySQL
+        working-directory: agent
+        run: |
+          KANCHI_TEST_DATABASE_URL="mysql+pymysql://kanchi:kanchi@127.0.0.1:3306/kanchi_tests" poetry run pytest -q
 
   docker-changes:
     name: Detect Docker-relevant changes

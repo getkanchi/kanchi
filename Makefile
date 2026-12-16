@@ -17,7 +17,7 @@ help:
 	@echo ""
 	@echo "Verify a change:"
 	@echo "  make test       Backend pytest and frontend unit tests"
-	@echo "  make check      ruff check, ruff format --check, frontend lint and typecheck"
+	@echo "  make check      ruff check, ruff format --check, frontend lint, typecheck and API types"
 	@echo "  make e2e        Browser tests against a mocked API (no Docker)"
 	@echo "  make test-e2e   Browser tests against the full sandbox (needs Docker)"
 	@echo ""
@@ -49,6 +49,7 @@ check-backend:
 check-frontend:
 	cd frontend && npm run lint
 	cd frontend && npm run typecheck
+	cd frontend && npm run check:api
 
 e2e:
 	cd frontend && npm run test:e2e:mocked

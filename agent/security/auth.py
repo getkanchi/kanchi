@@ -6,13 +6,23 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 
 from config import Config
 
 from .tokens import TokenError, TokenManager, TokenPayload
+
+# Cookie that ties an OAuth state to the browser that started the flow.
+OAUTH_BINDING_COOKIE = "kanchi_oauth_binding"
+
+
+def _binding_digest(binding: str) -> str:
+    return hashlib.sha256(binding.encode("utf-8")).hexdigest()
+
+
+EMAIL_NOT_VERIFIED_MESSAGE = "Email address is not verified with the provider"
 
 
 class AuthError(Exception):
@@ -172,10 +182,16 @@ class AuthManager:
         provider: str,
         redirect_to: str | None = None,
         session_id: str | None = None,
-    ) -> str:
+    ) -> tuple[str, str]:
+        """Return a signed state and the browser binding secret it is tied to.
+
+        The binding goes to the browser in a cookie; the state carries only its digest,
+        so a state seen by someone else (in a URL or a log) is useless without the cookie.
+        """
         ttl = timedelta(minutes=self.config.oauth_state_ttl_minutes or 5)
         nonce = secrets.token_urlsafe(16)
-        extra: dict[str, str] = {"prv": provider}
+        binding = secrets.token_urlsafe(32)
+        extra: dict[str, str] = {"prv": provider, "bnd": _binding_digest(binding)}
         if redirect_to:
             extra["redirect_to"] = redirect_to
         if session_id:
@@ -188,9 +204,11 @@ class AuthManager:
             scopes=(),
             extra=extra,
         )
-        return state_token
+        return state_token, binding
 
-    def verify_oauth_state(self, provider: str, state: str) -> dict[str, str]:
+    def verify_oauth_state(
+        self, provider: str, state: str, browser_binding: str | None
+    ) -> dict[str, str]:
         try:
             payload = self._state_token_manager.decode(state, expected_type="oauth_state")
         except TokenError as exc:
@@ -199,32 +217,70 @@ class AuthManager:
         if payload.user_id != provider:
             raise AuthError("OAuth state provider mismatch")
 
+        expected_binding = payload.raw.get("bnd")
+        if not expected_binding or not browser_binding:
+            raise AuthError("OAuth state does not belong to this browser")
+        if not hmac.compare_digest(str(expected_binding), _binding_digest(browser_binding)):
+            raise AuthError("OAuth state does not belong to this browser")
+
         resolved: dict[str, str] = {"nonce": payload.session_id}
         for key, value in payload.raw.items():
-            if key in {"nonce", "sid"}:
+            if key in {"nonce", "sid", "bnd"}:
                 continue
             resolved[key] = str(value)
         return resolved
 
     # Token helpers
+    # Session lifetime
+    def session_deadline(self, signed_in_at: datetime) -> datetime:
+        """The moment a session signed in at `signed_in_at` ends, however often it refreshes."""
+        return signed_in_at + timedelta(hours=self.config.session_max_lifetime_hours or 168)
+
+    @staticmethod
+    def signed_in_at(payload: TokenPayload) -> datetime:
+        """Sign-in time carried by a refresh token (`ath`); its issue time for older tokens."""
+        value = payload.raw.get("ath")
+        try:
+            return datetime.fromtimestamp(int(value), tz=UTC) if value else payload.issued_at
+        except (TypeError, ValueError):
+            return payload.issued_at
+
+    def _lifetime(self, lifetime: timedelta, signed_in_at: datetime | None) -> timedelta:
+        if signed_in_at is None:
+            return lifetime
+        remaining = self.session_deadline(signed_in_at) - datetime.now(UTC)
+        return max(timedelta(seconds=1), min(lifetime, remaining))
+
     def create_access_token(
-        self, user_id: str, session_id: str, scopes: tuple[str, ...] = ()
+        self,
+        user_id: str,
+        session_id: str,
+        scopes: tuple[str, ...] = (),
+        signed_in_at: datetime | None = None,
     ) -> tuple[str, datetime]:
         return self.token_manager.create_token(
             token_type="access",
             user_id=user_id,
             session_id=session_id,
-            expires_in=timedelta(minutes=self.config.access_token_lifetime_minutes or 30),
+            expires_in=self._lifetime(
+                timedelta(minutes=self.config.access_token_lifetime_minutes or 30), signed_in_at
+            ),
             scopes=scopes,
         )
 
-    def create_refresh_token(self, user_id: str, session_id: str) -> tuple[str, datetime]:
+    def create_refresh_token(
+        self, user_id: str, session_id: str, signed_in_at: datetime | None = None
+    ) -> tuple[str, datetime]:
+        signed_in_at = signed_in_at or datetime.now(UTC)
         return self.token_manager.create_token(
             token_type="refresh",
             user_id=user_id,
             session_id=session_id,
-            expires_in=timedelta(hours=self.config.refresh_token_lifetime_hours or 24),
+            expires_in=self._lifetime(
+                timedelta(hours=self.config.refresh_token_lifetime_hours or 24), signed_in_at
+            ),
             scopes=(),
+            extra={"ath": int(signed_in_at.timestamp())},
         )
 
     def decode_access_token(self, token: str) -> TokenPayload:

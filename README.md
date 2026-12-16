@@ -45,6 +45,8 @@ export KANCHI_ROOT_PATH=/kanchi
 With the defaults above, that makes the frontend use `/kanchi/api/...`,
 `/kanchi/ws`, and `/kanchi/ui/...`, generated assets use
 `/kanchi/ui/_nuxt/...`, and FastAPI treats `/kanchi` as the ASGI root path.
+The proxy may pass the prefix on (`/kanchi/api/...`) or strip it (`/api/...`); Kanchi
+answers both.
 `NUXT_PUBLIC_URL_PREFIX` is still supported for existing deployments and also
 configures the root path when `KANCHI_ROOT_PATH` is not set.
 
@@ -66,6 +68,7 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
      kanchi:
        image: getkanchi/kanchi:latest
        container_name: kanchi
+       # Reachable from other machines too; see "Authentication" before running it on a network.
        ports:
          - "8765:8765"
          - "3000:8765"
@@ -79,7 +82,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
          # Optional: Logging and development
          LOG_LEVEL: ${LOG_LEVEL:-INFO}
          DEVELOPMENT_MODE: ${DEVELOPMENT_MODE:-false}
-         ENABLE_PICKLE_SERIALIZATION: ${ENABLE_PICKLE_SERIALIZATION:-false}
          NUXT_PUBLIC_API_URL: ${NUXT_PUBLIC_API_URL:-}
          NUXT_PUBLIC_WS_URL: ${NUXT_PUBLIC_WS_URL:-/ws}
          NUXT_PUBLIC_FRONTEND_URL: ${NUXT_PUBLIC_FRONTEND_URL:-/ui}
@@ -151,7 +153,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    export DATABASE_URL=postgresql://user:pass@postgres-host:5432/kanchi
    export LOG_LEVEL=INFO
    export DEVELOPMENT_MODE=false
-   export ENABLE_PICKLE_SERIALIZATION=false
    export NUXT_PUBLIC_API_URL=
    export NUXT_PUBLIC_WS_URL=/ws
    export NUXT_PUBLIC_FRONTEND_URL=/ui
@@ -171,7 +172,7 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    export GITHUB_CLIENT_SECRET=...
    export OAUTH_REDIRECT_BASE_URL=https://your-kanchi-host
 
-   # Allowed email addresses for OAuth logins (wildcards supported)
+   # Who may sign in with OAuth (wildcards supported); without it any account may
    export ALLOWED_EMAIL_PATTERNS='*@example.com,*@example.org'
 
    # CORS and host controls
@@ -181,9 +182,6 @@ Run Kanchi using pre-built images from Docker Hub. No repository cloning require
    # Token secrets (must be non-default in production)
    export SESSION_SECRET_KEY=$(openssl rand -hex 32)
    export TOKEN_SECRET_KEY=$(openssl rand -hex 32)
-
-# Pickle payloads (advanced; defaults to off)
-export ENABLE_PICKLE_SERIALIZATION=false
    ```
 
 3. **Start or update Kanchi in one command**
@@ -213,13 +211,29 @@ Kanchi expects a Celery broker (RabbitMQ or Redis) and (if desired) PostgreSQL t
 
 Migrations run automatically on startup.
 
-### Pickle payloads (opt-in)
+### Serialization
 
-Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker: unpickling runs code chosen by whoever can publish to the broker.
+Kanchi reads only Celery's JSON-serialized events, whatever serializer your tasks use, and never
+unpickles anything. The former `ENABLE_PICKLE_SERIALIZATION` setting never had an effect and has
+been removed; Kanchi logs a warning if it is still set.
 
 ### Authentication
 
-Authentication is opt-in. When `AUTH_ENABLED=false` (the default) anyone who can reach the backend may read metrics and connect over WebSockets. Enable authentication to require access tokens for all API routes and WebSocket connections.
+Authentication is off by default. **Without it, anyone who can reach Kanchi's port has full
+control of it.** They can read every stored task's arguments, keyword arguments, results and
+tracebacks (which often contain secrets), rerun any task your workers have registered with
+arguments of their choosing, create workflows and Slack actions, and change or purge settings
+and data. Kanchi logs a warning at start-up when authentication is off and it listens on an
+address other than loopback. The Docker image listens on every interface of its container
+(`WS_HOST=0.0.0.0`), so containers always log it: Kanchi cannot see how the port is published,
+and the warning says so. With the port published on `127.0.0.1` only, it is reachable from
+this machine alone.
+
+Run without authentication only on a trusted machine with the port published on `127.0.0.1`
+(write the `ports` entries in `docker-compose.yaml` as `127.0.0.1:8765:8765`; as shipped they
+publish on every interface), or behind a proxy that authenticates every request.
+Otherwise set `AUTH_ENABLED=true` and configure basic authentication or OAuth below; every API
+route and the WebSocket then require a valid access token.
 
 #### Basic HTTP authentication
 
@@ -239,14 +253,52 @@ Authentication is opt-in. When `AUTH_ENABLED=false` (the default) anyone who can
 
 2. Set `AUTH_ENABLED=true`, `AUTH_BASIC_ENABLED=true`, `BASIC_AUTH_USERNAME`, and `BASIC_AUTH_PASSWORD_HASH` (or `BASIC_AUTH_PASSWORD` for local testing only).
 
+Failed password sign-ins are rate limited in a 5-minute window: 5 per client address and user
+name, 50 per user name from any address, and 20 per client address; further attempts get `429`
+with `Retry-After`. Behind a reverse proxy or an ingress, set `FORWARDED_ALLOW_IPS` to the
+proxy's address or network (Uvicorn's setting; default `127.0.0.1,::1`) so Kanchi takes the
+client's address from `X-Forwarded-For`. Until then every client has the proxy's address, so
+Kanchi does not apply the per-address limit to such requests (the per-user limits still apply)
+and logs once what to set.
+
 #### OAuth (Google, GitHub)
 
 1. Configure `AUTH_GOOGLE_ENABLED` and/or `AUTH_GITHUB_ENABLED` with the provider credentials.
 2. Set `OAUTH_REDIRECT_BASE_URL` to the publicly reachable backend URL (e.g., `https://kanchi.example.com`).
-3. Add allowed email patterns via `ALLOWED_EMAIL_PATTERNS` to restrict who can sign in.
+3. Set `ALLOWED_EMAIL_PATTERNS` to the addresses that may sign in, for example
+   `*@example.com`. **Without it, any Google or GitHub account with a verified email can sign
+   in**; Kanchi logs a warning at start-up while that is so.
 4. The frontend exposes convenient buttons for OAuth providers once enabled.
 
-Every login issues short-lived access tokens plus refresh tokens. You can adjust lifetimes through `ACCESS_TOKEN_LIFETIME_MINUTES` and `REFRESH_TOKEN_LIFETIME_HOURS` if required.
+Only verified email addresses count: Google's `email_verified` must be true, and for GitHub
+Kanchi uses the verified primary address from the account's email list.
+
+#### Sessions and tokens
+
+Every sign-in issues a short-lived access token and a refresh token. Adjust their lifetimes with
+`ACCESS_TOKEN_LIFETIME_MINUTES` and `REFRESH_TOKEN_LIFETIME_HOURS`. Refreshing cannot extend a
+session past `SESSION_MAX_LIFETIME_HOURS` (default one week) from sign-in; then the user signs
+in again. Set `SESSION_SECRET_KEY` (and optionally `TOKEN_SECRET_KEY`) to a fixed random value,
+or every restart signs everyone out.
+
+With authentication on, `/docs`, `/redoc` and `/openapi.json` also require it: a bearer access
+token, or the basic-auth user name and password, which a browser asks for. `/api/health` stays
+public. `/metrics` is public unless you set `METRICS_AUTH_TOKEN`; then scrapers must send
+`Authorization: Bearer <token>`.
+
+### Browser security
+
+- **Origins.** Set `ALLOWED_ORIGINS` to the origins that may call the API from a browser
+  (comma-separated). While it is empty, every origin may.
+- **Host names.** Set `ALLOWED_HOSTS` to the names Kanchi is reached under; this blocks DNS
+  rebinding attacks against an instance on a private network.
+- **Headers.** Every response carries `X-Content-Type-Options`, `Referrer-Policy` and
+  `X-Frame-Options`, and `Strict-Transport-Security` when the request came over HTTPS (send
+  `X-Forwarded-Proto` from a proxy listed in `FORWARDED_ALLOW_IPS`). The UI's content security policy allows only its own
+  scripts, by hash; it allows inline styles, Google Fonts, and images from any HTTPS host
+  (sign-in avatars).
+- **Slack webhooks.** The API never returns a stored webhook URL, only a masked form; leave
+  the field empty when editing to keep it.
 
 ## Local Development
 

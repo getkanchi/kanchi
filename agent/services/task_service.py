@@ -1,6 +1,5 @@
 """Service layer for task-related operations."""
 
-import ast
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -10,15 +9,12 @@ from sqlalchemy import (
     String,
     and_,
     asc,
-    case,
     desc,
     func,
+    not_,
     or_,
     select,
 )
-from sqlalchemy.dialects.mysql import insert as mysql_insert
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from constants import ACTIVE_EVENT_TYPES, STATE_TO_EVENT_MAP, EventType, TaskState
@@ -31,10 +27,43 @@ from database import (
     TaskResolutionDB,
 )
 from models import TaskEvent
+from services.task_lineage import LineageKind, LineageLink, TaskLineage
 from services.utils import EnvironmentFilter, GenericFilter, parse_filter_string
 from utils.payload_sanitizer import find_placeholder_paths
 
 logger = logging.getLogger(__name__)
+
+
+# Names a task event carries when Kanchi does not know the task's real name.
+PLACEHOLDER_TASK_NAMES = ("", "unknown")
+
+
+def is_placeholder_task_name(name: str | None) -> bool:
+    return not name or name in PLACEHOLDER_TASK_NAMES
+
+
+# Columns the task list may be sorted by. sort_by comes from the query string; anything
+# else is rejected instead of being looked up on the model.
+SORTABLE_TASK_COLUMNS = frozenset(
+    {
+        "task_id",
+        "task_name",
+        "event_type",
+        "timestamp",
+        "hostname",
+        "worker_name",
+        "queue",
+        "routing_key",
+        "exchange",
+        "root_id",
+        "parent_id",
+        "runtime",
+        "retries",
+        "retry_count",
+        "is_orphan",
+        "orphaned_at",
+    }
+)
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -50,43 +79,11 @@ class TaskService:
         self.session = session
         self.active_env = active_env
 
-    def save_task_event(self, task_event: TaskEvent) -> TaskEventDB:
-        """
-        Save a task event to the database.
+    def save_task_event(self, task_event: TaskEvent) -> None:
+        """Store one task event as ingest does (see services.ingest_service). No commit."""
+        from services.ingest_service import Envelope, IngestMemory, IngestService
 
-        Args:
-            task_event: Task event to save
-
-        Returns:
-            Saved database model
-
-        Raises:
-            Exception: If database operation fails
-        """
-        try:
-            routing_key, queue = self._inherit_queue_info(task_event)
-            args, kwargs = self._parse_task_arguments(task_event)
-            self._log_payload_truncation(task_event, args, kwargs, task_event.result)
-
-            # Ensure the in-memory event (used for WebSocket broadcast) carries the
-            # inherited data so downstream consumers don't lose it.
-            task_event.routing_key = routing_key
-            task_event.queue = queue
-            task_event.args = args
-            task_event.kwargs = kwargs
-
-            task_event_db = self._create_task_event_db(task_event, routing_key, queue, args, kwargs)
-
-            self.session.add(task_event_db)
-            self.session.flush()  # Ensure task_event_db.id is available for snapshot upsert
-            self._upsert_task_latest(task_event_db)
-            self.session.commit()
-            return task_event_db
-
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"Failed to save task event {task_event.task_id[:8]}: {e}")
-            raise
+        IngestService(self.session, IngestMemory()).write([Envelope(task_event)], [], [], [])
 
     def get_task_events(self, task_id: str) -> list[TaskEvent]:
         """
@@ -101,7 +98,7 @@ class TaskService:
         events_db = (
             self.session.query(TaskEventDB)
             .filter_by(task_id=task_id)
-            .order_by(TaskEventDB.timestamp)
+            .order_by(TaskEventDB.timestamp, TaskEventDB.id)
             .all()
         )
 
@@ -207,38 +204,22 @@ class TaskService:
             },
         }
 
-    def get_active_tasks(self) -> list[TaskEvent]:
+    def get_active_tasks(self, limit: int = 1000) -> list[TaskEvent]:
         """
-        Get currently active tasks.
+        Get currently active tasks, newest first.
+
+        Reads the task_latest snapshot (one row per task) instead of grouping the whole
+        task_events table. Orphaned tasks are not active: their worker is gone.
 
         Returns:
-            List of tasks with latest event being started/received/sent
+            Up to ``limit`` tasks whose latest event is sent, received or started
         """
-        latest_events_query = self.session.query(
-            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
+        query = self.session.query(TaskLatestDB).filter(
+            TaskLatestDB.event_type.in_([et.value for et in ACTIVE_EVENT_TYPES]),
+            or_(TaskLatestDB.is_orphan.is_(False), TaskLatestDB.is_orphan.is_(None)),
         )
-
-        env_filtered_query = self.session.query(TaskEventDB.task_id)
-        env_filtered_query = EnvironmentFilter.apply(env_filtered_query, self.active_env)
-        env_conditions = env_filtered_query.whereclause
-
-        if env_conditions is not None:
-            latest_events_query = latest_events_query.filter(env_conditions)
-
-        latest_events = latest_events_query.group_by(TaskEventDB.task_id).subquery()
-
-        active_events_db = (
-            self.session.query(TaskEventDB)
-            .join(
-                latest_events,
-                and_(
-                    TaskEventDB.task_id == latest_events.c.task_id,
-                    TaskEventDB.timestamp == latest_events.c.max_timestamp,
-                ),
-            )
-            .filter(TaskEventDB.event_type.in_([et.value for et in ACTIVE_EVENT_TYPES]))
-            .all()
-        )
+        query = EnvironmentFilter.apply(query, self.active_env, model=TaskLatestDB)
+        active_events_db = query.order_by(TaskLatestDB.timestamp.desc()).limit(limit).all()
 
         events = [self._db_to_task_event(event_db) for event_db in active_events_db]
         self._bulk_enrich_with_retry_info(events)
@@ -305,13 +286,8 @@ class TaskService:
 
         orphaned_task_ids = [e.task_id for e in orphaned_events]
 
-        # Batch query 1: retry relationships for all orphaned tasks at once
-        retry_rels = (
-            self.session.query(RetryRelationshipDB)
-            .filter(RetryRelationshipDB.task_id.in_(orphaned_task_ids))
-            .all()
-        )
-        retry_map = {r.task_id: r for r in retry_rels}
+        # Batch query 1: orphans already sent again, by a workflow retry or a manual rerun
+        resent = TaskLineage(self.session).resent_task_ids(orphaned_task_ids)
 
         # Batch query 2: which tasks have any final-state event
         tasks_with_final_state = {
@@ -328,8 +304,7 @@ class TaskService:
         return [
             event
             for event in orphaned_events
-            if not (retry_map.get(event.task_id) and retry_map[event.task_id].retry_chain)
-            and event.task_id not in tasks_with_final_state
+            if event.task_id not in resent and event.task_id not in tasks_with_final_state
         ]
 
     def get_recent_failed_tasks(
@@ -348,42 +323,29 @@ class TaskService:
         """
         since = datetime.now(UTC) - timedelta(hours=hours)
 
-        latest_subquery = self.session.query(
-            TaskEventDB.task_id, func.max(TaskEventDB.timestamp).label("max_timestamp")
-        ).filter(TaskEventDB.timestamp >= since)
-
-        env_filtered_query = self.session.query(TaskEventDB.task_id)
-        env_filtered_query = EnvironmentFilter.apply(env_filtered_query, self.active_env)
-        env_conditions = env_filtered_query.whereclause
-
-        if env_conditions is not None:
-            latest_subquery = latest_subquery.filter(env_conditions)
-
-        latest_subquery = latest_subquery.group_by(TaskEventDB.task_id).subquery()
-
-        query = (
-            self.session.query(TaskEventDB)
-            .join(
-                latest_subquery,
-                and_(
-                    TaskEventDB.task_id == latest_subquery.c.task_id,
-                    TaskEventDB.timestamp == latest_subquery.c.max_timestamp,
-                ),
-            )
-            .filter(
-                TaskEventDB.event_type == EventType.TASK_FAILED.value,
-                TaskEventDB.timestamp >= since,
-            )
+        # task_latest holds one row per task, so "latest event is a failure" is a plain
+        # filter served by idx_task_latest_event_type_ts, not a GROUP BY over every
+        # event of the window. Each open dashboard polls this once a minute.
+        query = self.session.query(TaskLatestDB).filter(
+            TaskLatestDB.event_type == EventType.TASK_FAILED.value,
+            TaskLatestDB.timestamp >= since,
         )
+        query = EnvironmentFilter.apply(query, self.active_env, model=TaskLatestDB)
 
         if exclude_retried:
             rerun_original_ids = select(TaskRerunRelationshipDB.original_task_id)
+            # Also read retry_relationships: snapshots written before retries were
+            # mirrored into task_latest may still say has_retries = false.
+            retried_original_ids = select(RetryRelationshipDB.original_id).where(
+                RetryRelationshipDB.task_id != RetryRelationshipDB.original_id
+            )
             query = query.filter(
-                or_(TaskEventDB.has_retries.is_(False), TaskEventDB.has_retries.is_(None)),
-                TaskEventDB.task_id.not_in(rerun_original_ids),
+                or_(TaskLatestDB.has_retries.is_(False), TaskLatestDB.has_retries.is_(None)),
+                TaskLatestDB.task_id.not_in(rerun_original_ids),
+                TaskLatestDB.task_id.not_in(retried_original_ids),
             )
 
-        query = query.order_by(TaskEventDB.timestamp.desc())
+        query = query.order_by(TaskLatestDB.timestamp.desc())
 
         if limit and limit > 0:
             query = query.limit(limit)
@@ -412,157 +374,15 @@ class TaskService:
             Exception: If database operation fails
         """
         try:
-            new_retry_rel = RetryRelationshipDB(
-                task_id=new_task_id, original_id=original_task_id, retry_chain=[], total_retries=0
+            TaskLineage(self.session).record(
+                LineageLink(original_task_id, new_task_id, LineageKind.RETRY)
             )
-            self.session.add(new_retry_rel)
-
-            parent_rel = (
-                self.session.query(RetryRelationshipDB).filter_by(task_id=original_task_id).first()
-            )
-
-            if parent_rel:
-                if parent_rel.retry_chain:
-                    parent_rel.retry_chain.append(new_task_id)
-                else:
-                    parent_rel.retry_chain = [new_task_id]
-                parent_rel.total_retries += 1
-            else:
-                parent_rel = RetryRelationshipDB(
-                    task_id=original_task_id,
-                    original_id=original_task_id,
-                    retry_chain=[new_task_id],
-                    total_retries=1,
-                )
-                self.session.add(parent_rel)
-
-            original_events = (
-                self.session.query(TaskEventDB).filter_by(task_id=original_task_id).all()
-            )
-
-            for event in original_events:
-                existing_retries = json.loads(event.retried_by) if event.retried_by else []
-                existing_retries.append(new_task_id)
-
-                event.retried_by = json.dumps(existing_retries)
-                event.has_retries = True
-                event.retry_count = len(existing_retries)
-
             self.session.commit()
 
         except Exception as e:
             self.session.rollback()
             logger.error(f"Failed to create retry relationship: {e}")
             raise
-
-    def mark_new_task_as_retry(self, new_task_id: str, original_task_id: str):
-        """
-        Mark events for a new task as being a retry of the original task.
-
-        Args:
-            new_task_id: New retry task ID
-            original_task_id: Original task ID
-
-        Raises:
-            Exception: If database operation fails
-        """
-        try:
-            new_events = self.session.query(TaskEventDB).filter_by(task_id=new_task_id).all()
-
-            for event in new_events:
-                event.retry_of = original_task_id
-                event.is_retry = True
-
-            if new_events:
-                self.session.commit()
-
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"Failed to mark task as retry: {e}")
-            raise
-
-    def get_task_summary_stats(self) -> dict[str, Any]:
-        """
-        Get summary statistics for dashboard display.
-
-        Returns:
-            Dictionary with event distribution and recent activity stats
-        """
-        event_stats = (
-            self.session.query(
-                TaskEventDB.event_type,
-                func.count(TaskEventDB.id).label("total_events"),
-                func.count(func.distinct(TaskEventDB.task_id)).label("unique_tasks"),
-            )
-            .group_by(TaskEventDB.event_type)
-            .all()
-        )
-
-        recent_activity = (
-            self.session.query(func.count(TaskEventDB.id).label("last_hour_events"))
-            .filter(TaskEventDB.timestamp >= func.datetime("now", "-1 hour"))
-            .scalar()
-        )
-
-        return {
-            "event_distribution": [
-                {
-                    "event_type": stat.event_type,
-                    "total_events": stat.total_events,
-                    "unique_tasks": stat.unique_tasks,
-                }
-                for stat in event_stats
-            ],
-            "recent_activity": recent_activity or 0,
-        }
-
-    def _inherit_queue_info(self, task_event: TaskEvent) -> tuple[str, str]:
-        """
-        Inherit routing metadata from earlier events in the same task lifecycle.
-
-        Celery does not guarantee that every task event repeats the original queue
-        and routing information. Later lifecycle events such as task-succeeded may
-        omit queue or fall back to routing_key="default". In those cases we keep
-        the most recent meaningful routing metadata already seen for that task.
-
-        Args:
-            task_event: Task event to process
-
-        Returns:
-            Tuple of (routing_key, queue)
-        """
-        routing_key = task_event.routing_key
-        queue = task_event.queue
-
-        routing_key_missing = not routing_key or routing_key == "default"
-        queue_missing = not queue or queue == "default"
-
-        if not routing_key_missing and not queue_missing:
-            return routing_key, queue
-
-        existing_event = (
-            self.session.query(TaskEventDB)
-            .filter(TaskEventDB.task_id == task_event.task_id)
-            .filter(
-                or_(
-                    TaskEventDB.queue.isnot(None),
-                    and_(TaskEventDB.routing_key.isnot(None), TaskEventDB.routing_key != "default"),
-                )
-            )
-            .order_by(TaskEventDB.timestamp.desc(), TaskEventDB.id.desc())
-            .first()
-        )
-
-        if not existing_event:
-            return routing_key, queue
-
-        if routing_key_missing and existing_event.routing_key:
-            routing_key = existing_event.routing_key
-
-        if queue_missing and existing_event.queue:
-            queue = existing_event.queue
-
-        return routing_key, queue
 
     def _log_payload_truncation(
         self,
@@ -595,57 +415,6 @@ class TaskService:
             details,
         )
 
-    def _parse_task_arguments(self, task_event: TaskEvent) -> tuple[Any, Any]:
-        """
-        Parse and inherit task arguments from previous events if needed.
-
-        Args:
-            task_event: Task event to process
-
-        Returns:
-            Tuple of (args, kwargs) as Python objects
-        """
-        args = self._parse_json_field(task_event.args, default=[])
-        kwargs = self._parse_json_field(task_event.kwargs, default={})
-
-        args_empty = self._args_are_empty(args)
-        kwargs_empty = self._kwargs_are_empty(kwargs)
-
-        if args_empty or kwargs_empty:
-            existing_args, existing_kwargs = self._find_prior_argument_values(task_event.task_id)
-
-            if args_empty and existing_args is not None:
-                args = existing_args
-            if kwargs_empty and existing_kwargs is not None:
-                kwargs = existing_kwargs
-
-        return args, kwargs
-
-    def _parse_json_field(self, field_value: Any, default: Any) -> Any:
-        """
-        Parse a JSON field that might be a string or already a Python object.
-
-        Args:
-            field_value: Value to parse
-            default: Default value if parsing fails
-
-        Returns:
-            Parsed Python object
-        """
-        if isinstance(field_value, (list, dict)):
-            return field_value
-
-        if isinstance(field_value, str):
-            try:
-                return json.loads(field_value)
-            except (json.JSONDecodeError, ValueError):
-                try:
-                    return ast.literal_eval(field_value)
-                except (ValueError, SyntaxError):
-                    return field_value
-
-        return field_value if field_value is not None else default
-
     def _args_are_empty(self, value: Any) -> bool:
         """Return True only when a stored positional-args payload has no values."""
         if value is None:
@@ -666,226 +435,57 @@ class TaskService:
             return len(value) == 0
         return False
 
-    def _find_prior_argument_values(self, task_id: str) -> tuple[Any, Any]:
+    def _task_event_row(
+        self,
+        task_event: TaskEvent,
+        routing_key: str | None,
+        queue: str | None,
+        args: Any,
+        kwargs: Any,
+    ) -> dict[str, Any]:
+        """The task_events row for ``task_event``, with routing and arguments resolved.
+
+        Every column but ``id`` is present, so rows can go into one multi-row insert.
         """
-        Find earlier captured call inputs, preferring task-received events.
-
-        Celery terminal events often omit args while still carrying metadata
-        kwargs. Treat the two fields independently so one missing side can be
-        recovered without discarding the side present on the current event.
-        """
-        rows = (
-            self.session.query(TaskEventDB)
-            .filter(TaskEventDB.task_id == task_id)
-            .order_by(
-                case(
-                    (TaskEventDB.event_type == EventType.TASK_RECEIVED.value, 0),
-                    else_=1,
-                ),
-                asc(TaskEventDB.timestamp),
-                asc(TaskEventDB.id),
-            )
-            .all()
-        )
-
-        args = None
-        kwargs = None
-        for row in rows:
-            if args is None:
-                candidate_args = self._parse_json_field(row.args, default=[])
-                if not self._args_are_empty(candidate_args):
-                    args = candidate_args
-
-            if kwargs is None:
-                candidate_kwargs = self._parse_json_field(row.kwargs, default={})
-                if not self._kwargs_are_empty(candidate_kwargs):
-                    kwargs = candidate_kwargs
-
-            if args is not None and kwargs is not None:
-                break
-
-        return args, kwargs
-
-    def _create_task_event_db(
-        self, task_event: TaskEvent, routing_key: str, queue: str, args: Any, kwargs: Any
-    ) -> TaskEventDB:
-        """
-        Create a TaskEventDB model from a TaskEvent.
-
-        Args:
-            task_event: Source task event
-            routing_key: Resolved routing key
-            queue: Resolved queue
-            args: Parsed args
-            kwargs: Parsed kwargs
-
-        Returns:
-            TaskEventDB instance ready for insertion
-        """
-        return TaskEventDB(
-            task_id=task_event.task_id,
-            task_name=task_event.task_name,
-            event_type=task_event.event_type,
-            timestamp=task_event.timestamp,
-            hostname=task_event.hostname,
-            worker_name=task_event.worker_name,
-            queue=queue,
-            exchange=task_event.exchange,
-            routing_key=routing_key,
-            root_id=task_event.root_id,
-            parent_id=task_event.parent_id,
-            args=args,
-            kwargs=kwargs,
-            retries=task_event.retries,
-            eta=task_event.eta,
-            expires=task_event.expires,
-            result=(
+        return {
+            "task_id": task_event.task_id,
+            "task_name": task_event.task_name,
+            "event_type": task_event.event_type,
+            "timestamp": task_event.timestamp,
+            "hostname": task_event.hostname,
+            "worker_name": task_event.worker_name,
+            "queue": queue,
+            "exchange": task_event.exchange,
+            "routing_key": routing_key,
+            "root_id": task_event.root_id,
+            "parent_id": task_event.parent_id,
+            "args": args,
+            "kwargs": kwargs,
+            "retries": task_event.retries,
+            "eta": task_event.eta,
+            "expires": task_event.expires,
+            "result": (
                 task_event.result
                 if isinstance(task_event.result, (list, dict))
                 else str(task_event.result)
                 if task_event.result
                 else None
             ),
-            runtime=task_event.runtime,
-            exception=task_event.exception,
-            traceback=task_event.traceback,
-            retry_of=task_event.retry_of.task_id if task_event.retry_of else None,
-            retried_by=(
+            "runtime": task_event.runtime,
+            "exception": task_event.exception,
+            "traceback": task_event.traceback,
+            "retry_of": task_event.retry_of.task_id if task_event.retry_of else None,
+            "retried_by": (
                 json.dumps([t.task_id for t in task_event.retried_by])
                 if task_event.retried_by
                 else None
             ),
-            is_retry=task_event.is_retry,
-            has_retries=task_event.has_retries,
-            retry_count=task_event.retry_count,
-        )
-
-    def _upsert_task_latest(self, event_db: TaskEventDB):
-        """
-        Maintain the task_latest snapshot table with the newest event per task_id.
-        """
-        data = {
-            "task_id": event_db.task_id,
-            "event_id": event_db.id,
-            "task_name": event_db.task_name,
-            "event_type": event_db.event_type,
-            "timestamp": _ensure_utc(event_db.timestamp),
-            "hostname": event_db.hostname,
-            "worker_name": event_db.worker_name,
-            "queue": event_db.queue,
-            "exchange": event_db.exchange,
-            "routing_key": event_db.routing_key,
-            "root_id": event_db.root_id,
-            "parent_id": event_db.parent_id,
-            "args": event_db.args,
-            "kwargs": event_db.kwargs,
-            "retries": event_db.retries,
-            "eta": event_db.eta,
-            "expires": event_db.expires,
-            "result": event_db.result,
-            "runtime": event_db.runtime,
-            "exception": event_db.exception,
-            "traceback": event_db.traceback,
-            "retry_of": event_db.retry_of,
-            "retried_by": event_db.retried_by,
-            "is_retry": event_db.is_retry,
-            "has_retries": event_db.has_retries,
-            "retry_count": event_db.retry_count,
-            "is_orphan": event_db.is_orphan,
-            "orphaned_at": _ensure_utc(event_db.orphaned_at),
-            "resolved": getattr(event_db, "resolved", False),
-            "resolved_at": _ensure_utc(getattr(event_db, "resolved_at", None)),
-            "resolved_by": getattr(event_db, "resolved_by", None),
+            "is_retry": task_event.is_retry,
+            "has_retries": task_event.has_retries,
+            "retry_count": task_event.retry_count,
+            "is_orphan": False,
+            "orphaned_at": None,
         }
-
-        if self._args_are_empty(data["args"]) or self._kwargs_are_empty(data["kwargs"]):
-            existing_latest = (
-                self.session.query(TaskLatestDB)
-                .filter(TaskLatestDB.task_id == event_db.task_id)
-                .one_or_none()
-            )
-            if existing_latest:
-                if self._args_are_empty(data["args"]) and not self._args_are_empty(
-                    existing_latest.args
-                ):
-                    data["args"] = existing_latest.args
-                if self._kwargs_are_empty(data["kwargs"]) and not self._kwargs_are_empty(
-                    existing_latest.kwargs
-                ):
-                    data["kwargs"] = existing_latest.kwargs
-
-        dialect = self.session.bind.dialect.name if self.session.bind else "sqlite"
-
-        if dialect == "postgresql":
-            stmt = pg_insert(TaskLatestDB).values(**data)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=[TaskLatestDB.task_id],
-                set_=data,
-                where=(
-                    (stmt.excluded.timestamp > TaskLatestDB.timestamp)
-                    | (
-                        (stmt.excluded.timestamp == TaskLatestDB.timestamp)
-                        & (stmt.excluded.event_id > TaskLatestDB.event_id)
-                    )
-                ),
-            )
-            self.session.execute(stmt)
-            return
-
-        if dialect == "mysql":
-            stmt = mysql_insert(TaskLatestDB).values(**data)
-            is_newer_event = (stmt.inserted.timestamp > TaskLatestDB.timestamp) | (
-                (stmt.inserted.timestamp == TaskLatestDB.timestamp)
-                & (stmt.inserted.event_id > TaskLatestDB.event_id)
-            )
-            update_values = {
-                field: case(
-                    (is_newer_event, getattr(stmt.inserted, field)),
-                    else_=getattr(TaskLatestDB, field),
-                )
-                for field in data.keys()
-            }
-            stmt = stmt.on_duplicate_key_update(**update_values)
-            self.session.execute(stmt)
-            return
-
-        if dialect == "sqlite":
-            stmt = sqlite_insert(TaskLatestDB).values(**data)
-            stmt = stmt.on_conflict_do_update(
-                index_elements=[TaskLatestDB.task_id],
-                set_=data,
-                where=(
-                    (stmt.excluded.timestamp > TaskLatestDB.timestamp)
-                    | (
-                        (stmt.excluded.timestamp == TaskLatestDB.timestamp)
-                        & (stmt.excluded.event_id > TaskLatestDB.event_id)
-                    )
-                ),
-            )
-            self.session.execute(stmt)
-            return
-
-        # Generic fallback for other dialects
-        existing = (
-            self.session.query(TaskLatestDB)
-            .filter(TaskLatestDB.task_id == event_db.task_id)
-            .one_or_none()
-        )
-
-        if not existing:
-            self.session.add(TaskLatestDB(**data))
-            return
-
-        event_ts = _ensure_utc(event_db.timestamp)
-        existing_ts = _ensure_utc(existing.timestamp)
-
-        if event_ts > existing_ts or (
-            event_ts == existing_ts
-            and event_db.id is not None
-            and (existing.event_id is None or event_db.id > existing.event_id)
-        ):
-            for field, value in data.items():
-                setattr(existing, field, value)
 
     def set_task_resolution(self, task_id: str, resolved_by: str | None = None) -> TaskResolutionDB:
         """
@@ -957,6 +557,18 @@ class TaskService:
         latest.resolved_by = resolved_by
         latest.resolved_at = _ensure_utc(resolved_at)
 
+    def to_task_events(self, rows: list[TaskEventDB | TaskLatestDB]) -> list[TaskEvent]:
+        """Stored rows as API task events, with retry, rerun and resolution information."""
+        events = [self._db_to_task_event(row) for row in rows]
+        self.attach_lineage(events)
+        self._attach_resolution_info(events)
+        return events
+
+    def attach_lineage(self, events: list[TaskEvent]) -> None:
+        """Fill the retry and rerun fields of ``events`` from the stored relationships."""
+        self._bulk_enrich_with_retry_info(events)
+        self._bulk_enrich_with_rerun_info(events)
+
     def _db_to_task_event(self, event_db: TaskEventDB | TaskLatestDB) -> TaskEvent:
         """
         Convert database model to TaskEvent object.
@@ -967,9 +579,6 @@ class TaskService:
         Returns:
             TaskEvent object
         """
-        args_str = json.dumps(event_db.args) if event_db.args is not None else "()"
-        kwargs_str = json.dumps(event_db.kwargs) if event_db.kwargs is not None else "{}"
-
         task_event = TaskEvent(
             task_id=event_db.task_id,
             task_name=event_db.task_name,
@@ -982,8 +591,8 @@ class TaskService:
             routing_key=event_db.routing_key or "",
             root_id=event_db.root_id,
             parent_id=event_db.parent_id,
-            args=args_str,
-            kwargs=kwargs_str,
+            args=event_db.args,
+            kwargs=event_db.kwargs,
             retries=event_db.retries,
             eta=event_db.eta,
             expires=event_db.expires,
@@ -1525,21 +1134,60 @@ class TaskService:
         return query
 
     def _apply_state_filter(self, query, operator: str, values: list[str], model=TaskEventDB):
-        """Apply state filter with operator support."""
+        """Apply a state filter with operator support.
 
-        def state_to_event_type(state: str) -> str | None:
-            try:
-                task_state = TaskState(state.upper())
-                event_type = STATE_TO_EVENT_MAP.get(task_state)
-                return event_type.value if event_type else None
-            except (ValueError, KeyError):
+        A task's state is what the task list shows: ORPHANED when the task is flagged
+        orphaned (no event of that type is ever stored), otherwise the state of its
+        event type. So the other states exclude orphaned tasks.
+        """
+        all_states = list(TaskState)
+
+        def states_for(value: str) -> list[TaskState]:
+            value = value.strip().upper()
+            if operator == "contains":
+                return [state for state in all_states if value in state.value]
+            if operator == "starts":
+                return [state for state in all_states if state.value.startswith(value)]
+            return [state for state in all_states if state.value == value]
+
+        def condition(state: TaskState):
+            if state == TaskState.ORPHANED:
+                return model.is_orphan.is_(True)
+            event_type = STATE_TO_EVENT_MAP.get(state)
+            if event_type is None:
                 return None
+            return and_(
+                model.event_type == event_type.value,
+                or_(model.is_orphan.is_(False), model.is_orphan.is_(None)),
+            )
 
-        return GenericFilter.apply(query, model.event_type, operator, values, state_to_event_type)
+        if not values:
+            return query
+        selected_values = (
+            values[:1] if operator in ("is", "", "not", "contains", "starts") else values
+        )
+        conditions = [
+            cond
+            for value in selected_values
+            for state in states_for(value)
+            if (cond := condition(state)) is not None
+        ]
+        if operator not in GenericFilter.VALID_OPERATORS + [""]:
+            logger.warning(f"Unknown operator '{operator}', returning unmodified query")
+            return query
+        if not conditions:
+            return query
+
+        matched = or_(*conditions)
+        if operator in ("not", "not_in"):
+            return query.filter(not_(matched))
+        return query.filter(matched)
 
     def _apply_sorting(self, query, sort_by: str | None, sort_order: str, model=TaskEventDB):
         """Apply sorting to a query."""
         if sort_by:
+            if sort_by not in SORTABLE_TASK_COLUMNS:
+                raise ValueError(f"Cannot sort by {sort_by!r}")
             sort_column = getattr(model, sort_by, None)
             if sort_column is not None:
                 if sort_order == "desc":

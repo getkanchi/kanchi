@@ -1,9 +1,7 @@
 """API routes for task-related endpoints."""
 
 import logging
-import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
@@ -11,7 +9,15 @@ from sqlalchemy.orm import Session
 
 from config import Config
 from database import TaskEventDB, ensure_utc_isoformat
-from models import TaskEvent, TaskProgressSnapshot
+from models import (
+    LegacyTaskRetryResponse,
+    RerunUnavailableReason,
+    TaskActionItemOutcome,
+    TaskActionType,
+    TaskEvent,
+    TaskListResponse,
+    TaskProgressSnapshot,
+)
 from security.auth import AuthenticatedUser
 from security.dependencies import get_auth_dependency
 from services import (
@@ -21,8 +27,19 @@ from services import (
     SessionService,
     TaskService,
 )
+from services.task_action_service import TaskActionService, TaskActionValidationError
+from services.task_dispatcher import get_task_dispatcher
+from services.task_service import SORTABLE_TASK_COLUMNS
 
 logger = logging.getLogger(__name__)
+
+
+# Largest page any list endpoint returns; larger requested limits are capped to it.
+MAX_PAGE_SIZE = 1000
+
+
+def cap_limit(limit: int) -> int:
+    return max(1, min(limit, MAX_PAGE_SIZE))
 
 
 class ResolveTaskRequest(BaseModel):
@@ -69,7 +86,7 @@ def create_router(app_state) -> APIRouter:
         env_service = EnvironmentService(session)
         return env_service.get_environment(env_id)
 
-    @router.get("/events/recent", response_model=dict[str, Any])
+    @router.get("/events/recent", response_model=TaskListResponse)
     def get_recent_events(
         limit: int = 100,
         page: int = 0,
@@ -92,10 +109,16 @@ def create_router(app_state) -> APIRouter:
             f"API /events/recent called with session env={active_env.name if active_env else 'None'}"
         )
 
+        if sort_by and sort_by not in SORTABLE_TASK_COLUMNS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"sort_by must be one of: {', '.join(sorted(SORTABLE_TASK_COLUMNS))}",
+            )
+
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_recent_events(
-            limit=limit,
-            page=page,
+            limit=cap_limit(limit),
+            page=max(page, 0),
             aggregate=aggregate,
             sort_by=sort_by,
             sort_order=sort_order,
@@ -136,10 +159,14 @@ def create_router(app_state) -> APIRouter:
         )
 
     @router.get("/tasks/active", response_model=list[TaskEvent])
-    def get_active_tasks(session: Session = Depends(get_db), active_env=Depends(get_active_env)):
-        """Get currently active tasks."""
+    def get_active_tasks(
+        limit: int = MAX_PAGE_SIZE,
+        session: Session = Depends(get_db),
+        active_env=Depends(get_active_env),
+    ):
+        """Get currently active tasks, newest first (at most ``limit``, capped at 1000)."""
         task_service = TaskService(session, active_env=active_env)
-        active_events = task_service.get_active_tasks()
+        active_events = task_service.get_active_tasks(limit=cap_limit(limit))
         return active_events
 
     @router.get("/tasks/orphaned", response_model=list[TaskEvent])
@@ -168,7 +195,7 @@ def create_router(app_state) -> APIRouter:
             hours if hours is not None else config_service.get_task_issue_lookback_hours()
         )
         failed_tasks = task_service.get_recent_failed_tasks(
-            hours=lookback_hours, limit=limit, exclude_retried=not include_retried
+            hours=lookback_hours, limit=cap_limit(limit), exclude_retried=not include_retried
         )
         return failed_tasks
 
@@ -185,9 +212,13 @@ def create_router(app_state) -> APIRouter:
         if not task_events:
             raise HTTPException(status_code=404, detail="Task not found")
 
-        resolved_by = payload.resolved_by if payload else None
-        if config.auth_enabled and isinstance(current_user, AuthenticatedUser):
-            resolved_by = resolved_by or current_user.email or current_user.name
+        # A signed-in user is recorded as themselves; the body cannot name someone else.
+        # Without authentication there is no identity, so the body's free text is kept.
+        resolved_by: str | None
+        if isinstance(current_user, AuthenticatedUser):
+            resolved_by = current_user.email or current_user.name or current_user.id
+        else:
+            resolved_by = payload.resolved_by if payload else None
 
         resolution = task_service.set_task_resolution(task_id, resolved_by)
         return {
@@ -218,51 +249,71 @@ def create_router(app_state) -> APIRouter:
             "resolved_at": None,
         }
 
-    @router.post("/tasks/{task_id}/retry")
-    def retry_task(task_id: str, session: Session = Depends(get_db)):
-        """Retry a failed task by creating a new task with the same parameters."""
-        if not app_state.monitor_instance:
+    @router.post(
+        "/tasks/{task_id}/retry",
+        response_model=LegacyTaskRetryResponse,
+        deprecated=True,
+    )
+    def retry_task(
+        task_id: str,
+        session: Session = Depends(get_db),
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
+    ):
+        """Deprecated: rerun one task with its captured inputs.
+
+        Use POST /api/tasks/{task_id}/rerun, which returns the whole task action. This route
+        takes the same path and records the same task action; it answers in its old shape.
+        """
+        dispatcher = get_task_dispatcher()
+        if dispatcher is None or not dispatcher.available:
             raise HTTPException(status_code=500, detail="Monitor not initialized")
 
-        task_service = TaskService(session)
-
-        # Find the original task
-        task_events = task_service.get_task_events(task_id)
-        if not task_events:
+        service = TaskActionService(
+            session,
+            dispatcher=dispatcher,
+            connection_manager=app_state.connection_manager,
+            max_selection_size=config.task_action_max_selection,
+        )
+        preflight = service.preflight_rerun([task_id]).items[0]
+        if preflight.reason_code == RerunUnavailableReason.TASK_NOT_FOUND.value:
             raise HTTPException(status_code=404, detail="Task not found")
+        if not preflight.ready:
+            raise HTTPException(status_code=422, detail=preflight.reason)
 
-        original_task = task_events[-1]
-
-        orphaned_task = (
-            session.query(TaskEventDB).filter_by(task_id=task_id, is_orphan=True).first()
+        was_orphaned = (
+            session.query(TaskEventDB.id).filter_by(task_id=task_id, is_orphan=True).first()
+            is not None
         )
+        if isinstance(current_user, AuthenticatedUser):
+            initiated_by = current_user.email or current_user.name or "anonymous"
+            user_id: str | None = current_user.id
+        else:
+            initiated_by, user_id = "anonymous", None
+        try:
+            action = service.create_action(
+                action_type=TaskActionType.RERUN,
+                task_ids=[task_id],
+                initiated_by=initiated_by,
+                initiated_by_user_id=user_id,
+                initiated_session_id=x_session_id,
+            )
+        except TaskActionValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        args = tuple(original_task.args) if original_task.args else ()
-        kwargs = original_task.kwargs if original_task.kwargs else {}
-
-        queue_name = original_task.queue if original_task.queue else "default"
-
-        new_task_id = str(uuid.uuid4())
-
-        task_service.create_retry_relationship(task_id, new_task_id)
-        session.commit()
-
-        app_state.monitor_instance.app.send_task(
-            original_task.task_name,
-            args=args,
-            kwargs=kwargs,
-            queue=queue_name,
-            task_id=new_task_id,  # Use our pre-generated ID
+        item = action.items[0]
+        if item.outcome != TaskActionItemOutcome.CREATED or not item.rerun_task_id:
+            raise HTTPException(
+                status_code=502, detail=item.reason or "Kanchi could not send the task."
+            )
+        return LegacyTaskRetryResponse(
+            message="Task retried successfully",
+            original_task_id=task_id,
+            new_task_id=item.rerun_task_id,
+            task_name=item.rerun_task_name or preflight.task_name or "",
+            was_orphaned=was_orphaned,
+            timestamp=datetime.now(UTC).isoformat(),
+            action_id=action.id,
         )
-
-        return {
-            "status": "success",
-            "message": "Task retried successfully",
-            "original_task_id": task_id,
-            "new_task_id": new_task_id,
-            "task_name": original_task.task_name,
-            "was_orphaned": orphaned_task is not None,
-            "timestamp": datetime.now(UTC).isoformat(),
-        }
 
     return router

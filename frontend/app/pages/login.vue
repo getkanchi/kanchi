@@ -1,6 +1,7 @@
 <template>
-  <div class="flex min-h-screen bg-background-base">
-    <div class="mx-auto grid min-h-screen w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
+  <div class="flex min-h-[calc(100dvh-5.5rem-1px)] bg-background-base">
+    <!-- The bar above (3rem and a 1px border) and the layout's padding (2.5rem) take part of the screen. -->
+    <div class="mx-auto grid min-h-[calc(100dvh-5.5rem-1px)] w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
       <div class="hidden w-full max-w-lg flex-col gap-6 lg:flex">
         <Badge
           variant="outline"
@@ -199,7 +200,7 @@ import { storeToRefs } from 'pinia'
 import { useAuthStore } from '~/stores/auth'
 import { useSessionStore } from '~/stores/session'
 import { useApiService } from '~/services/apiClient'
-import type { AuthProvider, LoginResponseDTO } from '~/services/apiClient'
+import type { AuthProvider, LoginResponse } from '~/services/apiClient'
 import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import AuthTextField from '~/components/ui/text-field/AuthTextField.vue'
@@ -327,7 +328,7 @@ async function completeOAuth(data: { type: string, payload?: unknown }) {
     }
 
     try {
-      await authStore.handleOAuthLogin(payload as LoginResponseDTO)
+      await authStore.handleOAuthLogin(payload as LoginResponse)
       await router.push('/')
     } catch (err: any) {
       console.error('[Auth] Failed to process OAuth payload:', err)

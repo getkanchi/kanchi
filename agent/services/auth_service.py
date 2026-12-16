@@ -2,7 +2,8 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
 
@@ -11,12 +12,15 @@ from sqlalchemy.orm import Session
 
 from database import UserDB, UserSessionDB
 from security.auth import (
+    EMAIL_NOT_VERIFIED_MESSAGE,
     AuthenticatedUser,
     AuthError,
     AuthManager,
 )
 
 logger = logging.getLogger(__name__)
+
+LAST_ACTIVE_WRITE_INTERVAL = timedelta(seconds=60)
 
 
 @dataclass
@@ -74,9 +78,13 @@ class AuthService:
         if not user.is_active:
             raise AuthError("User is inactive")
 
-        session_db.last_active = datetime.now(UTC)
-        session_db.access_token_expires_at = payload.expires_at
-        self.session.commit()
+        # Every authenticated request lands here; write last_active at most once a minute
+        # per session instead of committing on every request.
+        now = datetime.now(UTC)
+        last_active = self._normalize_timestamp(cast(datetime | None, session_db.last_active))
+        if last_active is None or now - last_active >= LAST_ACTIVE_WRITE_INTERVAL:
+            session_db.last_active = now
+            self.session.commit()
 
         return AuthenticatedUser(
             id=user.id,
@@ -107,6 +115,25 @@ class AuthService:
 
         return session_db
 
+    def session_ends_at(self, session_id: str) -> datetime | None:
+        """When a signed-in session can no longer be used; None if it already cannot.
+
+        A session lives while its refresh token can be used: not signed out, refresh token
+        not expired (its expiry never passes the session's maximum lifetime), user active.
+        """
+        session_db = (
+            self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
+        )
+        if not session_db or not session_db.user_id or not session_db.refresh_token_hash:
+            return None
+        ends_at = self._normalize_timestamp(session_db.refresh_token_expires_at)
+        if ends_at is None or ends_at <= datetime.now(UTC):
+            return None
+        user = self.session.query(UserDB).filter(UserDB.id == session_db.user_id).first()
+        if not user or not user.is_active:
+            return None
+        return ends_at
+
     def logout_session(self, session_id: str) -> None:
         session_db = (
             self.session.query(UserSessionDB).filter(UserSessionDB.session_id == session_id).first()
@@ -129,9 +156,9 @@ class AuthService:
         if not self.auth_manager.verify_basic_credentials(username, password):
             raise AuthError("Invalid username or password")
 
+        # ALLOWED_EMAIL_PATTERNS restricts OAuth accounts only: the basic-auth user is the
+        # one the operator configured, and its name need not look like an email address.
         email = username.lower()
-        if not self.auth_manager.is_email_allowed(email):
-            raise AuthError("Email not allowed")
 
         user = self._get_or_create_user(
             provider="basic",
@@ -149,14 +176,15 @@ class AuthService:
         provider: str,
         redirect_to: str | None = None,
         session_id: str | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, str]:
+        """Return the provider's authorization URL, the state and the browser binding."""
         provider_cfg = self.auth_manager.get_oauth_provider(provider)
         if not provider_cfg.is_available():
             raise AuthError(f"{provider_cfg.name.title()} OAuth is not configured")
 
         sanitized_redirect = self._sanitize_redirect_target(redirect_to)
 
-        state_token = self.auth_manager.create_oauth_state(
+        state_token, binding = self.auth_manager.create_oauth_state(
             provider,
             redirect_to=sanitized_redirect,
             session_id=session_id,
@@ -171,24 +199,25 @@ class AuthService:
             "state": state_token,
         }
         if provider_cfg.name == "google":
-            params["access_type"] = "offline"
-            params["prompt"] = "consent"
+            # No access_type=offline: Kanchi never uses a Google refresh token, so it should
+            # not ask for one. select_account lets people with several accounts pick one.
+            params["prompt"] = "select_account"
 
         authorize_url = f"{provider_cfg.authorize_url}?{urlencode(params)}"
-        return authorize_url, state_token
+        return authorize_url, state_token, binding
 
     async def complete_oauth_login(
         self,
         provider: str,
         code: str,
         state: str,
-        session_id: str | None = None,
+        browser_binding: str | None,
     ) -> tuple[LoginResult, str | None]:
         provider_cfg = self.auth_manager.get_oauth_provider(provider)
         if not provider_cfg.is_available():
             raise AuthError(f"{provider_cfg.name.title()} OAuth is not configured")
 
-        state_payload = self.auth_manager.verify_oauth_state(provider, state)
+        state_payload = self.auth_manager.verify_oauth_state(provider, state, browser_binding)
         redirect_uri = self.auth_manager.build_oauth_redirect_uri(provider)
         session_from_state = state_payload.get("session_id")
         redirect_to = self._sanitize_redirect_target(state_payload.get("redirect_to"))
@@ -199,6 +228,8 @@ class AuthService:
         email = (userinfo.get("email") or "").lower()
         if not email:
             raise AuthError("Email not available from provider")
+        if not self._email_verified(userinfo):
+            raise AuthError(EMAIL_NOT_VERIFIED_MESSAGE)
         if not self.auth_manager.is_email_allowed(email):
             raise AuthError("Email not allowed")
 
@@ -219,13 +250,18 @@ class AuthService:
             user,
             provider=provider_cfg.name,
             scopes=scopes,
-            session_id=session_id or session_from_state,
+            session_id=session_from_state,
         )
         return login_result, redirect_to
 
     # Token lifecycle
     def refresh_tokens(self, refresh_token: str) -> LoginResult:
         session_db = self.authenticate_refresh_token(refresh_token)
+        signed_in_at = self.auth_manager.signed_in_at(
+            self.auth_manager.decode_refresh_token(refresh_token)
+        )
+        if self.auth_manager.session_deadline(signed_in_at) <= datetime.now(UTC):
+            raise AuthError("Session reached its maximum lifetime; sign in again")
         user = self.session.query(UserDB).filter(UserDB.id == session_db.user_id).first()
         if not user:
             raise AuthError("User not found for session")
@@ -234,10 +270,12 @@ class AuthService:
             user_id=user.id,
             session_id=session_db.session_id,
             scopes=tuple(session_db.token_scopes or ()),
+            signed_in_at=signed_in_at,
         )
         new_refresh_token, refresh_exp = self.auth_manager.create_refresh_token(
             user_id=user.id,
             session_id=session_db.session_id,
+            signed_in_at=signed_in_at,
         )
 
         session_db.access_token_hash = self.auth_manager.token_manager.hash_token(access_token)
@@ -275,6 +313,11 @@ class AuthService:
             )
         else:
             session_db = None
+
+        if session_db is not None and session_db.user_id and session_db.user_id != user.id:
+            # The caller named a session that belongs to another user: never take it over.
+            session_db = None
+            session_id = None
 
         if session_db is None:
             session_db = UserSessionDB(
@@ -452,15 +495,35 @@ class AuthService:
                     raise AuthError("Failed to fetch user info from provider")
                 data = await response.json()
 
-        # Github may not return email in primary call
-        if provider_cfg.name == "github" and not data.get("email"):
+        if provider_cfg.name == "github":
+            # The profile's public email says nothing about verification; only the emails
+            # endpoint does. Use the verified primary address, or none at all.
+            data["email"] = None
+            data["email_verified"] = False
             async with aiohttp.ClientSession() as client:
                 async with client.get(
                     "https://api.github.com/user/emails", headers=headers
                 ) as response:
-                    if response.status < 400:
-                        emails = await response.json()
-                        primary = next((item for item in emails if item.get("primary")), None)
-                        if primary and primary.get("email"):
-                            data["email"] = primary["email"]
+                    emails = await response.json() if response.status < 400 else []
+            primary = select_github_primary_email(emails)
+            if primary:
+                data["email"] = primary
+                data["email_verified"] = True
         return data
+
+    @staticmethod
+    def _email_verified(userinfo: dict[str, Any]) -> bool:
+        """Google's OpenID userinfo says email_verified; GitHub's is set in _fetch_userinfo."""
+        verified = userinfo.get("email_verified")
+        return verified is True or (isinstance(verified, str) and verified.lower() == "true")
+
+
+def select_github_primary_email(emails) -> str | None:
+    """Return GitHub's primary address if it is verified, else None."""
+    if not isinstance(emails, list):
+        return None
+    for item in emails:
+        if isinstance(item, dict) and item.get("primary") and item.get("verified"):
+            email = item.get("email")
+            return email if isinstance(email, str) and email else None
+    return None
