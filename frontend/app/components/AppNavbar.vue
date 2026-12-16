@@ -138,8 +138,6 @@ const linkClass = (path: string) => {
 </script>
 
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap');
-
 .nav-link {
   position: relative;
   padding: 0.5rem 1rem;

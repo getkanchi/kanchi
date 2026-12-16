@@ -1,6 +1,6 @@
-/* Import fonts */
-@import '@fontsource/geist-sans/index.css';
-@import '@fontsource/geist-mono/index.css';
+/* Fonts, self-hosted: Inter with its optical-size axis, and JetBrains Mono. */
+@import '@fontsource-variable/inter/opsz.css';
+@import '@fontsource-variable/jetbrains-mono/index.css';
 /* Design tokens, then the older colour names that point at them. */
 @import '~/assets/css/tokens.css';
 @import '~/assets/css/variables.css';
