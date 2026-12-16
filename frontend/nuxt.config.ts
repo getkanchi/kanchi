@@ -5,6 +5,8 @@ function normalizeBaseURL(value: string | undefined): string {
   return withLeadingSlash.endsWith('/') ? withLeadingSlash : `${withLeadingSlash}/`
 }
 
+const baseURL = normalizeBaseURL(process.env.NUXT_APP_BASE_URL)
+
 export default defineNuxtConfig({
   modules: [
     '@nuxt/eslint',
@@ -17,8 +19,11 @@ export default defineNuxtConfig({
   components: [{ path: '~/components', extensions: ['.vue'] }],
   devtools: { enabled: true },
   app: {
-    baseURL: normalizeBaseURL(process.env.NUXT_APP_BASE_URL),
+    baseURL,
     head: {
+      title: 'Kanchi',
+      // The mark, drawn in the text colour of the system theme (public/favicon.svg).
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: `${baseURL}favicon.svg` }],
       script: process.env.KANCHI_LOCAL_BACKEND_URL
         ? [{
             innerHTML: `window.__KANCHI_BACKEND_URLS__=${JSON.stringify({
