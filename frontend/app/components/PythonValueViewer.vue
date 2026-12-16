@@ -88,12 +88,12 @@ const copyValue = computed(() => {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div class="flex items-baseline gap-2">
-        <h4 class="text-xs font-medium text-text-muted uppercase tracking-wide">
+        <h4 class="text-xs font-medium text-fg-subtle">
           {{ title }}
         </h4>
         <span
           v-if="!isEmpty && displayType !== 'value'"
-          class="text-xs text-text-muted font-mono"
+          class="text-xs tabular-nums text-fg-subtle"
         >
           ({{ itemCount }})
         </span>
@@ -116,7 +116,7 @@ const copyValue = computed(() => {
     <!-- Empty state -->
     <div
       v-if="isEmpty"
-      class="py-4 text-center text-text-muted text-xs"
+      class="text-sm text-fg-subtle"
     >
       {{ emptyMessage }}
     </div>
@@ -124,7 +124,7 @@ const copyValue = computed(() => {
     <!-- Content -->
     <div
       v-else
-      class="bg-background-base border border-border-subtle rounded-md p-3 overflow-x-auto"
+      class="overflow-x-auto rounded-lg bg-sunken p-3"
     >
       <!-- One value standing for the whole payload (unreadable kwargs) -->
       <PythonValueNode
@@ -135,7 +135,7 @@ const copyValue = computed(() => {
       <!-- Simple value (single string/number) -->
       <div
         v-else-if="displayType === 'value'"
-        class="font-mono text-xs text-text-primary"
+        class="font-mono text-xs tracking-mono text-fg"
       >
         {{ parsedValue }}
       </div>

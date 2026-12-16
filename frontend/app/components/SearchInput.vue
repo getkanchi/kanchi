@@ -1,9 +1,9 @@
 <template>
-  <div class="relative max-w-2xl w-full">
+  <div class="relative w-full max-w-2xl">
     <!-- Main input container with flex layout -->
-    <div class="relative flex items-center gap-1 px-2 border border-border focus-within:ring-line-control rounded-md bg-background-surface">
+    <div class="relative flex min-h-control-md items-center gap-1 rounded-lg bg-fill pl-2.5 pr-0.5 transition-shadow duration-fast focus-within:shadow-[0_0_0_2px_var(--accent)]">
       <!-- Search icon -->
-      <Search class="h-4 w-4 text-muted-foreground flex-shrink-0 mx-2" />
+      <Search class="mr-1 h-4 w-4 flex-shrink-0 text-fg-subtle" />
 
       <!-- Filter badges -->
       <div
@@ -21,7 +21,7 @@
         <!-- In-progress filter pill -->
         <div
           v-if="currentFilter.field"
-          class="inline-flex items-center h-6 rounded-md bg-background-surface/80 border border-border-subtle text-xs font-mono whitespace-nowrap overflow-hidden"
+          class="inline-flex h-6 items-center overflow-hidden whitespace-nowrap rounded-md bg-fill-hover text-xs"
         >
           <!-- Field segment (completed) -->
           <div class="px-2.5 py-1 text-text-primary border-r border-line">
@@ -37,7 +37,7 @@
           </div>
           <div
             v-else-if="filterStage === 'operator'"
-            class="px-2 py-1 text-text-muted text-[10px] border-r border-line animate-pulse"
+            class="px-2 py-1 text-text-muted text-[10px] border-r border-line "
           >
             ...
           </div>
@@ -86,7 +86,7 @@
             </template>
             <span
               v-else
-              class="text-text-muted animate-pulse"
+              class="text-text-muted "
             >...</span>
           </div>
         </div>
@@ -96,8 +96,8 @@
       <input
         ref="inputRef"
         type="text"
-        :placeholder="activeFilters.length > 0 || currentFilter.field ? '' : 'Search or filter for state, worker, task and more'"
-        class="flex-1 bg-transparent border-0 outline-0 text-sm min-w-0 h-8 py-1"
+        :placeholder="activeFilters.length > 0 || currentFilter.field ? '' : 'Filter by name, worker, ID or state'"
+        class="h-8 min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-fg outline-0 placeholder:text-fg-subtle"
         :value="currentFilter.field ? currentFilter.partial : currentInput"
         @input="handleInput"
         @keydown="handleKeydown"
@@ -113,11 +113,11 @@
     <!-- Autocomplete dropdown -->
     <div
       v-if="showSuggestions && (filteredFieldSuggestions.length > 0 || filteredOperatorSuggestions.length > 0 || filterStage === 'value')"
-      class="absolute top-full mt-1 w-full bg-background-surface border border-border-subtle rounded-md shadow-lg z-50 max-h-60 overflow-y-auto"
+      class="absolute top-full z-overlay mt-1 max-h-60 w-full overflow-y-auto rounded-xl bg-overlay p-1.5 shadow-overlay"
     >
       <!-- Field suggestions -->
       <div v-if="filterStage === 'field' && filteredFieldSuggestions.length > 0">
-        <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
+        <div class="sticky top-0 bg-overlay px-2.5 pb-1 pt-1.5 text-xs text-fg-subtle">
           Filter by
         </div>
         <Button
@@ -125,7 +125,7 @@
           :key="field.value"
           variant="ghost"
           class="w-full justify-between"
-          :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+          :class="{ 'bg-selected text-fg': index === selectedSuggestionIndex }"
           @mousedown.prevent="selectField(field.value)"
         >
           <span>
@@ -137,7 +137,7 @@
 
       <!-- Operator suggestions -->
       <div v-else-if="filterStage === 'operator' && filteredOperatorSuggestions.length > 0">
-        <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
+        <div class="sticky top-0 bg-overlay px-2.5 pb-1 pt-1.5 text-xs text-fg-subtle">
           Choose operator for <span class="text-fg-muted">{{ currentFilter.field }}</span>
         </div>
         <Button
@@ -145,7 +145,7 @@
           :key="op.value"
           variant="ghost"
           class="w-full justify-between"
-          :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+          :class="{ 'bg-selected text-fg': index === selectedSuggestionIndex }"
           @mousedown.prevent="selectOperator(op.value)"
         >
           <span class="text-fg-muted">{{ op.label }}</span>
@@ -157,7 +157,7 @@
       <div v-else-if="filterStage === 'value'">
         <!-- Show suggestions if we have them -->
         <div v-if="filteredValueSuggestions.length > 0">
-          <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
+          <div class="sticky top-0 bg-overlay px-2.5 pb-1 pt-1.5 text-xs text-fg-subtle">
             Select value{{ currentFilter.operator === 'in' || currentFilter.operator === 'not_in' ? 's' : '' }} for <span class="text-fg-muted">{{ currentFilter.field }}</span>
           </div>
           <Button
@@ -165,7 +165,7 @@
             :key="value"
             variant="ghost"
             class="w-full justify-start"
-            :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+            :class="{ 'bg-selected text-fg': index === selectedSuggestionIndex }"
             @mousedown.prevent="selectValue(value)"
           >
             <Badge

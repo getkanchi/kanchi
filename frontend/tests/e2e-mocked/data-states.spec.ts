@@ -50,7 +50,7 @@ test('when a refresh fails the last data stays, with the time it was fetched', a
   const api = await mockKanchi(page, baseURL!, { '/api/events/recent': withRows, '/api/health': healthy() })
   await mockSocket(page)
   await page.goto(`${baseURL}/`)
-  await expect(page.getByText('jobs.a')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.a', exact: true })).toBeVisible()
   await expect(page.getByTestId('table-freshness')).toContainText('Updated')
 
   api.set('/api/events/recent', route => route.abort('connectionrefused'))
@@ -59,7 +59,7 @@ test('when a refresh fails the last data stays, with the time it was fetched', a
   await page.getByTestId('live-toggle').click()
   await expect(page.getByTestId('table-freshness')).toContainText('Could not refresh')
   await expect(page.getByTestId('table-freshness')).toContainText('Showing data from')
-  await expect(page.getByText('jobs.a')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.a', exact: true })).toBeVisible()
   await expect(page.getByTestId('freshness-banner')).toContainText('Showing data from')
   // The navbar does not wait for its next health poll to agree.
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'kanchi-unreachable', { timeout: 3000 })
@@ -89,5 +89,5 @@ test('with only the live connection down the page says live updates are down, an
   const banner = page.getByTestId('freshness-banner')
   await expect(banner).toHaveAttribute('data-kind', 'live-down')
   await expect(banner).toContainText(/Live updates are down since \d/)
-  await expect(page.getByText('jobs.a')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.a', exact: true })).toBeVisible()
 })

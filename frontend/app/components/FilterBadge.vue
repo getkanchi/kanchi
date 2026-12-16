@@ -1,19 +1,19 @@
 <template>
   <div
-    class="inline-flex items-center h-6 rounded-md bg-background-surface/80 border border-border-subtle text-xs font-mono whitespace-nowrap overflow-hidden"
+    class="inline-flex h-6 items-center overflow-hidden whitespace-nowrap rounded-md bg-fill-hover text-xs"
   >
     <!-- Field segment -->
-    <div class="px-2.5 py-1 text-text-muted border-r border-line">
+    <div class="px-2.5 py-1 text-fg-subtle border-r border-line-subtle">
       {{ filter.field }}
     </div>
 
     <!-- Operator segment -->
-    <div class="px-2 py-1 text-text-muted text-[10px] border-r border-line">
+    <div class="px-2 py-1 text-fg-subtle text-[10px] border-r border-line-subtle">
       {{ formattedOperator }}
     </div>
 
     <!-- Values segment -->
-    <div class="px-2.5 py-1 flex items-center gap-1 border-r border-line">
+    <div class="px-2.5 py-1 flex items-center gap-1 border-r border-line-subtle">
       <template v-if="filter.field === 'state'">
         <!-- State values with colored badges -->
         <Badge
@@ -30,7 +30,7 @@
         <span
           v-for="(value, index) in filter.values"
           :key="index"
-          class="font-mono text-[10px] text-text-primary bg-background-raised px-1 py-0.5 rounded"
+          class="font-mono text-[10px] text-fg bg-fill px-1 py-0.5 rounded"
           :title="value"
         >
           {{ truncateUUID(value) }}
@@ -41,11 +41,11 @@
         <span
           v-for="(value, index) in filter.values"
           :key="index"
-          class="text-text-primary"
+          class="text-fg"
         >
           {{ value }}<span
             v-if="index < filter.values.length - 1"
-            class="text-text-muted"
+            class="text-fg-subtle"
           >,</span>
         </span>
       </template>
@@ -56,7 +56,7 @@
       :icon="X"
       size="xs"
       variant="ghost"
-      class="hover:bg-status-error/10 hover:text-status-error"
+      class="hover:bg-hover hover:text-fg"
       @click.stop="$emit('remove')"
     />
   </div>

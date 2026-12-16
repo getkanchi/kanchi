@@ -209,8 +209,8 @@ function handleClearClick() {
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
         <Button
-          variant="outline"
-          class="justify-start text-left text-text-primary"
+          variant="default"
+          class="justify-start text-left"
           @click="handleButtonClick"
         >
           <CalendarDays class="h-4 w-4" />
@@ -218,7 +218,7 @@ function handleClearClick() {
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        class="w-auto p-4 bg-background-raised border-border-subtle border"
+        class="w-auto p-4"
         align="start"
       >
         <div
@@ -235,7 +235,7 @@ function handleClearClick() {
             weekday-format="short"
             :week-starts-on="0"
             :max-value="maxDate"
-            :class="cn('rounded-lg border border-border-subtle bg-background-raised p-3')"
+            :class="cn('rounded-lg p-1')"
             @update:model-value="handleDateRangeChange"
           >
             <RangeCalendarHeader class="flex items-center justify-between mb-4">

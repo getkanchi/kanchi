@@ -1,51 +1,41 @@
-<script setup lang="ts" generic="TData, TValue">
+<script setup lang="ts">
+/**
+ * The live task list: one 40 px row per run, newest first, with the run's panel beside it.
+ *
+ * Live updates without movement (design rule 21): a run on the page changes in place; while
+ * the pointer or the focus is in the rows, or the list's top is scrolled out of view, new runs
+ * wait above it ("N new tasks") and come in once that is over, fading in. Nothing spins.
+ */
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDown, ArrowUp, Pause, Play, RefreshCw } from 'lucide-vue-next'
 import { formatClock } from '~/composables/useDateTimeFormatters'
-import type { ColumnDef } from '@tanstack/vue-table'
-import { computed, ref } from 'vue'
-import {
-  FlexRender,
-  getCoreRowModel,
-  getExpandedRowModel,
-  useVueTable,
-} from '@tanstack/vue-table'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
-import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, ArrowUpDown, ArrowUp, ArrowDown, RefreshCw } from 'lucide-vue-next'
-
-import { Badge } from '~/components/ui/badge'
-import StatusDot from '~/components/StatusDot.vue'
-import LiveIndicator from '~/components/LiveIndicator.vue'
+import { useStillList } from '~/composables/useStillList'
+import { useFilterParser, type ParsedFilter } from '~/composables/useFilterParser'
+import type { TimeRange } from '~/components/TimeRangeFilter.vue'
+import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
+import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
+import { Button } from '~/components/ui/button'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Sheet, SheetContent, SheetTitle } from '~/components/ui/sheet'
+import { Select } from '~/components/common'
 import SearchInput from '~/components/SearchInput.vue'
 import TimeRangeFilter from '~/components/TimeRangeFilter.vue'
-import RetryChain from '~/components/RetryChain.vue'
-import IconButton from '~/components/common/IconButton.vue'
-import { Select } from '~/components/common'
-import { Checkbox } from '~/components/ui/checkbox'
-import type { ParsedFilter } from '~/composables/useFilterParser'
-import type { TimeRange } from '~/components/TimeRangeFilter.vue'
-import TaskDetailsSection from '~/components/common/TaskDetailsSection.vue'
-import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'
+import TaskStatus from '~/components/TaskStatus.vue'
+import TaskRunPanel from '~/components/tasks/TaskRunPanel.vue'
 import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vue'
 import TaskActionActivityButton from '~/components/tasks/TaskActionActivityButton.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
-import type { RerunPreflightResponse } from '~/services/apiClient'
+import { formatRowTime, formatRuntime, splitTaskName } from '~/utils/taskFormat'
+
+interface Pagination { total?: number, total_pages?: number }
 
 const props = defineProps<{
-  columns: ColumnDef<TData, TValue>[]
-  data: TData[]
+  data: TaskEvent[]
   isLiveMode: boolean
-  secondsSinceUpdate?: number
   pageIndex: number
   pageSize: number
-  pagination?: any
+  pagination?: Pagination
   isLoading?: boolean
   sorting?: { id: string, desc: boolean }[]
   searchQuery?: string
@@ -63,22 +53,58 @@ const emit = defineEmits<{
   setTimeRange: [range: TimeRange]
 }>()
 
-const expandedRows = ref(new Set<string>())
+const tasksStore = useTasksStore()
+const wsStore = useWebSocketStore()
+const taskActionsStore = useTaskActionsStore()
+const { filtersToQueryString } = useFilterParser()
+
+/* ---------- search ---------- */
+
 const searchInput = ref(props.searchQuery || '')
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
 watch(() => props.searchQuery, (value) => {
   if (searchTimeout) clearTimeout(searchTimeout)
   searchInput.value = value || ''
 })
-
-onUnmounted(() => {
+const handleSearch = (value: string) => {
+  searchInput.value = value
   if (searchTimeout) clearTimeout(searchTimeout)
-})
+  searchTimeout = setTimeout(() => emit('setSearchQuery', value), 300)
+}
 
-// Use task action store for manual rerun functionality
-const tasksStore = useTasksStore()
-const wsStore = useWebSocketStore()
+/* ---------- status filter: a shortcut for the state filter in the search field ---------- */
+
+const STATUS_FILTERS = [
+  { key: 'all', label: 'All', states: [] as string[] },
+  { key: 'failed', label: 'Failed', states: ['FAILED', 'ORPHANED'] },
+  { key: 'retry', label: 'Retry', states: ['RETRY'] },
+  { key: 'running', label: 'Running', states: ['RUNNING'] },
+  { key: 'success', label: 'Success', states: ['SUCCESS'] },
+] as const
+
+const stateFilter = computed(() => (props.filters || []).filter(f => f.field === 'state'))
+const activeStatus = computed(() => {
+  const state = stateFilter.value
+  if (state.length === 0) return 'all'
+  if (state.length > 1 || !['is', 'in'].includes(state[0]!.operator)) return null
+  const values = [...state[0]!.values].map(v => v.toUpperCase()).sort().join(',')
+  return STATUS_FILTERS.find(s => [...s.states].sort().join(',') === values)?.key ?? null
+})
+function setStatus(key: typeof STATUS_FILTERS[number]['key']) {
+  const others = (props.filters || []).filter(f => f.field !== 'state')
+  const option = STATUS_FILTERS.find(s => s.key === key)!
+  if (!option.states.length) {
+    emit('setFilters', others)
+    return
+  }
+  const values = [...option.states]
+  const operator = values.length > 1 ? 'in' : 'is'
+  const filter: ParsedFilter = { field: 'state', operator, values, raw: '' }
+  filter.raw = filtersToQueryString([filter])
+  emit('setFilters', [...others, filter])
+}
+
+/* ---------- states ---------- */
 
 /** loading: nothing loaded yet; error: the first load failed; ready: data (possibly stale) is shown. */
 const tableState = computed<'loading' | 'error' | 'ready'>(() => {
@@ -95,80 +121,141 @@ const liveState = computed(() => {
   return wsStore.isConnected ? 'live' : 'interrupted'
 })
 const liveTitle = computed(() => ({
-  live: 'Following new events. Click to pause the table.',
-  interrupted: 'The live connection is down; reconnecting. Rows may be out of date. Click to pause the table.',
-  off: 'The table is paused. Click to follow new events.',
+  live: 'The list follows new events. Pause it to read without new rows coming in.',
+  interrupted: 'The live connection is down; reconnecting. Rows may be out of date. Click to pause the list.',
+  off: 'The list is paused. Resume to follow new events from the newest page.',
 })[liveState.value])
-const taskActionsStore = useTaskActionsStore()
-const currentRetryTaskId = ref<string | null>(null)
-const singleRerunDialogOpen = ref(false)
-const singleRerunPreflight = ref<RerunPreflightResponse | null>(null)
+
+/* ---------- the rows keep still while someone reads them ---------- */
+
+const listEl = ref<HTMLElement | null>(null)
+const headEl = ref<HTMLElement | null>(null)
+const pointerIn = ref(false)
+const focusIn = ref(false)
+const scrolledPast = ref(false)
+const held = computed(() => pointerIn.value || focusIn.value || scrolledPast.value)
+
+const still = useStillList(() => props.data, row => row.task_id, held)
+const rows = still.rows
+
+// The user's own changes (page, size, sort, filters, search, time range) are taken at once.
+watch(
+  () => [props.pageIndex, props.pageSize, props.sorting, props.filters, props.searchQuery, props.timeRange],
+  () => still.reset(),
+  { deep: true },
+)
+
+let scroller: HTMLElement | null = null
+function onScroll() {
+  if (!scroller || !headEl.value) return
+  scrolledPast.value = headEl.value.getBoundingClientRect().top < scroller.getBoundingClientRect().top - 1
+}
+onMounted(() => {
+  scroller = listEl.value?.closest('main') ?? null
+  scroller?.addEventListener('scroll', onScroll, { passive: true })
+})
+onUnmounted(() => {
+  scroller?.removeEventListener('scroll', onScroll)
+  if (searchTimeout) clearTimeout(searchTimeout)
+})
+
+function onFocusOut(event: FocusEvent) {
+  focusIn.value = Boolean(listEl.value && event.relatedTarget instanceof Node && listEl.value.contains(event.relatedTarget))
+}
+
+function showWaiting() {
+  still.release()
+  headEl.value?.scrollIntoView({ block: 'nearest' })
+}
+
+/* ---------- size: columns give way on narrow screens ---------- */
+
+const rootEl = ref<HTMLElement | null>(null)
+const width = ref(1200)
+useResizeObserver(rootEl, (entries) => {
+  width.value = entries[0]?.contentRect.width ?? width.value
+})
+/** The run panel sits beside the list from this width; below it, it slides over the page. */
+const SPLIT_FROM = 1040
+const split = computed(() => width.value >= SPLIT_FROM)
+const listWidth = computed(() => (split.value && selected.value ? width.value - 452 : width.value))
+const showWorker = computed(() => listWidth.value >= 720)
+const showRuntime = computed(() => listWidth.value >= 520)
+const iconOnly = computed(() => listWidth.value < 520)
+
+/* ---------- sorting ---------- */
+
+const sortState = computed(() => props.sorting?.[0] ?? null)
+function sortBy(id: string) {
+  const current = sortState.value
+  const firstDesc = id === 'timestamp' || id === 'runtime'
+  const desc = current?.id === id ? !current.desc : firstDesc
+  emit('setSorting', [{ id, desc }])
+}
+const sortIcon = (id: string) => (sortState.value?.id === id ? (sortState.value.desc ? ArrowDown : ArrowUp) : null)
+const ariaSort = (id: string) => (sortState.value?.id === id ? (sortState.value.desc ? 'descending' : 'ascending') : undefined)
+
+/* ---------- the run panel ---------- */
+
+const selectedId = ref<string | null>(null)
+const selected = computed(() => {
+  if (!selectedId.value) return null
+  return rows.value.find(row => row.task_id === selectedId.value)
+    ?? props.data.find(row => row.task_id === selectedId.value)
+    ?? null
+})
+const sheetOpen = computed({
+  get: () => !split.value && Boolean(selected.value),
+  set: (open) => {
+    if (!open) selectedId.value = null
+  },
+})
+function select(row: TaskEvent) {
+  selectedId.value = selectedId.value === row.task_id ? null : row.task_id
+}
+function onRowKeydown(event: KeyboardEvent, row: TaskEvent, index: number) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    if (event.target !== event.currentTarget) return
+    event.preventDefault()
+    select(row)
+    return
+  }
+  if (event.key === 'Escape' && selectedId.value) {
+    selectedId.value = null
+    return
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  event.preventDefault()
+  const next = rows.value[index + (event.key === 'ArrowDown' ? 1 : -1)]
+  if (!next) return
+  if (selectedId.value) selectedId.value = next.task_id
+  const el = listEl.value?.querySelector<HTMLElement>(`[data-row="${CSS.escape(next.task_id)}"]`)
+  el?.focus()
+  el?.scrollIntoView({ block: 'nearest' })
+}
+
+/* ---------- selection and bulk actions ---------- */
+
 const selectedTaskIds = ref(new Set<string>())
 const bulkAction = ref<BulkTaskAction>('rerun')
 const rerunDialogOpen = ref(false)
 const rerunPreflight = ref<RerunPreflightResponse | null>(null)
+const singleRerunTask = ref<TaskEvent | null>(null)
+const singleRerunOpen = ref(false)
+const singleRerunPreflight = ref<RerunPreflightResponse | null>(null)
 
-const handleSearch = (value: string) => {
-  searchInput.value = value
-  if (searchTimeout) {
-    clearTimeout(searchTimeout)
-  }
-  searchTimeout = setTimeout(() => {
-    emit('setSearchQuery', value)
-  }, 300)
-}
-
-const table = useVueTable({
-  get data() { return props.data },
-  get columns() { return props.columns },
-  getRowId: (row: any) => row?.task_id ?? row?.id,
-  getCoreRowModel: getCoreRowModel(),
-  getExpandedRowModel: getExpandedRowModel(),
-  state: {
-    get sorting() {
-      return props.sorting || []
-    },
-  },
-  onSortingChange: (updater) => {
-    const newSorting = typeof updater === 'function'
-      ? updater(props.sorting || [])
-      : updater
-    emit('setSorting', newSorting)
-  },
-  manualSorting: true,
-})
-
-const visibleTaskIds = computed(() =>
-  table.getRowModel().rows
-    .map(row => (row.original as any)?.task_id)
-    .filter(Boolean),
-)
-
+const visibleTaskIds = computed(() => rows.value.map(row => row.task_id).filter(Boolean))
 const selectedCount = computed(() => selectedTaskIds.value.size)
-
-const selectedTasks = computed(() => {
-  const selected = selectedTaskIds.value
-  const rows = props.data as any[]
-  return rows.filter(task => selected.has(task.task_id))
-})
-
-const currentRerunTask = computed(() => {
-  if (!currentRetryTaskId.value) return null
-  return (props.data as any[]).find(task => task.task_id === currentRetryTaskId.value) || null
-})
-
+const selectedTasks = computed(() => props.data.filter(task => selectedTaskIds.value.has(task.task_id)))
 const headerChecked = computed(() => {
   if (visibleTaskIds.value.length === 0) return false
-  const selectedVisible = visibleTaskIds.value.filter(id => selectedTaskIds.value.has(id)).length
-  if (selectedVisible === 0) return false
-  if (selectedVisible === visibleTaskIds.value.length) return true
-  return 'indeterminate'
+  const n = visibleTaskIds.value.filter(id => selectedTaskIds.value.has(id)).length
+  if (n === 0) return false
+  return n === visibleTaskIds.value.length ? true : 'indeterminate'
 })
-
 const clearSelection = () => {
   selectedTaskIds.value = new Set()
 }
-
 const setTaskSelected = (taskId: string | undefined, checked: boolean | 'indeterminate') => {
   if (!taskId) return
   const next = new Set(selectedTaskIds.value)
@@ -180,7 +267,6 @@ const setTaskSelected = (taskId: string | undefined, checked: boolean | 'indeter
   }
   selectedTaskIds.value = next
 }
-
 const toggleVisibleSelection = (checked: boolean | 'indeterminate') => {
   const next = new Set(selectedTaskIds.value)
   if (checked === true) {
@@ -193,185 +279,116 @@ const toggleVisibleSelection = (checked: boolean | 'indeterminate') => {
   }
   selectedTaskIds.value = next
 }
-
-const toggleRowExpansion = (taskId: string | undefined) => {
-  if (!taskId) return
-  if (expandedRows.value.has(taskId)) {
-    expandedRows.value.delete(taskId)
-  } else {
-    expandedRows.value.add(taskId)
-    // Fetch progress/steps snapshot lazily when expanding
-    if (!tasksStore.getProgressSnapshot(taskId)) {
-      tasksStore.getTaskProgress(taskId).catch(() => {
-        // Most tasks report no progress; the row simply shows none.
-      })
-    }
-  }
-}
-
-const openSingleRerun = (task: any) => {
-  currentRetryTaskId.value = task?.task_id || null
-  singleRerunPreflight.value = null
-  singleRerunDialogOpen.value = Boolean(currentRetryTaskId.value)
-}
-
-const preflightSelectedRerun = async () => {
-  rerunPreflight.value = await taskActionsStore.preflightRerun(Array.from(selectedTaskIds.value))
-}
-
 const executeBulkAction = async () => {
   if (selectedTaskIds.value.size === 0) return
-
   if (bulkAction.value === 'rerun') {
     rerunDialogOpen.value = true
     return
   }
-
   await taskActionsStore.createAction(bulkAction.value, Array.from(selectedTaskIds.value))
   clearSelection()
 }
-
+const preflightSelectedRerun = async () => {
+  rerunPreflight.value = await taskActionsStore.preflightRerun(Array.from(selectedTaskIds.value))
+}
 const handleSelectedRerunSubmitted = () => {
   rerunDialogOpen.value = false
   rerunPreflight.value = null
   clearSelection()
 }
-
+const openSingleRerun = (task: TaskEvent) => {
+  singleRerunTask.value = task
+  singleRerunPreflight.value = null
+  singleRerunOpen.value = true
+}
 const preflightSingleRerun = async () => {
-  if (!currentRetryTaskId.value) return
-  singleRerunPreflight.value = await taskActionsStore.preflightRerun([currentRetryTaskId.value])
+  if (!singleRerunTask.value) return
+  singleRerunPreflight.value = await taskActionsStore.preflightRerun([singleRerunTask.value.task_id])
 }
-
 const handleSingleRerunSubmitted = () => {
-  singleRerunDialogOpen.value = false
+  singleRerunOpen.value = false
   singleRerunPreflight.value = null
-  currentRetryTaskId.value = null
+  singleRerunTask.value = null
 }
 
-const cancelSingleRerun = () => {
-  currentRetryTaskId.value = null
-  singleRerunPreflight.value = null
-}
+/* ---------- pages ---------- */
 
-const mapTaskToRetryChainFormat = (task: any) => {
-  if (!task) return null
-
-  const { eventTypeToStatus } = useTaskStatus()
-
-  return {
-    task_id: task.task_id || '',
-    status: task.is_orphan ? 'orphaned' : eventTypeToStatus(task.event_type || 'unknown'),
-    timestamp: task.timestamp || '',
-    is_retry: task.is_retry || false,
-    is_orphan: task.is_orphan || false,
-    has_retries: task.has_retries || false,
-    event_type: task.event_type || 'unknown',
-  }
-}
-
-const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
-
-const getStatusMeta = (task: any) => {
-  const status = task?.is_orphan ? 'ORPHANED' : eventTypeToStatus(task?.event_type || 'unknown')
-  return {
-    label: formatStatus(status),
-    variant: getStatusVariant(status),
-  }
-}
-
-const getRuntimeLabel = (runtime?: number | null) => {
-  if (runtime === undefined || runtime === null) return '-'
-  return `${runtime.toFixed(2)}s`
-}
-
-const getRetryCount = (task: any) => {
-  const retriedBy = Array.isArray(task?.retried_by) ? task.retried_by.length : 0
-  const retryOf = task?.retry_of ? 1 : 0
-  return retriedBy + retryOf
-}
-
-const getProgressSnapshot = (taskId: string) => {
-  return tasksStore.getProgressSnapshot(taskId)
-}
-
-const getProgressPercent = (snapshot: any) => snapshot?.latest?.progress ?? null
-const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
+const total = computed(() => props.pagination?.total || 0)
+const totalPages = computed(() => props.pagination?.total_pages || 1)
+const firstShown = computed(() => props.pageIndex * props.pageSize + 1)
+const lastShown = computed(() => Math.min((props.pageIndex + 1) * props.pageSize, total.value))
+const nf = (n: number) => n.toLocaleString('en-US')
 </script>
 
 <template>
   <div
-    class="border border-border-subtle rounded-md bg-background-surface glow-border"
+    ref="rootEl"
+    class="min-w-0"
     data-testid="task-table"
   >
-    <!-- Header with search and live mode controls -->
-    <div class="flex items-center border-border-subtle justify-between p-4 border-b">
-      <div class="flex items-center gap-3 flex-1">
-        <!-- Search input with filters -->
-        <SearchInput
-          :model-value="searchInput"
-          :filters="filters || []"
-          @update:model-value="handleSearch"
-          @update:filters="emit('setFilters', $event)"
-        />
-
-        <!-- Time Range Filter -->
-        <TimeRangeFilter
-          :model-value="timeRange || { start: null, end: null }"
-          :disabled="isLiveMode"
-          @update:model-value="emit('setTimeRange', $event)"
-          @disable-live-mode="emit('toggleLiveMode')"
-        />
+    <!-- Filters -->
+    <div class="flex flex-wrap items-center gap-2 pb-3">
+      <SearchInput
+        :model-value="searchInput"
+        :filters="filters || []"
+        class="min-w-[200px] flex-[1_1_320px]"
+        @update:model-value="handleSearch"
+        @update:filters="emit('setFilters', $event)"
+      />
+      <div
+        class="-m-0.5 flex gap-1 overflow-x-auto p-0.5 [scrollbar-width:none]"
+        role="group"
+        aria-label="Status"
+      >
+        <Button
+          v-for="option in STATUS_FILTERS"
+          :key="option.key"
+          variant="ghost"
+          :class="activeStatus === option.key ? 'bg-selected text-fg' : ''"
+          :aria-pressed="activeStatus === option.key"
+          @click="setStatus(option.key)"
+        >
+          {{ option.label }}
+        </Button>
       </div>
-
-      <div class="ml-4 flex shrink-0 items-center gap-2">
+      <TimeRangeFilter
+        :model-value="timeRange || { start: null, end: null }"
+        :disabled="isLiveMode"
+        @update:model-value="emit('setTimeRange', $event)"
+        @disable-live-mode="emit('toggleLiveMode')"
+      />
+      <div class="ml-auto flex shrink-0 items-center gap-1">
         <Button
           v-if="tasksStore.pendingNewCount > 0"
-          variant="outline"
-          size="xs"
+          variant="default"
           data-testid="pending-new-tasks"
           @click="tasksStore.fetchRecentEvents()"
         >
-          <RefreshCw class="h-3.5 w-3.5" />
+          <RefreshCw />
           {{ tasksStore.pendingNewCount }} new, refresh
         </Button>
         <TaskActionActivityButton />
-
-        <!-- Live mode: the table follows events only while the socket is really open. -->
-        <button
-          type="button"
-          class="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        <!-- The list follows events only while the socket is really open. -->
+        <Button
+          variant="ghost"
           data-testid="live-toggle"
           :data-state="liveState"
           :title="liveTitle"
+          :class="liveState === 'interrupted' ? 'text-fg' : ''"
           @click="emit('toggleLiveMode')"
         >
-          <Badge
-            v-if="liveState === 'live'"
-            variant="secondary"
-            class="cursor-pointer"
-          >
-            <LiveIndicator />
-            Live
-          </Badge>
-          <Badge
-            v-else-if="liveState === 'interrupted'"
-            variant="outline"
-            class="cursor-pointer text-fg"
-          >
+          <template v-if="liveState === 'live'">
+            <Pause />
+            Pause
+          </template>
+          <template v-else-if="liveState === 'interrupted'">
             Live paused: reconnecting
-          </Badge>
-          <Badge
-            v-else
-            variant="outline"
-            class="cursor-pointer"
-          >
-            <StatusDot
-              status="muted"
-              class="mr-1.5"
-            />
-            Start Live Mode
-          </Badge>
-        </button>
+          </template>
+          <template v-else>
+            <Play />
+            Resume
+          </template>
+        </Button>
       </div>
     </div>
 
@@ -384,394 +401,326 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
       @clear="clearSelection"
     />
 
-    <Table>
-      <TableHeader>
-        <TableRow
-          v-for="headerGroup in table.getHeaderGroups()"
-          :key="headerGroup.id"
-          class="border-border-subtle"
-        >
-          <TableHead class="w-10 pl-4 pr-0">
-            <Checkbox
-              :checked="headerChecked"
-              aria-label="Select visible tasks"
-              @update:checked="toggleVisibleSelection"
-            />
-          </TableHead>
-          <TableHead class="w-12" />
-          <TableHead
-            v-for="header in headerGroup.headers"
-            :key="header.id"
-            :class="header.column.columnDef.meta?.columnClass"
-          >
-            <div
-              v-if="!header.isPlaceholder"
-              :class="{
-                'cursor-pointer select-none flex items-center gap-2': header.column.getCanSort(),
-                'cursor-default': !header.column.getCanSort(),
-              }"
-              @click="header.column.getCanSort() ? header.column.getToggleSortingHandler()?.({}) : undefined"
+    <div
+      class="grid items-start border-t border-line-subtle"
+      :class="split && selected ? 'grid-cols-[minmax(0,1fr)_452px]' : 'grid-cols-[minmax(0,1fr)]'"
+    >
+      <div
+        ref="listEl"
+        class="relative min-w-0"
+      >
+        <table class="w-full table-fixed border-collapse text-sm">
+          <colgroup>
+            <col class="w-9">
+            <col :class="iconOnly ? 'w-8' : 'w-[112px]'">
+            <col>
+            <col
+              v-if="showRuntime"
+              class="w-[96px]"
             >
-              <FlexRender
-                :render="header.column.columnDef.header"
-                :props="header.getContext()"
-              />
-              <div
-                v-if="header.column.getCanSort()"
-                class="ml-auto"
-              >
-                <ArrowUpDown
-                  v-if="!header.column.getIsSorted()"
-                  class="h-4 w-4 text-fg-subtle"
-                />
-                <ArrowUp
-                  v-else-if="header.column.getIsSorted() === 'asc'"
-                  class="h-4 w-4 text-fg-muted"
-                />
-                <ArrowDown
-                  v-else-if="header.column.getIsSorted() === 'desc'"
-                  class="h-4 w-4 text-fg-muted"
-                />
-              </div>
-            </div>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        <template v-if="table.getRowModel().rows?.length">
-          <template
-            v-for="row in table.getRowModel().rows"
-            :key="row.id"
-          >
-            <TableRow
-              class="border-border-subtle cursor-pointer hover:bg-background-hover-subtle transition-colors duration-150"
-              @click="toggleRowExpansion(row.original.task_id)"
+            <col
+              v-if="showWorker"
+              class="w-[200px]"
             >
-              <TableCell
-                class="w-10 pl-4 pr-0"
-                @click.stop
-              >
+            <col class="w-[84px]">
+          </colgroup>
+          <thead ref="headEl">
+            <tr class="h-row-header border-b border-line-subtle text-left text-xs text-fg-subtle">
+              <th class="pl-2.5 font-normal">
                 <Checkbox
-                  :checked="selectedTaskIds.has(row.original.task_id)"
-                  :aria-label="`Select task ${row.original.task_id}`"
-                  @update:checked="setTaskSelected(row.original.task_id, $event)"
+                  :checked="headerChecked"
+                  aria-label="Select visible tasks"
+                  @update:checked="toggleVisibleSelection"
                 />
-              </TableCell>
-              <TableCell class="w-12">
-                <ChevronRight
-                  class="h-4 w-4 text-fg-subtle transition-transform duration-200 ease-in-out"
-                  :class="expandedRows.has(row.original.task_id) ? 'rotate-90' : 'rotate-0'"
-                />
-              </TableCell>
-              <TableCell
-                v-for="cell in row.getVisibleCells()"
-                :key="cell.id"
-                :class="cell.column.columnDef.meta?.columnClass"
+              </th>
+              <th
+                v-for="col in [
+                  { id: 'event_type', label: 'Status', show: true },
+                  { id: 'task_name', label: 'Task', show: true },
+                  { id: 'runtime', label: 'Runtime', show: showRuntime, end: true },
+                  { id: 'hostname', label: 'Worker', show: showWorker },
+                  { id: 'timestamp', label: 'Time', show: true, end: true },
+                ].filter(c => c.show)"
+                :key="col.id"
+                class="px-2 font-normal"
+                :class="col.end ? 'text-right' : ''"
+                :aria-sort="ariaSort(col.id)"
               >
-                <FlexRender
-                  :render="cell.column.columnDef.cell"
-                  :props="cell.getContext()"
-                />
-              </TableCell>
-            </TableRow>
-
-            <TableRow class="bg-background-raised border-border-subtle cursor-default">
-              <TableCell
-                :colspan="columns.length + 2"
-                class="p-0"
-              >
-                <Transition
-                  enter-active-class="transition-[opacity,transform,max-height] duration-250 ease-out"
-                  enter-from-class="opacity-0 -translate-y-1 max-h-[0px]"
-                  enter-to-class="opacity-100 translate-y-0 max-h-[500px]"
-                  leave-active-class="transition-[opacity,transform,max-height] duration-150 ease-in"
-                  leave-from-class="opacity-100 translate-y-0 max-h-[500px]"
-                  leave-to-class="opacity-0 -translate-y-1 max-h-[0px]"
+                <button
+                  type="button"
+                  class="inline-flex h-control-xs items-center gap-1 rounded-md hover:text-fg-muted"
+                  :class="[col.end ? 'flex-row-reverse' : '', iconOnly && col.id === 'event_type' ? 'sr-only' : '']"
+                  @click="sortBy(col.id)"
                 >
-                  <div v-if="expandedRows.has(row.original.task_id)">
-                    <TaskDetailsSection
-                      :task-name="row.original.human_readable_name || row.original.task_name || 'Task'"
-                      :status-label="getStatusMeta(row.original).label"
-                      :status-variant="getStatusMeta(row.original).variant"
-                      :started-timestamp="row.original.timestamp"
-                      :runtime-label="getRuntimeLabel(row.original.runtime)"
-                      :retry-label="getRetryCount(row.original)"
-                      :task-id="row.original.task_id"
-                      :routing-key="row.original.routing_key"
-                      :hostname="row.original.hostname"
-                      :args="row.original.args"
-                      :kwargs="row.original.kwargs"
-                      :result="row.original.result"
-                      :traceback="row.original.traceback"
-                    >
-                      <template #meta-extra>
-                        <div
-                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
-                          class="flex items-center gap-2"
-                        >
-                          <span class="text-[11px] uppercase text-text-muted tracking-wider">Progress</span>
-                          <span class="text-xs font-mono text-text-primary">
-                            {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
-                          </span>
-                        </div>
-                      </template>
-                      <template #actions>
-                        <NuxtLink :to="`/tasks/${row.original.task_id}`">
-                          <Button
-                            variant="outline"
-                            size="xs"
-                          >
-                            <ChevronRight class="h-4 w-4" />
-                            Open
-                          </Button>
-                        </NuxtLink>
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          :disabled="taskActionsStore.isCreating"
-                          :loading="taskActionsStore.isCreating && currentRetryTaskId === row.original.task_id"
-                          @click="openSingleRerun(row.original)"
-                        >
-                          <RefreshCw class="h-4 w-4" />
-                          Rerun
-                        </Button>
-                      </template>
-
-                      <!-- Retry Chain Section -->
-                      <div
-                        v-if="row.original.is_retry || row.original.has_retries"
-                        class="p-4 border border-border-subtle rounded-md bg-background-surface"
-                      >
-                        <RetryChain
-                          :current-task="mapTaskToRetryChainFormat(row.original)!"
-                          :parent-task="row.original.retry_of ? mapTaskToRetryChainFormat(row.original.retry_of) : undefined"
-                          :retries="row.original.retried_by ? row.original.retried_by
-                            .map((retryTask: unknown, index: number) => {
-                              const mapped = mapTaskToRetryChainFormat(retryTask)
-                              return mapped ? { ...mapped, retry_number: index + 2 } : null
-                            })
-                            .filter((task: unknown) => task !== null) : []"
-                          :show-details="false"
-                        />
-                      </div>
-
-                      <!-- Progress & Steps -->
-                      <div
-                        v-if="getProgressSnapshot(row.original.task_id)"
-                        class="p-4 border border-border-subtle rounded-md bg-background-surface space-y-3"
-                      >
-                        <div
-                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
-                          class="flex items-center justify-between gap-3"
-                        >
-                          <h4 class="text-sm font-medium text-text-primary">
-                            Progress
-                          </h4>
-                          <span class="text-xs font-mono text-text-primary">
-                            {{ Math.round(getProgressPercent(getProgressSnapshot(row.original.task_id)) as number) }}%
-                          </span>
-                        </div>
-                        <div
-                          v-if="getProgressPercent(getProgressSnapshot(row.original.task_id)) !== null"
-                          class="h-2 rounded-full bg-border-subtle overflow-hidden"
-                        >
-                          <div
-                            class="h-full bg-primary transition-all duration-300"
-                            :style="{ width: `${getProgressPercent(getProgressSnapshot(row.original.task_id)) || 0}%` }"
-                          />
-                        </div>
-                        <p
-                          v-if="getProgressMessage(getProgressSnapshot(row.original.task_id))"
-                          class="text-xs text-text-muted"
-                        >
-                          {{ getProgressMessage(getProgressSnapshot(row.original.task_id)) }}
-                        </p>
-
-                        <div
-                          v-if="getProgressSnapshot(row.original.task_id)?.steps?.length"
-                          class="pt-2"
-                        >
-                          <TaskProgressSteps :snapshot="getProgressSnapshot(row.original.task_id)" />
-                        </div>
-                      </div>
-                    </TaskDetailsSection>
-                  </div>
-                </Transition>
-              </TableCell>
-            </TableRow>
-          </template>
-        </template>
-        <template v-else-if="tableState === 'loading'">
-          <TableRow
-            v-for="n in 3"
-            :key="`loading-${n}`"
-            class="border-border-subtle"
-            :aria-hidden="n > 1 ? 'true' : undefined"
+                  {{ col.label }}
+                  <component
+                    :is="sortIcon(col.id)"
+                    v-if="sortIcon(col.id)"
+                    class="size-3.5"
+                  />
+                </button>
+              </th>
+            </tr>
+          </thead>
+          <tbody
+            @mouseenter="pointerIn = true"
+            @mouseleave="pointerIn = false"
+            @focusin="focusIn = true"
+            @focusout="onFocusOut"
           >
-            <TableCell
-              :colspan="columns.length + 2"
-              class="h-12"
-            >
-              <span
-                v-if="n === 1"
-                role="status"
-                class="text-sm text-text-muted"
-              >Loading tasks…</span>
-              <div
-                v-else
-                class="h-3 w-2/3 rounded bg-background-hover-subtle animate-pulse"
-              />
-            </TableCell>
-          </TableRow>
-        </template>
-        <template v-else-if="tableState === 'error'">
-          <TableRow class="border-border-subtle">
-            <TableCell
-              :colspan="columns.length + 2"
-              class="h-24 text-center"
-            >
-              <div
-                role="alert"
-                class="flex flex-col items-center gap-2"
+            <template v-if="rows.length">
+              <tr
+                v-for="(row, index) in rows"
+                :key="row.task_id"
+                :data-row="row.task_id"
+                tabindex="0"
+                :aria-selected="selectedId === row.task_id"
+                class="group h-row cursor-pointer outline-none transition-colors duration-fast hover:bg-hover focus-visible:bg-hover focus-visible:shadow-[inset_0_0_0_2px_var(--focus-color)]"
+                :class="[
+                  selectedId === row.task_id ? 'bg-selected hover:bg-selected' : '',
+                  still.fresh.value.has(row.task_id) ? 'task-row-in' : '',
+                ]"
+                @click="select(row)"
+                @keydown="onRowKeydown($event, row, index)"
               >
-                <p class="text-sm font-medium text-text-primary">
-                  Could not load tasks
-                </p>
-                <p class="text-xs text-status-warning">
-                  {{ tasksStore.listError?.summary }}
-                </p>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  @click="tasksStore.fetchRecentEvents()"
+                <td
+                  class="relative pl-2.5"
+                  @click.stop
                 >
-                  <RefreshCw class="h-3.5 w-3.5" />
-                  Try again
-                </Button>
-              </div>
-            </TableCell>
-          </TableRow>
-        </template>
-        <template v-else>
-          <TableRow class="border-border-subtle">
-            <TableCell
-              :colspan="columns.length + 2"
-              class="h-24 text-center"
-            >
-              {{ hasNarrowingFilters ? 'No tasks match these filters.' : 'No task events recorded yet.' }}
-            </TableCell>
-          </TableRow>
-        </template>
-      </TableBody>
-    </Table>
+                  <span
+                    v-if="selectedId === row.task_id"
+                    class="absolute bottom-2 left-0 top-2 w-0.5 rounded-r-xs bg-fg"
+                    aria-hidden="true"
+                  />
+                  <Checkbox
+                    :checked="selectedTaskIds.has(row.task_id)"
+                    :aria-label="`Select task ${row.task_id}`"
+                    @update:checked="setTaskSelected(row.task_id, $event)"
+                  />
+                </td>
+                <td class="px-2">
+                  <TaskStatus
+                    :status="row.event_type"
+                    :orphaned="row.is_orphan"
+                    :icon-only="iconOnly"
+                  />
+                </td>
+                <td
+                  class="truncate px-2"
+                  :title="row.task_name"
+                  :aria-label="row.task_name"
+                >
+                  <span class="font-medium text-fg">{{ splitTaskName(row.task_name).short }}</span>
+                  <span
+                    v-if="splitTaskName(row.task_name).app"
+                    class="ml-1.5 text-fg-subtle"
+                  >{{ splitTaskName(row.task_name).app }}</span>
+                  <span
+                    v-if="row.is_rerun"
+                    class="ml-1.5 text-fg-subtle"
+                  >rerun</span>
+                  <span
+                    v-else-if="row.is_retry"
+                    class="ml-1.5 text-fg-subtle"
+                  >retry</span>
+                </td>
+                <td
+                  v-if="showRuntime"
+                  class="px-2 text-right tabular-nums text-fg-muted"
+                >
+                  {{ formatRuntime(row.runtime) }}
+                </td>
+                <td
+                  v-if="showWorker"
+                  class="truncate px-2 text-fg-muted"
+                  :title="row.hostname || undefined"
+                >
+                  {{ row.hostname || '' }}
+                </td>
+                <td
+                  class="px-2 pr-3 text-right tabular-nums text-fg-subtle"
+                  :title="new Date(row.timestamp).toLocaleString()"
+                >
+                  {{ formatRowTime(row.timestamp) }}
+                </td>
+              </tr>
+            </template>
+            <tr v-else-if="tableState === 'loading'">
+              <td
+                colspan="6"
+                class="h-24 px-3 text-center text-fg-muted"
+              >
+                <span role="status">Loading tasks…</span>
+              </td>
+            </tr>
+            <tr v-else-if="tableState === 'error'">
+              <td
+                colspan="6"
+                class="px-3 py-10 text-center"
+              >
+                <div
+                  role="alert"
+                  class="flex flex-col items-center gap-2"
+                >
+                  <p class="font-medium text-fg">
+                    Could not load tasks
+                  </p>
+                  <p class="text-fg-muted">
+                    {{ tasksStore.listError?.summary }}
+                  </p>
+                  <Button
+                    size="sm"
+                    @click="tasksStore.fetchRecentEvents()"
+                  >
+                    Try again
+                  </Button>
+                </div>
+              </td>
+            </tr>
+            <tr v-else>
+              <td
+                colspan="6"
+                class="px-3 py-14 text-center text-fg-muted"
+              >
+                {{ hasNarrowingFilters ? 'No tasks match these filters.' : 'No task events recorded yet.' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-    <div class="flex items-center justify-between p-4 border-t border-border-subtle">
-      <div class="flex items-center space-x-2">
-        <span
-          v-if="isLoading"
-          class="text-sm text-fg-subtle"
+        <!-- New runs that wait while the list keeps still. -->
+        <Transition
+          enter-from-class="-translate-y-3 opacity-0"
+          leave-to-class="-translate-y-3 opacity-0"
         >
-          Loading...
-        </span>
-        <span
-          v-else-if="(pagination?.total || 0) > 0"
-          class="text-sm text-fg-subtle"
-        >
-          Showing {{ pageIndex * pageSize + 1 }} to
-          {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }}
-          of {{ pagination?.total || 0 }} entries
-        </span>
-        <span
-          v-if="tasksStore.loadedAt"
-          class="text-xs"
-          :class="tasksStore.listError ? 'text-status-warning' : 'text-text-muted'"
-          data-testid="table-freshness"
-        >
-          <template v-if="tasksStore.listError">
-            Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ formatClock(tasksStore.loadedAt) }}.
-          </template>
-          <template v-else>
-            Updated {{ formatClock(tasksStore.loadedAt) }}
-          </template>
-        </span>
-      </div>
-
-      <div class="flex items-center space-x-2">
-        <div class="flex items-center space-x-2">
-          <span class="text-sm text-fg-subtle">Show</span>
-          <Select
-            :model-value="pageSize"
-            size="sm"
-            @update:model-value="(val) => emit('setPageSize', parseInt(String(val)))"
+          <button
+            v-if="still.waiting.value > 0"
+            type="button"
+            class="absolute left-1/2 top-[42px] z-float h-control-md -translate-x-1/2 rounded-full bg-solid px-3.5 font-medium text-on-solid shadow-overlay transition-[opacity,transform] duration-base ease-out"
+            data-testid="waiting-new-tasks"
+            @click="showWaiting"
           >
-            <option value="5">
-              5
-            </option>
-            <option value="10">
-              10
-            </option>
-            <option value="20">
-              20
-            </option>
-            <option value="50">
-              50
-            </option>
-            <option value="100">
-              100
-            </option>
-          </Select>
-          <span class="text-sm text-fg-subtle">per page</span>
-        </div>
+            {{ still.waiting.value }} new {{ still.waiting.value === 1 ? 'task' : 'tasks' }}
+          </button>
+        </Transition>
 
-        <div class="flex items-center space-x-1">
-          <IconButton
-            :icon="ChevronsLeft"
-            variant="ghost"
-            size="md"
-            :disabled="!tasksStore.hasPrevPage"
-            @click="emit('setPageIndex', 0)"
-          />
-          <IconButton
-            :icon="ChevronLeft"
-            variant="ghost"
-            size="md"
-            :disabled="!tasksStore.hasPrevPage"
-            @click="emit('setPageIndex', pageIndex - 1)"
-          />
-
-          <span class="px-2 text-sm text-fg-subtle">
-            Page {{ pageIndex + 1 }} of {{ pagination?.total_pages || 1 }}
-          </span>
-
-          <IconButton
-            :icon="ChevronRight"
-            variant="ghost"
-            size="md"
-            :disabled="!tasksStore.hasNextPage"
-            @click="emit('setPageIndex', pageIndex + 1)"
-          />
-          <IconButton
-            :icon="ChevronsRight"
-            variant="ghost"
-            size="md"
-            :disabled="!tasksStore.hasNextPage"
-            @click="emit('setPageIndex', (pagination?.total_pages || 1) - 1)"
-          />
+        <!-- Pages -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle px-3 py-2.5 text-xs text-fg-subtle">
+          <div class="flex flex-wrap items-center gap-x-3">
+            <span v-if="isLoading && !rows.length">Loading…</span>
+            <span
+              v-else-if="total > 0"
+              class="tabular-nums"
+            >{{ nf(firstShown) }}–{{ nf(lastShown) }} of {{ nf(total) }}</span>
+            <span
+              v-if="tasksStore.loadedAt"
+              :class="tasksStore.listError ? 'text-fg' : ''"
+              data-testid="table-freshness"
+            >
+              <template v-if="tasksStore.listError">
+                Could not refresh: {{ tasksStore.listError.summary }} Showing data from {{ formatClock(tasksStore.loadedAt) }}.
+              </template>
+              <template v-else>
+                Updated {{ formatClock(tasksStore.loadedAt) }}
+              </template>
+            </span>
+          </div>
+          <div class="flex items-center gap-1">
+            <Select
+              :model-value="pageSize"
+              size="sm"
+              aria-label="Rows per page"
+              @update:model-value="(val) => emit('setPageSize', parseInt(String(val)))"
+            >
+              <option
+                v-for="n in [5, 10, 20, 50, 100]"
+                :key="n"
+                :value="n"
+              >
+                {{ n }} per page
+              </option>
+            </Select>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="First page"
+              :disabled="!tasksStore.hasPrevPage"
+              @click="emit('setPageIndex', 0)"
+            >
+              <ChevronsLeft />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Previous page"
+              :disabled="!tasksStore.hasPrevPage"
+              @click="emit('setPageIndex', pageIndex - 1)"
+            >
+              <ChevronLeft />
+            </Button>
+            <span class="px-1 tabular-nums">Page {{ pageIndex + 1 }} of {{ totalPages }}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Next page"
+              :disabled="!tasksStore.hasNextPage"
+              @click="emit('setPageIndex', pageIndex + 1)"
+            >
+              <ChevronRight />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Last page"
+              :disabled="!tasksStore.hasNextPage"
+              @click="emit('setPageIndex', totalPages - 1)"
+            >
+              <ChevronsRight />
+            </Button>
+          </div>
         </div>
       </div>
+
+      <!-- The run, beside the list on wide screens. -->
+      <aside
+        v-if="split && selected"
+        class="sticky top-0 max-h-[calc(100dvh-16px)] min-w-0 self-start overflow-y-auto border-l border-line-subtle"
+        aria-label="Task detail"
+      >
+        <TaskRunPanel
+          :task="selected"
+          @close="selectedId = null"
+          @rerun="openSingleRerun"
+        />
+      </aside>
     </div>
   </div>
 
+  <!-- On narrower screens the run slides over the page. -->
+  <Sheet v-model:open="sheetOpen">
+    <SheetContent class="w-full max-w-[452px] overflow-y-auto p-0 [&>button.absolute]:hidden">
+      <SheetTitle class="sr-only">
+        Task run
+      </SheetTitle>
+      <TaskRunPanel
+        v-if="selected"
+        :task="selected"
+        @close="selectedId = null"
+        @rerun="openSingleRerun"
+      />
+    </SheetContent>
+  </Sheet>
+
   <RerunReviewDrawer
-    v-model:open="singleRerunDialogOpen"
-    :task-ids="currentRetryTaskId ? [currentRetryTaskId] : []"
-    :tasks="currentRerunTask ? [currentRerunTask] : []"
+    v-model:open="singleRerunOpen"
+    :task-ids="singleRerunTask ? [singleRerunTask.task_id] : []"
+    :tasks="singleRerunTask ? [singleRerunTask] : []"
     :preflight="singleRerunPreflight"
     :is-loading="taskActionsStore.isCreating"
     :is-preflighting="taskActionsStore.isPreflighting"
     @preflight="preflightSingleRerun"
     @submitted="handleSingleRerunSubmitted"
-    @cancel="cancelSingleRerun"
+    @cancel="singleRerunPreflight = null"
   />
 
   <RerunReviewDrawer
@@ -786,3 +735,19 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
     @cancel="rerunPreflight = null"
   />
 </template>
+
+<style scoped>
+/* A run that arrives while nobody holds the list grows in from nothing and fades in. */
+.task-row-in {
+  animation: task-row-in var(--duration-enter) var(--ease-out);
+}
+
+@keyframes task-row-in {
+  from {
+    opacity: 0;
+  }
+  40% {
+    opacity: 0;
+  }
+}
+</style>

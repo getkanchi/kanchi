@@ -190,10 +190,8 @@
 
     <div class="mb-6">
       <DataTable
-        :columns="columns"
         :data="tasksStore.paginatedEvents"
         :is-live-mode="tasksStore.isLiveMode"
-        :seconds-since-update="secondsSinceUpdate"
         :page-index="tasksStore.currentPage"
         :page-size="tasksStore.paginationParams.limit"
         :pagination="tasksStore.pagination"
@@ -202,7 +200,6 @@
         :search-query="tasksStore.filters.search || ''"
         :filters="currentFilters"
         :time-range="timeRange"
-        class="relative backdrop-blur-sm bg-background-surface border-border-subtle glow-border"
         @toggle-live-mode="handleToggleLiveMode"
         @set-page-index="tasksStore.setPage"
         @set-page-size="tasksStore.setPageSize"
@@ -232,7 +229,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { formatLookbackLabel, normalizeLookback } from '~/utils/taskIssueLookback'
-import { getTaskColumns } from '~/config/tableColumns'
 import DataTable from '~/components/data-table.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
@@ -280,11 +276,6 @@ const dashboardPath = route.path
 
 // Track if we're initializing from URL to avoid duplicate fetches
 const isInitializing = ref(true)
-
-const secondsSinceUpdate = computed(() => {
-  if (!tasksStore.lastRefreshTime) return 0
-  return Math.floor((Date.now() - tasksStore.lastRefreshTime.getTime()) / 1000)
-})
 
 const uniqueOrphanedTasks = computed<TaskEvent[]>(() => {
   const taskMap = new Map<string, TaskEvent>()
@@ -382,7 +373,6 @@ const currentFilters = computed((): ParsedFilter[] => {
 })
 
 // Table columns
-const columns = getTaskColumns()
 
 function handleToggleLiveMode() {
   // Only the table stops following live events; the socket stays live so worker

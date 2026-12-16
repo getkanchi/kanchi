@@ -23,9 +23,8 @@ const hasFailures = computed(() =>
 
 <template>
   <Button
-    variant="default"
-    size="sm"
-    class="gap-2"
+    variant="ghost"
+    class="gap-1.5"
     @click="taskActionsStore.openDrawer()"
   >
     <Activity class="h-4 w-4" />

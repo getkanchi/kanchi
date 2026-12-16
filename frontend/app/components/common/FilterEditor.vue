@@ -3,8 +3,8 @@
     <PopoverTrigger as-child>
       <Button
         type="button"
-        variant="outline"
-        class="h-8 shrink-0 gap-1.5 px-2"
+        variant="ghost"
+        class="h-control-sm shrink-0 gap-1.5 px-2"
         aria-label="Add filter"
         @click="changeField('state')"
       >

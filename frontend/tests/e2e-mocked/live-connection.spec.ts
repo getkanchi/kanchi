@@ -11,20 +11,20 @@ test('after the socket drops it reconnects, refetches the gap and delivers each 
   const socket = await mockSocket(page)
   await page.goto(`${baseURL}/`)
   await socket.connected(1)
-  await expect(page.getByText('jobs.first')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.first', exact: true })).toBeVisible()
 
   // The backend restarts; a task ran while the socket was down.
   api.set('/api/events/recent', page1(['during-gap', 'first']))
   await socket.closeAll(1012)
   await socket.connected(2)
-  await expect(page.getByText('jobs.during-gap')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.during-gap', exact: true })).toBeVisible()
 
   // Exactly one socket is live: a new task shows up once.
   socket.send(taskEvent('after', { task_name: 'jobs.after', event_type: 'task-received' }))
-  await expect(page.getByText('jobs.after')).toHaveCount(1)
+  await expect(page.getByRole('cell', { name: 'jobs.after', exact: true })).toHaveCount(1)
   await page.waitForTimeout(1500)
   expect(socket.opened()).toBe(2)
-  await expect(page.getByText('jobs.after')).toHaveCount(1)
+  await expect(page.getByRole('cell', { name: 'jobs.after', exact: true })).toHaveCount(1)
 })
 
 test('a server without protocol 2 still gets live updates over protocol 1, filtered in the browser', async ({ page, baseURL }) => {
@@ -35,7 +35,7 @@ test('a server without protocol 2 still gets live updates over protocol 1, filte
   const socket = await mockSocket(page, { protocol: 1 })
   await page.goto(`${baseURL}/`)
   await socket.negotiated(1)
-  await expect(page.getByText('jobs.first')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.first', exact: true })).toBeVisible()
   // The active environment arrives on its own and reloads the table from REST, which
   // replaces rows that came live. Send only once that reload is over.
   await expect(page.getByRole('button', { name: 'Production' })).toBeVisible()
@@ -49,8 +49,8 @@ test('a server without protocol 2 still gets live updates over protocol 1, filte
     taskEvent('dev-task', { task_name: 'jobs.dev-task', routing_key: 'dev-q', event_type: 'task-received' }),
     taskEvent('prod-task', { task_name: 'jobs.prod-task', routing_key: 'prod-q', event_type: 'task-received' }),
   )
-  await expect(page.getByText('jobs.prod-task')).toBeVisible()
-  await expect(page.getByText('jobs.dev-task')).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: 'jobs.prod-task', exact: true })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.dev-task', exact: true })).toHaveCount(0)
   expect(socket.received).toContainEqual(expect.objectContaining({ type: 'hello', protocol: 2 }))
   expect(socket.received).not.toContainEqual(expect.objectContaining({ type: 'set_mode' }))
 })
