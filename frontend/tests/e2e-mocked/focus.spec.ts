@@ -1,16 +1,20 @@
 import { test, expect } from '@playwright/test'
 import { mockKanchi, mockSocket } from './support/kanchi'
 
+// The focus ring is a 2 px outline in the accent colour (tokens.css, --focus-color),
+// drawn only for keyboard focus (:focus-visible).
 test('buttons show a focus ring when reached with the keyboard', async ({ page, baseURL }) => {
   await mockKanchi(page, baseURL!, { '/api/workflows': [] })
   await mockSocket(page)
   await page.goto(`${baseURL}/workflows`)
   const button = page.getByRole('button', { name: 'Create Workflow' }).first()
   await expect(button).toBeVisible()
-  const before = await button.evaluate(el => getComputedStyle(el).boxShadow)
+  const ring = (el: Element) => {
+    const s = getComputedStyle(el)
+    return { style: s.outlineStyle, width: s.outlineWidth }
+  }
+  expect((await button.evaluate(ring)).style).toBe('none')
   await button.focus()
   await expect(button).toBeFocused()
-  const after = await button.evaluate(el => getComputedStyle(el).boxShadow)
-  expect(after).not.toBe('none')
-  expect(after).not.toBe(before)
+  expect(await button.evaluate(ring)).toEqual({ style: 'solid', width: '2px' })
 })
