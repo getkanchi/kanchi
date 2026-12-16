@@ -136,7 +136,10 @@
                 :style="{ width: `${currentProgress || 0}%` }"
               />
             </div>
-            <p class="mt-2 text-sm text-fg-muted">
+            <p
+              v-if="currentMessage || currentProgress === null"
+              class="mt-2 text-sm text-fg-muted"
+            >
               {{ currentMessage || 'Awaiting first progress update' }}
             </p>
             <div
