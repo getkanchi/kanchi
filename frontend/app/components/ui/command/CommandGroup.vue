@@ -38,7 +38,7 @@ onUnmounted(() => {
   >
     <ListboxGroupLabel
       v-if="heading"
-      class="px-2.5 pb-1 pt-2 text-sm text-fg-subtle"
+      class="px-2.5 pb-1 pt-2 text-xs text-fg-subtle"
     >
       {{ heading }}
     </ListboxGroupLabel>

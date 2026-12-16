@@ -270,7 +270,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
                 type="text"
                 aria-label="Task ID"
                 placeholder="Paste a task ID"
-                class="mt-1 h-9 w-full bg-transparent font-mono text-md tracking-mono text-fg outline-none placeholder:text-fg-subtle"
+                class="mt-1 h-9 w-full bg-transparent font-mono text-sm tracking-mono text-fg outline-none placeholder:text-fg-subtle"
                 @keydown="handleLookupKeydown"
               >
             </div>

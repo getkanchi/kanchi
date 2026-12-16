@@ -45,7 +45,7 @@ const tone = computed(() => ({
       <button
         v-bind="$attrs"
         type="button"
-        class="flex h-control-sm min-w-0 items-center gap-2 rounded-lg px-2 text-sm transition-colors duration-fast hover:bg-hover"
+        class="flex h-control-sm min-w-0 items-center gap-2 rounded-lg pl-2 pr-1 text-xs transition-colors duration-fast hover:bg-hover"
         :class="tone"
         :aria-label="`Connection: ${status.label}. ${status.detail}`"
         :title="status.detail"

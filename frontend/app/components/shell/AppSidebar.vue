@@ -33,7 +33,7 @@ const shortcut = paletteShortcut()
     >
       <KIcon name="search" />
       <span>Search</span>
-      <kbd class="ml-auto font-sans text-xs font-medium text-fg-subtle">{{ shortcut }}</kbd>
+      <kbd class="ml-auto font-sans text-2xs font-medium text-fg-subtle">{{ shortcut }}</kbd>
     </button>
 
     <NuxtLink

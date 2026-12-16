@@ -32,7 +32,7 @@ const { filterState } = useCommand()
       v-bind="{ ...forwardedProps, ...$attrs }"
       v-model="filterState.search"
       auto-focus
-      :class="cn('flex h-full w-full bg-transparent text-lg text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed disabled:opacity-45', props.class)"
+      :class="cn('flex h-full w-full bg-transparent text-base text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed disabled:opacity-45', props.class)"
     />
   </div>
 </template>
