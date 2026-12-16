@@ -18,6 +18,6 @@ const delegatedProps = reactiveOmit(props, 'class')
 <template>
   <DropdownMenuSeparator
     v-bind="delegatedProps"
-    :class="cn('-mx-1 my-1 h-px bg-border', props.class)"
+    :class="cn('-mx-1.5 my-1.5 h-px bg-line-subtle', props.class)"
   />
 </template>
