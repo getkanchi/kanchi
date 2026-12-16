@@ -1,3 +1,18 @@
+/**
+ * Tailwind reads every value from the design tokens in app/assets/css/tokens.css, so the CSS
+ * variables stay the one place a value is set. The older colour names (background-*, text-*,
+ * status-*, primary) point at the same tokens through app/assets/css/variables.css.
+ */
+
+/**
+ * A colour from a CSS variable that still takes Tailwind's opacity modifier (`bg-danger/10`):
+ * with a modifier the colour is mixed with transparent, without one it is the variable itself.
+ */
+const token = (name: string) => ({ opacityValue }: { opacityValue?: string }) =>
+  opacityValue === undefined || String(opacityValue).startsWith('var(')
+    ? `var(--${name})`
+    : `color-mix(in oklab, var(--${name}) calc(${opacityValue} * 100%), transparent)`
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -10,152 +25,180 @@ export default {
     './error.vue',
   ],
   theme: {
+    // The type scale: 13 is body (sm), 12 for facts beside it (xs), 11 only on chart axes and
+    // key hints (2xs). Three weights: 400, 500 and 550 (semibold and bold are both 550).
+    fontSize: {
+      '2xs': ['11px', '16px'],
+      'xs': ['12px', '16px'],
+      'sm': ['13px', '20px'],
+      'base': ['14px', '20px'],
+      'lg': ['17px', '24px'],
+      'xl': ['17px', '24px'],
+      '2xl': ['21px', '28px'],
+      '3xl': ['24px', '32px'],
+      '4xl': ['24px', '32px'],
+    },
+    fontWeight: {
+      normal: 'var(--weight-regular)',
+      medium: 'var(--weight-medium)',
+      semibold: 'var(--weight-strong)',
+      bold: 'var(--weight-strong)',
+    },
+    // Corners grow with the thing, but slower (tokens.css).
+    borderRadius: {
+      'none': '0',
+      'xs': 'var(--radius-xs)',
+      'sm': 'var(--radius-sm)',
+      'DEFAULT': 'var(--radius-sm)',
+      'md': 'var(--radius-md)',
+      'lg': 'var(--radius-lg)',
+      'xl': 'var(--radius-xl)',
+      '2xl': 'var(--radius-2xl)',
+      '3xl': 'var(--radius-2xl)',
+      'full': 'var(--radius-full)',
+    },
     extend: {
       fontFamily: {
-        sans: ['Geist Sans', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
-        mono: ['Geist Mono', 'JetBrains Mono', 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', 'monospace'],
-        display: ['Geist Sans', 'Archivo', 'Inter Tight', 'var(--font-sans)'],
+        sans: ['var(--font-sans)'],
+        mono: ['var(--font-mono)'],
+        display: ['var(--font-sans)'],
+      },
+      letterSpacing: {
+        mono: 'var(--tracking-mono)',
+        title: 'var(--tracking-title)',
+        heading: 'var(--tracking-heading)',
+        metric: 'var(--tracking-metric)',
+      },
+      height: {
+        'control-xs': 'var(--control-xs)',
+        'control-sm': 'var(--control-sm)',
+        'control-md': 'var(--control-md)',
+        'control-lg': 'var(--control-lg)',
+        'row-header': 'var(--row-header)',
+        'row': 'var(--row)',
+        'row-lg': 'var(--row-lg)',
       },
       colors: {
-        // Backgrounds using CSS variables
-        background: {
-          'base': 'var(--bg-base)',
-          'surface': 'var(--bg-surface)',
-          'raised': 'var(--bg-raised)',
-          'overlay': 'hsl(0, 0%, 18%, 0.8)',
-          // Interactive states
-          'hover': 'var(--bg-hover)',
-          'hover-subtle': 'var(--bg-hover-subtle)',
-          'active': 'var(--bg-active)',
-          'selected': 'var(--bg-selected)',
+        // The tokens, by role.
+        'sunken': token('bg-sunken'),
+        'surface': token('bg-surface'),
+        'raised': token('bg-raised'),
+        'overlay': token('bg-overlay'),
+        'fill': {
+          DEFAULT: token('bg-fill'),
+          hover: token('bg-fill-hover'),
+          active: token('bg-fill-active'),
         },
-        // Text colors using CSS variables
-        text: {
-          primary: 'var(--text-primary)',
-          secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
-          disabled: 'var(--text-disabled)',
+        'hover': token('bg-hover'),
+        'selected': token('bg-selected'),
+        'track': token('bg-track'),
+        'band': token('bg-band'),
+        'solid': token('bg-solid'),
+        'on-solid': token('fg-on-solid'),
+        'fg': {
+          DEFAULT: token('fg-default'),
+          muted: token('fg-muted'),
+          subtle: token('fg-subtle'),
         },
-        // Card and borders
-        card: {
-          base: 'var(--bg-surface)',
-          border: 'var(--border)',
+        'line': {
+          DEFAULT: token('border-default'),
+          subtle: token('border-subtle'),
+          control: token('border-control'),
         },
-        // Border colors
-        border: {
-          DEFAULT: 'var(--border)',
-          highlight: 'var(--highlight)',
-          subtle: 'var(--border-subtle)',
+        'mark': {
+          DEFAULT: token('mark'),
+          hover: token('mark-hover'),
         },
-        // Primary/Brand colors
-        primary: {
-          DEFAULT: 'var(--primary)',
-          hover: 'var(--primary-hover)',
-          bg: 'var(--primary-bg)',
-          border: 'var(--primary-border)',
+        'danger': {
+          DEFAULT: token('danger'),
+          bg: token('danger-bg'),
+          border: token('danger-border'),
+          mark: token('danger-mark'),
         },
-        // Semantic status colors using CSS variables
-        status: {
-          // Success states
-          success: {
-            DEFAULT: 'var(--status-success)',
-            bg: 'var(--status-success-bg)',
-            border: 'var(--status-success-border)',
-            hover: 'var(--status-success-hover)',
-          },
-          // Error states
-          error: {
-            DEFAULT: 'var(--status-error)',
-            bg: 'var(--status-error-bg)',
-            border: 'var(--status-error-border)',
-            hover: 'var(--status-error-hover)',
-          },
-          // Warning states
-          warning: {
-            DEFAULT: 'var(--status-warning)',
-            bg: 'var(--status-warning-bg)',
-            border: 'var(--status-warning-border)',
-            hover: 'var(--status-warning-hover)',
-          },
-          // Info states
-          info: {
-            DEFAULT: 'var(--status-info)',
-            bg: 'var(--status-info-bg)',
-            border: 'var(--status-info-border)',
-            hover: 'var(--status-info-hover)',
-          },
-          // Retry states
-          retry: {
-            DEFAULT: 'var(--status-retry)',
-            bg: 'var(--status-retry-bg)',
-            border: 'var(--status-retry-border)',
-            hover: 'var(--status-retry-hover)',
-          },
-          // Neutral states
-          neutral: {
-            DEFAULT: 'var(--status-neutral)',
-            bg: 'var(--status-neutral-bg)',
-            border: 'var(--status-neutral-border)',
-            hover: 'var(--status-neutral-hover)',
-          },
-          // Special states
-          special: {
-            DEFAULT: 'var(--status-special)',
-            bg: 'var(--status-special-bg)',
-            border: 'var(--status-special-border)',
-            hover: 'var(--status-special-hover)',
-          },
+        'success': token('success'),
+        'accent': token('accent'),
+        'highlight': token('bg-highlight'),
+
+        // The names older components use (variables.css maps them to the tokens).
+        'background': {
+          'base': token('bg-base'),
+          'surface': token('bg-surface'),
+          'raised': token('bg-raised'),
+          'overlay': token('bg-overlay'),
+          'hover': token('bg-hover'),
+          'hover-subtle': token('bg-hover-subtle'),
+          'active': token('bg-active'),
+          'selected': token('bg-selected'),
         },
+        'text': {
+          primary: token('text-primary'),
+          secondary: token('text-secondary'),
+          muted: token('text-muted'),
+          disabled: token('text-disabled'),
+        },
+        'card': {
+          base: token('bg-surface'),
+          border: token('border'),
+        },
+        'border': {
+          DEFAULT: token('border'),
+          highlight: token('highlight'),
+          subtle: token('border-subtle'),
+        },
+        'primary': {
+          DEFAULT: token('primary'),
+          hover: token('primary-hover'),
+          bg: token('primary-bg'),
+          border: token('primary-border'),
+        },
+        'status': Object.fromEntries(
+          ['success', 'error', 'warning', 'info', 'retry', 'neutral', 'special'].map(name => [name, {
+            DEFAULT: token(`status-${name}`),
+            bg: token(`status-${name}-bg`),
+            border: token(`status-${name}-border`),
+            hover: token(`status-${name}-hover`),
+          }]),
+        ),
       },
-      borderRadius: {
-        'base': '0.25rem',
-        'lg': '0.5rem',
-        'xl': '0.75rem',
-        '2xl': '1rem',
-        '3xl': '1.5rem',
+      // Focus is blue (the accent), whatever colour name a ring class uses.
+      ringColor: {
+        primary: token('accent'),
       },
       boxShadow: {
-        'glow-sm': '0 0 10px hsla(220, 80%, 55%, 0.1)',
-        'glow-md': '0 0 20px hsla(220, 80%, 55%, 0.15)',
-        'glow-lg': '0 0 30px hsla(220, 80%, 55%, 0.2)',
+        'ring': 'var(--shadow-ring)',
+        'raised': 'var(--shadow-raised)',
+        'overlay': 'var(--shadow-overlay)',
+        'glow-sm': 'var(--shadow-ring)',
+        'glow-md': 'var(--shadow-ring)',
+        'glow-lg': 'var(--shadow-ring)',
       },
       transitionDuration: {
-        75: '75ms',
-        100: '100ms',
-        150: '150ms',
-        200: '200ms',
-        300: '300ms',
-        500: '500ms',
-        700: '700ms',
-        1000: '1000ms',
+        fast: 'var(--duration-fast)',
+        base: 'var(--duration-base)',
+        slow: 'var(--duration-slow)',
+        enter: 'var(--duration-enter)',
       },
       transitionTimingFunction: {
-        bounce: 'cubic-bezier(0.68, -0.55, 0.265, 1.55)',
+        out: 'var(--ease-out)',
+      },
+      zIndex: {
+        float: 'var(--layer-float)',
+        sheet: 'var(--layer-sheet)',
+        overlay: 'var(--layer-overlay)',
+        toast: 'var(--layer-toast)',
       },
       animation: {
-        'pulse-subtle': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'pulse-relaxed': 'pulse-relaxed 3s ease-in-out infinite',
         // Sheet slide animations
-        'slide-in-from-right': 'slide-in-from-right 0.3s ease-out',
-        'slide-out-to-right': 'slide-out-to-right 0.3s ease-out',
-        'slide-in-from-left': 'slide-in-from-left 0.3s ease-out',
-        'slide-out-to-left': 'slide-out-to-left 0.3s ease-out',
-        'slide-in-from-top': 'slide-in-from-top 0.3s ease-out',
-        'slide-out-to-top': 'slide-out-to-top 0.3s ease-out',
-        'slide-in-from-bottom': 'slide-in-from-bottom 0.3s ease-out',
-        'slide-out-to-bottom': 'slide-out-to-bottom 0.3s ease-out',
+        'slide-in-from-right': 'slide-in-from-right var(--duration-slow) var(--ease-out)',
+        'slide-out-to-right': 'slide-out-to-right var(--duration-slow) var(--ease-out)',
+        'slide-in-from-left': 'slide-in-from-left var(--duration-slow) var(--ease-out)',
+        'slide-out-to-left': 'slide-out-to-left var(--duration-slow) var(--ease-out)',
+        'slide-in-from-top': 'slide-in-from-top var(--duration-slow) var(--ease-out)',
+        'slide-out-to-top': 'slide-out-to-top var(--duration-slow) var(--ease-out)',
+        'slide-in-from-bottom': 'slide-in-from-bottom var(--duration-slow) var(--ease-out)',
+        'slide-out-to-bottom': 'slide-out-to-bottom var(--duration-slow) var(--ease-out)',
       },
       keyframes: {
-        'pulse-relaxed': {
-          '0%, 100%': {
-            opacity: '0.1',
-            transform: 'scale(1)',
-          },
-          '50%': {
-            opacity: '0.8',
-            transform: 'scale(1.6)',
-          },
-        },
         'slide-in-from-right': {
           '0%': { transform: 'translateX(100%)' },
           '100%': { transform: 'translateX(0)' },

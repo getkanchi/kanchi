@@ -1,0 +1,165 @@
+/*
+ * Kanchi's design tokens: every colour, corner, height, type size and motion value the UI uses.
+ * The values come from the design prototype (kanchi-research, prototype/kanchi.html, `.k` and
+ * `.k.light`). Dark is the default; `html.light` switches to light.
+ *
+ * Neutral greys are written in oklch around one hue, --neutral-hue. Each grey keeps its own
+ * lightness and chroma, so contrast steps stay exactly as designed; changing that one value
+ * shifts every grey (surfaces, text, solid button, light-mode ink) warmer or cooler at once.
+ * 286 reproduces the prototype's hex values exactly.
+ */
+:root {
+  --neutral-hue: 286;
+
+  /* Surfaces, lowest to highest. Dark mode: the higher, the lighter. Light mode: shadows do that job. */
+  --bg-sunken: oklch(0.1452 0.0021 var(--neutral-hue));
+  --bg-surface: oklch(0.1781 0.002 var(--neutral-hue));
+  --bg-raised: oklch(0.205 0.002 var(--neutral-hue));
+  --bg-overlay: oklch(0.2273 0.0038 var(--neutral-hue));
+  /* Fills on a surface: a control at rest, hovered, pressed; a row hovered, a row selected; the empty part of a meter. */
+  --bg-fill: rgba(255, 255, 255, 0.065);
+  --bg-fill-hover: rgba(255, 255, 255, 0.1);
+  --bg-fill-active: rgba(255, 255, 255, 0.13);
+  --bg-hover: rgba(255, 255, 255, 0.04);
+  --bg-selected: rgba(255, 255, 255, 0.075);
+  --bg-track: rgba(255, 255, 255, 0.09);
+  /* The band: where a measurement usually is (rule 19). */
+  --bg-band: color-mix(in oklab, var(--fg-default) 8%, transparent);
+  /* The one solid button and the text on it. */
+  --bg-solid: oklch(0.9467 0.0027 var(--neutral-hue));
+  --fg-on-solid: oklch(0.1548 0.0021 var(--neutral-hue));
+  /* Text, strongest to quietest. */
+  --fg-default: oklch(0.9467 0.0027 var(--neutral-hue));
+  --fg-muted: oklch(0.7176 0.01 var(--neutral-hue));
+  --fg-subtle: oklch(0.6658 0.0117 var(--neutral-hue));
+  /* Lines: between areas, between rows, around a field you type in. */
+  --border-default: rgba(255, 255, 255, 0.085);
+  --border-subtle: rgba(255, 255, 255, 0.055);
+  --border-control: rgba(255, 255, 255, 0.16);
+  /* Chart bars. */
+  --mark: rgba(255, 255, 255, 0.2);
+  --mark-hover: rgba(255, 255, 255, 0.42);
+  /* Status. Colour only marks what needs a person, and never alone: an icon or a word says it too.
+     Red: what stopped. Green: once, the calm "Everything is running as usual" check. Blue: focus and links. */
+  --danger: #ff6166;
+  --success: #3ecf8e;
+  --accent: #5aa7ff;
+  /* Each status tint is mixed from its base, so a family follows the theme: -bg behind text,
+     -border around it, -mark for soft chart bars. */
+  --mix-bg: 10%;
+  --mix-line: 22%;
+  --mix-mark: 42%;
+  --danger-bg: color-mix(in oklab, var(--danger) var(--mix-bg), transparent);
+  --danger-border: color-mix(in oklab, var(--danger) var(--mix-line), transparent);
+  --danger-mark: color-mix(in oklab, var(--danger) var(--mix-mark), transparent);
+  /* Focus ring. */
+  --focus-color: var(--accent);
+  --focus-offset: 1px;
+  /* Switch. */
+  --switch-off: rgba(255, 255, 255, 0.1);
+  --switch-on: rgba(255, 255, 255, 0.4);
+  --switch-knob: oklch(0.9674 0.0013 var(--neutral-hue));
+  --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  /* Edges and shadows: a card in a panel, a raised control, a menu or dialog. */
+  --shadow-ring: 0 0 0 1px var(--border-default);
+  --shadow-raised: 0 0 0 1px var(--border-default), 0 1px 1px rgba(0, 0, 0, 0.4);
+  --shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 40px -8px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.4);
+  /* Search matches. */
+  --bg-highlight: color-mix(in oklab, var(--accent) var(--mix-line), transparent);
+  /* Behind a dialog. */
+  --bg-backdrop: rgba(0, 0, 0, 0.45);
+  /* The pressed option in a segmented control: a raised surface sitting on a fill. */
+  --segment-selected: oklch(0.2862 0.0054 var(--neutral-hue));
+
+  /* Corners grow with the thing, but slower: 2 marks and bars, 4 small boxes, 6 chips and small
+     buttons, 8 controls, 10 boxes inside a panel, 12 panels and dialogs. Nested corners: inner =
+     outer minus the gap. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-full: 999px;
+  /* Heights. Controls: 24 inside a field, 28 in dense editors, 32 the default, 36 menu items.
+     Rows: 32 for a header, 40 for a row, 48 for a row that carries two facts side by side. */
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --row-header: 32px;
+  --row: 40px;
+  --row-lg: 48px;
+  /* Type. 13 is body; 12 for facts beside it; 11 only on chart axes and key hints. Three weights. */
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 14px;
+  --text-xl: 17px;
+  --text-2xl: 21px;
+  --text-3xl: 24px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 550;
+  /* Tracking tightens as type grows; body text keeps the font's own spacing. */
+  --tracking-mono: -0.01em;
+  --tracking-title: -0.006em;
+  --tracking-heading: -0.014em;
+  --tracking-metric: -0.022em;
+  /* Motion: fast for hover and press, base for small moves, slow for panels, enter for data growing in.
+     Nothing moves on its own in the periphery. */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --duration-enter: 500ms;
+  /* Layers, lowest to highest. */
+  --layer-float: 10;
+  --layer-sheet: 20;
+  --layer-overlay: 30;
+  --layer-toast: 40;
+
+  color-scheme: dark;
+}
+
+:root.light {
+  --bg-sunken: oklch(0.9674 0.0013 var(--neutral-hue));
+  --bg-surface: #fff;
+  --bg-raised: #fff;
+  --bg-overlay: #fff;
+  --bg-fill: oklch(0.1708 0.0103 var(--neutral-hue) / 0.05);
+  --bg-fill-hover: oklch(0.1708 0.0103 var(--neutral-hue) / 0.08);
+  --bg-fill-active: oklch(0.1708 0.0103 var(--neutral-hue) / 0.11);
+  --bg-hover: oklch(0.1708 0.0103 var(--neutral-hue) / 0.028);
+  --bg-selected: oklch(0.1708 0.0103 var(--neutral-hue) / 0.055);
+  --bg-track: oklch(0.1708 0.0103 var(--neutral-hue) / 0.08);
+  --bg-solid: oklch(0.2103 0.0059 var(--neutral-hue));
+  --fg-on-solid: #fff;
+  --fg-default: oklch(0.2059 0.0059 var(--neutral-hue));
+  --fg-muted: oklch(0.4596 0.0129 var(--neutral-hue));
+  --fg-subtle: oklch(0.5169 0.014 var(--neutral-hue));
+  --border-default: oklch(0.1708 0.0103 var(--neutral-hue) / 0.09);
+  --border-subtle: oklch(0.1708 0.0103 var(--neutral-hue) / 0.06);
+  --border-control: oklch(0.1708 0.0103 var(--neutral-hue) / 0.14);
+  --mark: oklch(0.1708 0.0103 var(--neutral-hue) / 0.17);
+  --mark-hover: oklch(0.1708 0.0103 var(--neutral-hue) / 0.4);
+  --danger: #d5282f;
+  --success: #0f8a5a;
+  --accent: #0b6bdc;
+  --mix-bg: 5%;
+  --mix-line: 20%;
+  --mix-mark: 34%;
+  --focus-color: var(--accent);
+  --switch-off: oklch(0.1708 0.0103 var(--neutral-hue) / 0.13);
+  --switch-on: oklch(0.1708 0.0103 var(--neutral-hue) / 0.62);
+  --switch-knob: #fff;
+  --switch-knob-shadow: 0 1px 2px oklch(0.1708 0.0103 var(--neutral-hue) / 0.25);
+  --bg-backdrop: oklch(0.1708 0.0103 var(--neutral-hue) / 0.18);
+  --segment-selected: var(--bg-raised);
+  --shadow-raised: 0 0 0 1px var(--border-default), 0 1px 2px oklch(0.1708 0.0103 var(--neutral-hue) / 0.05);
+  --shadow-overlay: 0 0 0 1px oklch(0.1708 0.0103 var(--neutral-hue) / 0.08), 0 16px 40px -10px oklch(0.1708 0.0103 var(--neutral-hue) / 0.22), 0 4px 10px oklch(0.1708 0.0103 var(--neutral-hue) / 0.06);
+
+  color-scheme: light;
+}

@@ -1,193 +1,80 @@
-/* HSL Color System for Kanchi */
-
+/*
+ * The colour names Kanchi's components used before the new look, now pointing at the tokens in
+ * tokens.css. New code uses the tokens directly; these keep older components consistent until
+ * they move over. Nothing here holds a value of its own.
+ *
+ * Rule 7 of the design: colour means a person has to act. So success, info, retry and the
+ * other states that need nobody are neutral greys here; only error keeps a hue (red). There is
+ * no amber or yellow: warnings get contrast (the strongest text colour), not a hue.
+ */
 :root {
-  /* === Neutral Colors === */
-  /* Backgrounds - Dark to light progression */
-  --bg-base: hsl(0, 0%, 2%);
-  --bg-surface: hsl(0, 0%, 3%);
-  --bg-raised: hsl(0, 0%, 4.5%);
-  
-  /* Text - Light to dark progression */
-  --text-primary: hsl(0, 0%, 90%);
-  --text-secondary: hsl(0, 0%, 70%);
-  --text-muted: hsl(0, 0%, 50%);
-  --text-disabled: hsl(0, 0%, 35%);
-  
-  /* Borders & Highlights */
-  --border: hsl(0, 0%, 17%);
-  --border-subtle: hsl(0, 0%, 7%);
-  --highlight: hsl(0, 0%, 77%);
+  /* Surfaces */
+  --bg-base: var(--bg-sunken);
+  --bg-hover-subtle: var(--bg-hover);
+  --bg-active: var(--bg-fill-active);
 
-  
-  /* === Interactive States === */
-  /* Hover states - lighter in dark mode for elevation */
-  --bg-hover: hsl(0, 0%, 12%);
-  --bg-hover-subtle: hsl(0, 0%, 8%);
-  --bg-active: hsl(0, 0%, 15%);
-  --bg-selected: hsl(0, 0%, 10%);
+  /* Text */
+  --text-primary: var(--fg-default);
+  --text-secondary: var(--fg-muted);
+  --text-muted: var(--fg-subtle);
+  --text-disabled: color-mix(in oklab, var(--fg-subtle) 60%, transparent);
 
-  /* === Brand Colors === */
-  /* Modern green-turquoise (more on the green side) */
-  --primary: hsl(158, 70%, 45%);
-  --primary-hover: hsl(158, 70%, 40%);
-  --primary-bg: hsl(158, 70%, 8%);
-  --primary-border: hsl(158, 70%, 20%);
-  
-  /* === Semantic Status Colors === */
-  /* Success - Emerald Green */
-  --status-success: hsl(158, 64%, 52%);
-  --status-success-bg: hsl(158, 94%, 7%);
-  --status-success-hover: hsl(158,100%,13%);
-  --status-success-border: hsl(158, 64%, 20%);
-  
-  /* Error - Rose Red */
-  --status-error: hsl(347, 77%, 60%);
-  --status-error-bg: hsl(347, 77%, 12%);
-  --status-error-hover: hsl(347, 77%, 13%);
-  --status-error-border: hsl(347, 77%, 25%);
-  
-  /* Warning - Yellow-Amber */
-  --status-warning: hsl(45, 85%, 65%);
-  --status-warning-bg: hsl(45, 85%, 15%);
-  --status-warning-hover: hsl(45, 85%, 18%);
-  --status-warning-border: hsl(45, 85%, 25%);
-  
-  /* Info - Sky Blue */
-  --status-info: hsl(199, 89%, 58%);
-  --status-info-bg: hsl(199, 89%, 15%);
-  --status-info-hover: hsl(199, 89%, 18%);
-  --status-info-border: hsl(199, 89%, 25%);
-  
-  /* Retry - Orange */
-  --status-retry: hsl(24, 95%, 58%);
-  --status-retry-bg: hsl(24, 95%, 15%);
-  --status-retry-hover: hsl(24, 95%, 18%);
-  --status-retry-border: hsl(24, 95%, 25%);
-  
-  /* Neutral - Slate */
-  --status-neutral: hsl(215, 20%, 65%);
-  --status-neutral-bg: hsl(215, 20%, 15%);
-  --status-neutral-hover: hsl(215, 20%, 18%);
-  --status-neutral-border: hsl(215, 20%, 25%);
-  
-  /* Special - Violet */
-  --status-special: hsl(263, 70%, 65%);
-  --status-special-bg: hsl(263, 70%, 15%);
-  --status-special-hover: hsl(263, 70%, 15%);
-  --status-special-border: hsl(263, 70%, 25%);
-  
-  /* === Shadows (Dark Mode) === */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  /* Lines */
+  --border: var(--border-default);
+  --highlight: var(--border-control);
+
+  /* What used to be the green brand colour: the strongest neutral. Focus rings use --accent. */
+  --primary: var(--fg-default);
+  --primary-hover: var(--fg-muted);
+  --primary-bg: var(--bg-fill);
+  --primary-border: var(--border-control);
+
+  /* Needs a person: red, with its tints. */
+  --status-error: var(--danger);
+  --status-error-bg: var(--danger-bg);
+  --status-error-border: var(--danger-border);
+  --status-error-hover: color-mix(in oklab, var(--danger) calc(var(--mix-bg) + 5%), transparent);
+
+  /* Worth reading, but nobody has to act: contrast, no hue. */
+  --status-warning: var(--fg-default);
+  --status-warning-bg: var(--bg-fill);
+  --status-warning-border: var(--border-control);
+  --status-warning-hover: var(--bg-fill-hover);
+
+  /* Normal states: neutral. */
+  --status-success: var(--fg-muted);
+  --status-success-bg: var(--bg-fill);
+  --status-success-border: var(--border-default);
+  --status-success-hover: var(--bg-fill-hover);
+
+  --status-info: var(--fg-muted);
+  --status-info-bg: var(--bg-fill);
+  --status-info-border: var(--border-default);
+  --status-info-hover: var(--bg-fill-hover);
+
+  --status-retry: var(--fg-muted);
+  --status-retry-bg: var(--bg-fill);
+  --status-retry-border: var(--border-default);
+  --status-retry-hover: var(--bg-fill-hover);
+
+  --status-neutral: var(--fg-subtle);
+  --status-neutral-bg: var(--bg-fill);
+  --status-neutral-border: var(--border-default);
+  --status-neutral-hover: var(--bg-fill-hover);
+
+  --status-special: var(--fg-muted);
+  --status-special-bg: var(--bg-fill);
+  --status-special-border: var(--border-default);
+  --status-special-hover: var(--bg-fill-hover);
+
+  /* Shadows */
+  --shadow-sm: var(--shadow-ring);
+  --shadow: var(--shadow-raised);
+  --shadow-md: var(--shadow-raised);
+  --shadow-lg: var(--shadow-overlay);
 }
 
-/* Light Mode */
-.light {
-  /* === Neutral Colors === */
-  /* Backgrounds - Light to dark progression */
-  --bg-base: hsl(0, 0%, 97%);
-  --bg-surface: hsl(0, 0%, 100%);
-  --bg-raised: hsl(0, 0%, 96%);
-  
-  /* Text - Dark to light progression */
-  --text-primary: hsl(0, 0%, 15%);
-  --text-secondary: hsl(0, 0%, 32%);
-  --text-muted: hsl(0, 0%, 41%);
-  --text-disabled: hsl(0, 0%, 64%);
-  
-  /* Borders & Highlights */
-  --border: hsl(0, 0%, 85%);
-  --border-subtle: hsl(0, 0%, 88%);
-  --highlight: hsl(0, 0%, 55%);
-  
-  /* === Interactive States === */
-  /* Hover states - darker in light mode for depth */
-  --bg-hover: hsl(0, 0%, 92%);
-  --bg-hover-subtle: hsl(0, 0%, 97%);
-  --bg-active: hsl(0, 0%, 82%);
-  --bg-selected: hsl(0, 0%, 87%);
-
-  /* === Brand Colors === */
-  /* Modern green-turquoise (more on the green side) */
-  --primary: hsl(158, 70%, 35%);
-  --primary-hover: hsl(158, 70%, 30%);
-  --primary-bg: hsl(158, 70%, 92%);
-  --primary-border: hsl(158, 70%, 75%);
-  
-  /* === Semantic Status Colors (adjusted for light mode) === */
-  /* Success - Emerald Green */
-  --status-success: hsl(158, 64%, 28%);
-  --status-success-bg: hsl(158, 64%, 96%);
-  --status-success-hover: hsl(158, 64%, 92%);
-  --status-success-border: hsl(158, 64%, 75%);
-  
-  /* Error - Rose Red */
-  --status-error: hsl(347, 77%, 40%);
-  --status-error-bg: hsl(347, 77%, 96%);
-  --status-error-hover: hsl(347, 77%, 92%);
-  --status-error-border: hsl(347, 77%, 75%);
-  
-  /* Warning - Yellow-Amber */
-  --status-warning: hsl(39, 90%, 28%);
-  --status-warning-bg: hsl(39, 90%, 96%);
-  --status-warning-hover: hsl(39, 90%, 92%);
-  --status-warning-border: hsl(45, 85%, 75%);
-  
-  /* Info - Sky Blue */
-  --status-info: hsl(199, 89%, 33%);
-  --status-info-bg: hsl(199, 89%, 96%);
-  --status-info-hover: hsl(199, 89%, 92%);
-  --status-info-border: hsl(199, 89%, 75%);
-  
-  /* Retry - Orange */
-  --status-retry: hsl(24, 95%, 33%);
-  --status-retry-bg: hsl(24, 95%, 96%);
-  --status-retry-hover: hsl(24, 95%, 92%);
-  --status-retry-border: hsl(24, 95%, 75%);
-  
-  /* Neutral - Slate */
-  --status-neutral: hsl(215, 20%, 40%);
-  --status-neutral-bg: hsl(215, 20%, 96%);
-  --status-neutral-hover: hsl(215, 20%, 92%);
-  --status-neutral-border: hsl(215, 20%, 75%);
-  
-  /* Special - Violet */
-  --status-special: hsl(263, 70%, 42%);
-  --status-special-bg: hsl(263, 70%, 96%);
-  --status-special-hover: hsl(263, 70%, 92%);
-  --status-special-border: hsl(263, 70%, 75%);
-  
-  /* === Shadows (Light Mode) === */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow: 0 2px 4px 0 rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 6px 10px -2px rgba(0, 0, 0, 0.08), 0 3px 5px -3px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 15px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.10);
-}
-
-/* Gradient overlays for depth */
-:root {
-  --gradient-subtle: linear-gradient(
-    to bottom,
-    hsla(0, 0%, 18%, 0.05),
-    hsla(0, 0%, 3%, 0)
-  );
-
-  --gradient-surface: linear-gradient(
-    135deg,
-    var(--bg-surface),
-    var(--bg-base)
-  );
-}
-
-/* Text selection highlighting with primary color */
 ::selection {
-  background-color: var(--primary);
-  color: white;
-}
-
-::-moz-selection {
-  background-color: var(--primary);
-  color: white;
+  background-color: var(--bg-highlight);
+  color: var(--fg-default);
 }
