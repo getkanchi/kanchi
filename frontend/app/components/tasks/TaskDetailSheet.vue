@@ -1,379 +1,20 @@
-<template>
-  <Sheet
-    :open="isOpen"
-    @update:open="handleClose"
-  >
-    <SheetContent
-      side="right"
-      class="w-[800px] max-w-[95vw] p-0 border-l border-border-subtle bg-background-base"
-      :aria-describedby="undefined"
-    >
-      <SheetTitle class="sr-only">
-        {{ task ? (task.human_readable_name || task.name) : 'Task type' }}
-      </SheetTitle>
-      <div
-        v-if="task"
-        class="h-full flex flex-col"
-      >
-        <!-- Header -->
-        <div class="flex items-start justify-between p-5 border-b border-border-subtle bg-background-surface">
-          <div class="flex-1 min-w-0 pr-4">
-            <!-- Edit mode: human readable name -->
-            <div
-              v-if="isEditing"
-              class="mb-2"
-            >
-              <label class="text-[10px] font-mono text-text-muted uppercase tracking-wider mb-1 block">Display Name</label>
-              <input
-                v-model="editForm.human_readable_name"
-                type="text"
-                class="w-full px-2 py-1 text-sm font-mono bg-background-base border border-border-subtle rounded text-text-primary focus:outline-none focus:border-primary"
-                placeholder="Task display name"
-              >
-            </div>
-            <h2
-              v-else
-              class="text-base font-mono font-semibold text-text-primary mb-1 truncate"
-              :title="task.human_readable_name || task.name"
-            >
-              {{ task.human_readable_name || task.name }}
-            </h2>
-
-            <!-- Edit mode: description -->
-            <div
-              v-if="isEditing"
-              class="mb-2"
-            >
-              <label class="text-[10px] font-mono text-text-muted uppercase tracking-wider mb-1 block">Description</label>
-              <textarea
-                v-model="editForm.description"
-                rows="2"
-                class="w-full px-2 py-1 text-xs bg-background-base border border-border-subtle rounded text-text-secondary leading-relaxed focus:outline-none focus:border-primary resize-none"
-                placeholder="Task description"
-              />
-            </div>
-            <p
-              v-else-if="task.description"
-              class="text-xs text-text-secondary leading-relaxed mb-2"
-            >
-              {{ task.description }}
-            </p>
-
-            <!-- Edit mode: tags -->
-            <div
-              v-if="isEditing"
-              class="mb-2"
-            >
-              <label class="text-[10px] font-mono text-text-muted uppercase tracking-wider mb-1 block">Tags</label>
-              <div class="flex flex-wrap gap-1.5 mb-2">
-                <Tag
-                  v-for="(tag, index) in editForm.tags"
-                  :key="index"
-                  size="xs"
-                  colored
-                  :text="tag"
-                  removable
-                  @remove="removeTag(index)"
-                >
-                  {{ tag }}
-                </Tag>
-              </div>
-              <div class="flex gap-2">
-                <input
-                  v-model="newTag"
-                  type="text"
-                  class="flex-1 px-2 py-1 text-xs font-mono bg-background-base border border-border-subtle rounded text-text-primary focus:outline-none focus:border-primary"
-                  placeholder="Add tag..."
-                  @keyup.enter="addTag"
-                >
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="text-xs"
-                  @click="addTag"
-                >
-                  Add
-                </Button>
-              </div>
-            </div>
-            <div
-              v-else-if="task.tags && task.tags.length > 0"
-              class="flex flex-wrap gap-1.5"
-            >
-              <Tag
-                v-for="tag in task.tags"
-                :key="tag"
-                size="xs"
-                colored
-                :text="tag"
-              >
-                {{ tag }}
-              </Tag>
-            </div>
-
-            <!-- Edit mode: action buttons -->
-            <div
-              v-if="isEditing"
-              class="flex gap-2 mt-3"
-            >
-              <Button
-                :disabled="isSaving"
-                variant="primary"
-                size="sm"
-                @click="saveChanges"
-              >
-                {{ isSaving ? 'Saving...' : 'Save' }}
-              </Button>
-              <Button
-                :disabled="isSaving"
-                variant="outline"
-                size="sm"
-                @click="cancelEdit"
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-          <div class="flex gap-1">
-            <IconButton
-              v-if="!isEditing"
-              :icon="Pencil"
-              size="sm"
-              @click="startEdit"
-            />
-            <IconButton
-              :icon="X"
-              size="sm"
-              variant="ghost"
-              @click="handleClose"
-            />
-          </div>
-        </div>
-
-        <!-- Content -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-4">
-          <!-- Stats Grid -->
-          <div class="grid grid-cols-2 gap-3">
-            <!-- 24H Stats -->
-            <div class="bg-background-surface border border-border-subtle rounded-lg p-3">
-              <div class="text-[10px] font-mono font-bold text-text-muted uppercase tracking-wider mb-3">
-                24H Activity
-              </div>
-              <div
-                v-if="stats"
-                class="grid grid-cols-2 gap-3"
-              >
-                <div>
-                  <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                    Exec
-                  </div>
-                  <div class="text-xl font-mono font-bold text-text-primary">
-                    {{ stats.total_executions }}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                    Success
-                  </div>
-                  <div class="text-xl font-mono font-bold text-status-success">
-                    {{ calculateSuccessRate(stats) }}%
-                  </div>
-                </div>
-                <div>
-                  <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                    Failed
-                  </div>
-                  <div class="text-xl font-mono font-bold text-status-error">
-                    {{ stats.failed }}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                    Avg Time
-                  </div>
-                  <div class="text-xl font-mono font-bold text-text-primary">
-                    {{ formatRuntime(stats.avg_runtime) }}
-                  </div>
-                </div>
-              </div>
-              <div
-                v-else
-                class="h-24 bg-background-base animate-pulse rounded"
-              />
-            </div>
-
-            <!-- 7D Trend -->
-            <div class="bg-background-surface border border-border-subtle rounded-lg p-3">
-              <div class="text-[10px] font-mono font-bold text-text-muted uppercase tracking-wider mb-3">
-                7-Day Trend
-              </div>
-              <div
-                v-if="trend"
-                class="space-y-2"
-              >
-                <div>
-                  <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                    Total Exec
-                  </div>
-                  <div class="text-xl font-mono font-bold text-text-primary">
-                    {{ trend.total_executions }}
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                      Avg Success
-                    </div>
-                    <div class="text-lg font-mono font-bold text-status-success">
-                      {{ trend.avg_success_rate }}%
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-text-muted uppercase tracking-wide mb-0.5">
-                      Avg Time
-                    </div>
-                    <div class="text-lg font-mono font-bold text-text-primary">
-                      {{ formatRuntime(trend.avg_runtime) }}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div
-                v-else
-                class="h-24 bg-background-base animate-pulse rounded"
-              />
-            </div>
-          </div>
-
-          <!-- Failures Section (Compact) -->
-          <div
-            v-if="failures && failures.length > 0"
-            class="bg-status-error-bg border border-status-error-border rounded-lg p-2.5"
-          >
-            <div class="flex items-center justify-between mb-2">
-              <div class="flex items-center gap-1.5">
-                <AlertTriangle class="h-3.5 w-3.5 text-status-error" />
-                <h3 class="text-[10px] font-mono font-bold text-status-error uppercase tracking-wider">
-                  Failures (24H)
-                </h3>
-                <Badge
-                  variant="destructive"
-                  class="text-[10px] px-1 py-0"
-                >
-                  {{ failures.length }}
-                </Badge>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="text-[10px] text-status-error hover:text-status-error font-mono h-auto py-0 px-2"
-                @click="failuresExpanded = !failuresExpanded"
-              >
-                {{ failuresExpanded ? 'Hide' : 'Show' }}
-              </Button>
-            </div>
-
-            <!-- Collapsed: Show only count and last error -->
-            <div
-              v-if="!failuresExpanded"
-              class="text-[11px] text-status-error font-mono"
-            >
-              Last: {{ new Date(failures[0]!.timestamp).toLocaleTimeString() }}
-            </div>
-
-            <!-- Expanded: Show failure cards -->
-            <div
-              v-else
-              class="space-y-1.5"
-            >
-              <FailureCard
-                v-for="failure in (showAllFailures ? failures : failures.slice(0, 3))"
-                :key="failure.task_id"
-                :failure="failure"
-                @rerun="handleRerunFailure"
-              />
-
-              <Button
-                v-if="failures.length > 3 && !showAllFailures"
-                variant="outline"
-                size="sm"
-                class="w-full text-[10px] text-status-error hover:text-status-error border-status-error-border hover:bg-status-error-hover font-mono"
-                @click="showAllFailures = true"
-              >
-                Show {{ failures.length - 3 }} more →
-              </Button>
-            </div>
-          </div>
-
-          <!-- Frequency Timeline -->
-          <div class="bg-background-surface border border-border-subtle rounded-lg p-3">
-            <div class="text-[10px] font-mono font-bold text-text-muted uppercase tracking-wider mb-3">
-              24H Frequency
-            </div>
-            <TaskFrequencyTimeline
-              v-if="timeline && timeline.buckets"
-              :buckets="timeline.buckets"
-            />
-            <div
-              v-else
-              class="h-16 bg-background-base animate-pulse rounded"
-            />
-          </div>
-
-          <!-- Metadata -->
-          <div class="bg-background-surface border border-border-subtle rounded-lg p-3">
-            <div class="text-[10px] font-mono font-bold text-text-muted uppercase tracking-wider mb-2">
-              Metadata
-            </div>
-            <div class="space-y-1.5 text-xs font-mono">
-              <div class="flex justify-between items-center gap-4 py-1">
-                <span class="shrink-0 text-text-muted">Task Name</span>
-                <span class="min-w-0 text-right text-text-primary font-medium [overflow-wrap:anywhere]">{{ task.name }}</span>
-              </div>
-              <div class="flex justify-between items-center py-1 border-t border-border-subtle">
-                <span class="text-text-muted">First Seen</span>
-                <span class="text-text-secondary">{{ formatDate(task.first_seen) }}</span>
-              </div>
-              <div class="flex justify-between items-center py-1 border-t border-border-subtle">
-                <span class="text-text-muted">Last Seen</span>
-                <span class="text-text-secondary">{{ formatDate(task.last_seen) }}</span>
-              </div>
-              <div class="flex justify-between items-center py-1 border-t border-border-subtle">
-                <span class="text-text-muted">Updated</span>
-                <span class="text-text-secondary">{{ formatDate(task.updated_at) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </SheetContent>
-  </Sheet>
-
-  <RerunReviewDrawer
-    v-model:open="rerunDialogOpen"
-    :task-ids="currentRerunTaskId ? [currentRerunTaskId] : []"
-    :tasks="currentRerunTask ? [currentRerunTask] : []"
-    :preflight="rerunPreflight"
-    :is-loading="taskActionsStore.isCreating && !!currentRerunTaskId"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="handleRerunPreflight"
-    @submitted="handleRerunSubmitted"
-    @cancel="handleRerunCancel"
-  />
-</template>
-
 <script setup lang="ts">
+/**
+ * One task type, over the task types list: its name and notes, its last 24 hours and 7 days,
+ * its failures of the last 24 hours (each with Rerun and a link to the run), and when Kanchi saw
+ * it. Kanchi counts; whether to rerun is the developer's call.
+ */
 import { ref, watch, computed } from 'vue'
-import { Pencil, AlertTriangle, X } from 'lucide-vue-next'
+import { ArrowUpRight, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import { Sheet, SheetContent, SheetTitle } from '~/components/ui/sheet'
 import { Button } from '~/components/ui/button'
+import { Input } from '~/components/ui/input'
+import { Textarea } from '~/components/ui/textarea'
 import TaskFrequencyTimeline from './TaskFrequencyTimeline.vue'
 import Tag from '~/components/common/Tag.vue'
-import { Badge } from '~/components/ui/badge'
-import IconButton from '~/components/common/IconButton.vue'
-import FailureCard from '~/components/FailureCard.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { RerunPreflightResponse, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent } from '~/services/apiClient'
+import type { RerunPreflightResponse, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent, TaskTrendSummary } from '~/services/apiClient'
+import { formatFullTime, formatRowTime, formatRuntime, splitModule } from '~/utils/taskFormat'
 
 interface Props {
   isOpen: boolean
@@ -390,10 +31,12 @@ const apiService = useApiService()
 
 const stats = ref<TaskRegistryStats | null>(null)
 const timeline = ref<TaskTimelineResponse | null>(null)
-const trend = ref<any | null>(null)
+const trend = ref<TaskTrendSummary | null>(null)
 const failures = ref<TaskEvent[]>([])
-const failuresExpanded = ref(true)
+const loaded = ref(false)
 const showAllFailures = ref(false)
+
+const name = computed(() => splitModule(props.task?.name))
 
 // Rerun dialog state
 const currentRerunTaskId = ref<string | null>(null)
@@ -414,18 +57,14 @@ const editForm = ref<TaskRegistryUpdate>({
   tags: null,
 })
 
-watch(() => props.task, async (newTask) => {
-  if (newTask) {
-    await loadTaskData(newTask)
-  }
+watch(() => props.task?.name, async () => {
+  if (props.task) await loadTaskData(props.task)
 }, { immediate: true })
 
 // Reload data when environment changes
 const environmentStore = useEnvironmentStore()
 watch(() => environmentStore.activeEnvironment, async () => {
-  if (props.task) {
-    await loadTaskData(props.task)
-  }
+  if (props.task) await loadTaskData(props.task)
 })
 
 async function loadTaskData(task: TaskRegistryResponse) {
@@ -433,22 +72,38 @@ async function loadTaskData(task: TaskRegistryResponse) {
   timeline.value = null
   trend.value = null
   failures.value = []
+  loaded.value = false
   isEditing.value = false
-  failuresExpanded.value = true
   showAllFailures.value = false
 
   const [statsData, timelineData, trendData, failuresData] = await Promise.all([
     taskRegistryStore.fetchTaskStats(task.name, 24),
     taskRegistryStore.fetchTaskTimeline(task.name, 24, 60),
     taskRegistryStore.fetchTrend(task.name, 7),
-    apiService.getTaskFailures(task.name, 24, 10),
+    apiService.getTaskFailures(task.name, 24, 10).catch(() => [] as TaskEvent[]),
   ])
 
   stats.value = statsData
   timeline.value = timelineData
   trend.value = trendData
   failures.value = failuresData
+  loaded.value = true
 }
+
+/** The last 24 hours as numbers; a share only when there were runs to share. */
+const dayNumbers = computed(() => {
+  const s = stats.value
+  if (!s) return []
+  const rate = s.total_executions ? `${Math.round((s.succeeded / s.total_executions) * 100)}%` : ''
+  return [
+    { label: 'Runs', value: s.total_executions.toLocaleString(), red: false },
+    { label: 'Failed', value: s.failed.toLocaleString(), red: s.failed > 0 },
+    { label: 'Succeeded', value: rate || '—', red: false },
+    { label: 'Avg runtime', value: formatRuntime(s.avg_runtime) || '—', red: false },
+  ]
+})
+
+const shownFailures = computed(() => showAllFailures.value ? failures.value : failures.value.slice(0, 5))
 
 function handleClose() {
   isEditing.value = false
@@ -457,7 +112,6 @@ function handleClose() {
 
 function startEdit() {
   if (!props.task) return
-
   isEditing.value = true
   editForm.value = {
     human_readable_name: props.task.human_readable_name || '',
@@ -480,19 +134,15 @@ function addTag() {
 }
 
 function removeTag(index: number) {
-  if (editForm.value.tags) {
-    editForm.value.tags.splice(index, 1)
-  }
+  if (editForm.value.tags) editForm.value.tags.splice(index, 1)
 }
 
 async function saveChanges() {
   if (!props.task || isSaving.value) return
-
   isSaving.value = true
   try {
     const updated = await taskRegistryStore.updateTask(props.task.name, editForm.value)
     if (updated) {
-      // Emit event to parent to update the task prop
       emit('update', updated)
       isEditing.value = false
       newTag.value = ''
@@ -502,28 +152,6 @@ async function saveChanges() {
   } finally {
     isSaving.value = false
   }
-}
-
-function calculateSuccessRate(stats: TaskRegistryStats) {
-  if (!stats || stats.total_executions === 0) return 0
-  return Math.round((stats.succeeded / stats.total_executions) * 100)
-}
-
-function formatRuntime(runtime: number | null | undefined) {
-  if (!runtime) return '-'
-  if (runtime < 1) return `${Math.round(runtime * 1000)}ms`
-  return `${runtime.toFixed(2)}s`
-}
-
-function formatDate(dateStr: string) {
-  const date = new Date(dateStr)
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function handleRerunFailure(taskId: string) {
@@ -548,3 +176,329 @@ function handleRerunCancel() {
   rerunPreflight.value = null
 }
 </script>
+
+<template>
+  <Sheet
+    :open="isOpen"
+    @update:open="handleClose"
+  >
+    <SheetContent
+      side="right"
+      class="w-full max-w-[560px] overflow-y-auto p-0 [&>button.absolute]:hidden"
+      :aria-describedby="undefined"
+    >
+      <SheetTitle class="sr-only">
+        {{ task ? (task.human_readable_name || task.name) : 'Task type' }}
+      </SheetTitle>
+      <div
+        v-if="task"
+        class="flex min-h-full flex-col"
+        data-testid="task-type-sheet"
+      >
+        <header class="px-6 pb-5 pt-4">
+          <div class="flex items-center justify-end gap-1">
+            <Button
+              v-if="!isEditing"
+              variant="ghost"
+              size="sm"
+              @click="startEdit"
+            >
+              <Pencil />
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Close"
+              @click="handleClose"
+            >
+              <X />
+            </Button>
+          </div>
+
+          <form
+            v-if="isEditing"
+            class="mt-1 space-y-3"
+            @submit.prevent="saveChanges"
+          >
+            <label class="block space-y-1">
+              <span class="text-sm text-fg-muted">Display name</span>
+              <Input
+                v-model="editForm.human_readable_name as string"
+                :placeholder="name.short"
+              />
+            </label>
+            <label class="block space-y-1">
+              <span class="text-sm text-fg-muted">Description</span>
+              <Textarea
+                v-model="editForm.description as string"
+                rows="2"
+                placeholder="What this task does"
+              />
+            </label>
+            <div class="space-y-1">
+              <span class="text-sm text-fg-muted">Tags</span>
+              <div
+                v-if="editForm.tags?.length"
+                class="flex flex-wrap gap-1.5"
+              >
+                <Tag
+                  v-for="(tag, index) in editForm.tags"
+                  :key="tag"
+                  removable
+                  @remove="removeTag(index)"
+                >
+                  {{ tag }}
+                </Tag>
+              </div>
+              <div class="flex gap-2">
+                <Input
+                  v-model="newTag"
+                  placeholder="Add a tag"
+                  aria-label="New tag"
+                  @keydown.enter.prevent="addTag"
+                />
+                <Button
+                  type="button"
+                  @click="addTag"
+                >
+                  Add
+                </Button>
+              </div>
+            </div>
+            <div class="flex gap-2 pt-1">
+              <Button
+                type="submit"
+                variant="primary"
+                :disabled="isSaving"
+              >
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                :disabled="isSaving"
+                @click="cancelEdit"
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+
+          <template v-else>
+            <h2 class="mt-1 break-words text-xl font-semibold tracking-heading text-fg">
+              {{ task.human_readable_name || name.short }}
+            </h2>
+            <p class="mt-0.5 break-all font-mono text-xs tracking-mono text-fg-subtle">
+              {{ task.name }}
+            </p>
+            <p
+              v-if="task.description"
+              class="mt-2 text-sm text-fg-muted"
+            >
+              {{ task.description }}
+            </p>
+            <div
+              v-if="task.tags?.length"
+              class="mt-3 flex flex-wrap gap-1.5"
+            >
+              <Tag
+                v-for="tag in task.tags"
+                :key="tag"
+              >
+                {{ tag }}
+              </Tag>
+            </div>
+          </template>
+        </header>
+
+        <div class="flex-1 space-y-8 border-t border-line-subtle px-6 pb-8 pt-5">
+          <section aria-labelledby="type-day">
+            <h3
+              id="type-day"
+              class="mb-3 text-sm font-medium text-fg"
+            >
+              Last 24 hours
+            </h3>
+            <p
+              v-if="!loaded"
+              class="text-sm text-fg-subtle"
+            >
+              Loading…
+            </p>
+            <template v-else>
+              <dl
+                v-if="dayNumbers.length"
+                class="mb-4 grid grid-cols-4 gap-3"
+              >
+                <div
+                  v-for="item in dayNumbers"
+                  :key="item.label"
+                >
+                  <dt class="text-xs text-fg-subtle">
+                    {{ item.label }}
+                  </dt>
+                  <dd
+                    class="mt-0.5 text-lg font-semibold tabular-nums"
+                    :class="item.red ? 'text-danger' : 'text-fg'"
+                  >
+                    {{ item.value }}
+                  </dd>
+                </div>
+              </dl>
+              <p
+                v-else
+                class="mb-4 text-sm text-fg-muted"
+              >
+                Kanchi could not load the counts for this task.
+              </p>
+              <TaskFrequencyTimeline
+                v-if="timeline?.buckets"
+                :buckets="timeline.buckets"
+              />
+            </template>
+          </section>
+
+          <section
+            v-if="failures.length"
+            aria-labelledby="type-failures"
+          >
+            <h3
+              id="type-failures"
+              class="mb-2 text-sm font-medium text-fg"
+            >
+              Failures in the last 24 hours
+            </h3>
+            <ul>
+              <li
+                v-for="failure in shownFailures"
+                :key="failure.task_id"
+                class="flex items-center gap-3 border-t border-line-subtle py-2 text-sm first:border-t-0"
+              >
+                <span class="w-[72px] shrink-0 tabular-nums text-fg-subtle">{{ formatRowTime(failure.timestamp) }}</span>
+                <span
+                  class="min-w-0 flex-1 truncate font-mono text-xs tracking-mono text-fg"
+                  :title="failure.exception || ''"
+                >{{ failure.exception || 'No exception reported' }}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  @click="handleRerunFailure(failure.task_id)"
+                >
+                  <RotateCcw />
+                  Rerun
+                </Button>
+                <Button
+                  as-child
+                  size="icon"
+                  variant="ghost"
+                >
+                  <NuxtLink
+                    :to="`/tasks/${failure.task_id}`"
+                    :aria-label="`Open the run from ${formatRowTime(failure.timestamp)}`"
+                  >
+                    <ArrowUpRight />
+                  </NuxtLink>
+                </Button>
+              </li>
+            </ul>
+            <Button
+              v-if="failures.length > 5 && !showAllFailures"
+              variant="ghost"
+              size="sm"
+              class="mt-1"
+              @click="showAllFailures = true"
+            >
+              Show {{ failures.length - 5 }} more
+            </Button>
+            <p
+              v-if="failures.length >= 10 && showAllFailures"
+              class="mt-1 text-xs text-fg-subtle"
+            >
+              The latest 10 failures.
+            </p>
+          </section>
+
+          <section
+            v-if="trend"
+            aria-labelledby="type-week"
+          >
+            <h3
+              id="type-week"
+              class="mb-3 text-sm font-medium text-fg"
+            >
+              Last 7 days
+            </h3>
+            <dl class="grid grid-cols-4 gap-3">
+              <div>
+                <dt class="text-xs text-fg-subtle">
+                  Runs
+                </dt>
+                <dd class="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {{ trend.total_executions.toLocaleString() }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-fg-subtle">
+                  Succeeded
+                </dt>
+                <dd class="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {{ trend.total_executions ? `${Math.round(trend.avg_success_rate)}%` : '—' }}
+                </dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-xs text-fg-subtle">
+                  Avg runtime
+                </dt>
+                <dd class="mt-0.5 text-lg font-semibold tabular-nums text-fg">
+                  {{ formatRuntime(trend.avg_runtime) || '—' }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section aria-labelledby="type-seen">
+            <h3
+              id="type-seen"
+              class="mb-2.5 text-sm font-medium text-fg"
+            >
+              Seen
+            </h3>
+            <dl class="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+              <dt class="text-fg-subtle">
+                First
+              </dt>
+              <dd class="tabular-nums text-fg-muted">
+                {{ formatFullTime(task.first_seen) }}
+              </dd>
+              <dt class="text-fg-subtle">
+                Last
+              </dt>
+              <dd class="tabular-nums text-fg-muted">
+                {{ formatFullTime(task.last_seen) }}
+              </dd>
+              <dt class="text-fg-subtle">
+                Edited
+              </dt>
+              <dd class="tabular-nums text-fg-muted">
+                {{ formatFullTime(task.updated_at) }}
+              </dd>
+            </dl>
+          </section>
+        </div>
+      </div>
+    </SheetContent>
+  </Sheet>
+
+  <RerunReviewDrawer
+    v-model:open="rerunDialogOpen"
+    :task-ids="currentRerunTaskId ? [currentRerunTaskId] : []"
+    :tasks="currentRerunTask ? [currentRerunTask] : []"
+    :preflight="rerunPreflight"
+    :is-loading="taskActionsStore.isCreating && !!currentRerunTaskId"
+    :is-preflighting="taskActionsStore.isPreflighting"
+    @preflight="handleRerunPreflight"
+    @submitted="handleRerunSubmitted"
+    @cancel="handleRerunCancel"
+  />
+</template>
