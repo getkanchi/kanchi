@@ -14,6 +14,9 @@ export const navItems: NavItem[] = [
   { label: 'Settings', path: '/settings/workspace', icon: 'settings' },
 ]
 
+/** Where the live task list is; a run page leads back to it. */
+export const taskListPath = '/'
+
 export function isActivePath(current: string, path: string) {
   if (path === '/') return current === '/'
   const section = path.split('/').slice(0, 2).join('/')

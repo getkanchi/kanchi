@@ -11,6 +11,7 @@ import { Button } from '~/components/ui/button'
 import TaskStatus from '~/components/TaskStatus.vue'
 import CopyButton from '~/components/CopyButton.vue'
 import PythonValueViewer from '~/components/PythonValueViewer.vue'
+import RunHistory from '~/components/tasks/RunHistory.vue'
 import { formatRuntime, formatShortTime, splitTaskName } from '~/utils/taskFormat'
 
 const props = defineProps<{ task: TaskEvent }>()
@@ -26,12 +27,6 @@ const errorLine = computed(() => {
 })
 const hasResult = computed(() => props.task.result !== undefined && props.task.result !== null && props.task.result !== '')
 const resultText = computed(() => typeof props.task.result === 'string' ? props.task.result : JSON.stringify(props.task.result, null, 2))
-
-/** The latest rerun of this run, newest last in rerun_by. */
-const lastRerun = computed(() => {
-  const reruns = props.task.rerun_by || []
-  return reruns.length ? reruns[reruns.length - 1]! : null
-})
 
 /** The attempts Celery made: the run it retried, this one, and the retries after it. */
 const attempts = computed(() => {
@@ -130,33 +125,10 @@ const details = computed(() => {
       </div>
 
       <!-- What happened already, before anyone reruns it again. -->
-      <div
-        v-if="lastRerun || task.rerun_of || task.resolved"
-        class="mt-3 space-y-1 text-sm text-fg-muted"
-      >
-        <p
-          v-if="lastRerun"
-          class="flex flex-wrap items-center gap-x-2"
-        >
-          <span>{{ task.rerun_count > 1 ? `Rerun ${task.rerun_count} times, last` : 'Rerun' }} at {{ formatShortTime(lastRerun.timestamp) }}:</span>
-          <NuxtLink
-            :to="`/tasks/${lastRerun.task_id}`"
-            class="text-fg underline decoration-line underline-offset-[3px]"
-          >
-            <TaskStatus :status="lastRerun.event_type" />
-          </NuxtLink>
-        </p>
-        <p v-if="task.rerun_of">
-          A rerun of
-          <NuxtLink
-            :to="`/tasks/${task.rerun_of.task_id}`"
-            class="text-fg underline decoration-line underline-offset-[3px]"
-          >the run from {{ formatShortTime(task.rerun_of.timestamp) }}</NuxtLink>.
-        </p>
-        <p v-if="task.resolved">
-          Resolved{{ task.resolved_by ? ` by ${task.resolved_by}` : '' }}{{ task.resolved_at ? ` at ${formatShortTime(task.resolved_at)}` : '' }}.
-        </p>
-      </div>
+      <RunHistory
+        :task="task"
+        class="mt-3"
+      />
     </header>
 
     <div class="space-y-5 border-t border-line-subtle px-5 pb-7 pt-4">

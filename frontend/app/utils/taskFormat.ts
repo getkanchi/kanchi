@@ -32,6 +32,22 @@ export function formatShortTime(timestamp: string | null | undefined, now = new 
   return `${t.getDate()} ${MONTHS[t.getMonth()]} ${hm}`
 }
 
+/** "16 Dec 2026, 14:03:21": the whole instant, for the run page. */
+export function formatFullTime(timestamp: string | null | undefined): string {
+  if (!timestamp) return ''
+  const t = new Date(timestamp)
+  if (Number.isNaN(t.getTime())) return ''
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${t.getFullYear()}, ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`
+}
+
+/** "billing.tasks.capture" → { module: "billing.tasks", short: "capture" }. */
+export function splitModule(name: string | null | undefined): { module: string, short: string } {
+  const full = (name || '').trim()
+  const cut = full.lastIndexOf('.')
+  if (cut <= 0) return { module: '', short: full || 'Unknown task' }
+  return { module: full.slice(0, cut), short: full.slice(cut + 1) }
+}
+
 /** "340 ms", "3.04 s", "2 min 5 s", "1 h 4 min"; empty when not known. */
 export function formatRuntime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return ''

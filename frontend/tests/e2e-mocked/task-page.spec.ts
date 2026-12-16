@@ -58,10 +58,9 @@ test('the page follows live events for its task', async ({ page, baseURL }) => {
   socket.send(taskEvent('someone-else', { event_type: 'task-failed' }))
   socket.send(taskEvent(ID, { task_name: 'billing.capture', event_type: 'task-failed', timestamp: new Date().toISOString(), exception: 'GatewayTimeout()' }))
   await expect(page.getByText('Failed').first()).toBeVisible()
-  await page.getByRole('tab', { name: 'Timeline' }).click()
-  const timeline = page.getByRole('tabpanel')
-  await expect(timeline.getByText('FAILED', { exact: true })).toBeVisible()
-  await expect(timeline.getByText('STARTED', { exact: true })).toBeVisible()
+  const events = page.getByRole('region', { name: 'Events' })
+  await expect(events.getByText('Failed', { exact: true })).toBeVisible()
+  await expect(events.getByText('Started', { exact: true })).toBeVisible()
 })
 
 test('a failed task without progress events shows no Progress card', async ({ page, baseURL }) => {
@@ -71,7 +70,7 @@ test('a failed task without progress events shows no Progress card', async ({ pa
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
-  await expect(page.getByText('Task Information')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Details' })).toBeVisible()
   await expect(page.getByTestId('task-progress')).toHaveCount(0)
   await expect(page.getByText('Awaiting first progress update')).toHaveCount(0)
 })
@@ -115,12 +114,11 @@ test('typed arguments read as values, and a rerun with an unknown queue says wha
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
-  await page.getByRole('tab', { name: 'Data' }).click()
 
   await expect(page.getByText('2024-01-02T03:04:05+00:00').first()).toBeVisible()
   await expect(page.getByTestId('typed-value-type').first()).toHaveText('datetime')
   await expect(page.getByTestId('payload-placeholder').first()).toHaveText('not readable')
-  const argsCard = page.locator('div.border', { has: page.getByRole('heading', { name: 'Observed positional arguments' }) })
+  const argsCard = page.getByRole('region', { name: 'Arguments' })
   await expect(argsCard).not.toContainText('__type__')
 
   await page.getByRole('button', { name: 'Rerun' }).first().click()
