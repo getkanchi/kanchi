@@ -378,12 +378,12 @@ async function submitReview() {
   >
     <SheetContent
       side="right"
-      class="flex h-screen w-full max-w-full flex-col border-l border-border-subtle bg-background-base p-0 md:w-[1180px] md:max-w-[96vw]"
+      class="flex h-dvh w-full max-w-full flex-col gap-0 bg-surface p-0 md:w-[1180px] md:max-w-[96vw] [&>button.absolute]:hidden"
     >
-      <SheetHeader class="border-b border-border-subtle bg-background-surface px-5 py-4">
+      <SheetHeader class="border-b border-line-subtle px-5 py-3">
         <div class="flex items-center justify-between gap-3">
           <SheetTitle class="flex min-w-0 items-center gap-2">
-            <RefreshCw class="h-4 w-4 text-primary" />
+            <RefreshCw class="h-4 w-4 text-fg-subtle" />
             Review rerun inputs
           </SheetTitle>
           <Button
@@ -398,29 +398,29 @@ async function submitReview() {
         </div>
       </SheetHeader>
 
-      <div class="border-b border-border-subtle bg-background-base px-4 py-3">
+      <div class="border-b border-line-subtle px-5 py-3">
         <DataMetricStrip :metrics="summaryMetrics" />
       </div>
 
       <div
         v-if="isPreflighting"
-        class="flex flex-1 items-center justify-center text-sm text-text-secondary"
+        class="flex flex-1 items-center justify-center text-sm text-fg-muted"
       >
-        Checking what Kanchi can safely rerun...
+        Checking what Kanchi can rerun…
       </div>
 
       <div
         v-else-if="preflight && focusedItem && focusedDraft"
         class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_1fr]"
       >
-        <aside class="min-h-0 overflow-y-auto border-b border-border-subtle bg-background-surface/60 p-3 md:border-b-0 md:border-r">
-          <div class="space-y-2">
+        <aside class="min-h-0 overflow-y-auto border-b border-line-subtle p-2 md:border-b-0 md:border-r">
+          <div class="space-y-0.5">
             <button
               v-for="item in items"
               :key="item.task_id"
               type="button"
-              class="w-full rounded-md border px-3 py-2 text-left transition-colors"
-              :class="item.task_id === focusedTaskId ? 'border-primary-border bg-primary-bg/30' : 'border-border-subtle hover:bg-background-hover-subtle'"
+              class="w-full rounded-lg px-3 py-2 text-left transition-colors duration-fast"
+              :class="item.task_id === focusedTaskId ? 'bg-selected' : 'hover:bg-hover'"
               @click="focusedTaskId = item.task_id"
             >
               <div class="flex min-w-0 items-center justify-between gap-2">
@@ -436,7 +436,7 @@ async function submitReview() {
                   {{ itemBadge(item).label }}
                 </Badge>
               </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-text-muted">
+              <div class="mt-1 flex items-center gap-2 text-xs text-fg-subtle">
                 <UuidDisplay
                   :uuid="item.task_id"
                   :truncate-length="12"
@@ -448,7 +448,7 @@ async function submitReview() {
         </aside>
 
         <main class="flex min-h-0 flex-col overflow-hidden">
-          <div class="border-b border-border-subtle bg-background-surface px-4 py-3">
+          <div class="border-b border-line-subtle px-5 py-3">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
@@ -470,7 +470,7 @@ async function submitReview() {
                     {{ itemBadge(focusedItem).label }}
                   </Badge>
                 </div>
-                <div class="mt-2 grid gap-x-4 gap-y-1 text-xs text-text-muted sm:grid-cols-2 lg:grid-cols-4">
+                <div class="mt-2 grid gap-x-4 gap-y-1 text-xs text-fg-subtle sm:grid-cols-2 lg:grid-cols-4">
                   <span>task <UuidDisplay
                     :uuid="focusedItem.task_id"
                     :truncate-length="12"
@@ -479,15 +479,15 @@ async function submitReview() {
                   <span data-testid="rerun-target">
                     {{ focusedTarget?.label }}
                     <template v-if="focusedTarget?.value">
-                      <code class="text-text-primary">{{ focusedTarget.value }}</code>
-                      <span class="text-text-muted"> ({{ focusedTarget.detail }})</span>
+                      <code class="font-mono tracking-mono text-fg">{{ focusedTarget.value }}</code>
+                      <span class="text-fg-subtle"> ({{ focusedTarget.detail }})</span>
                     </template>
                     <span
                       v-else
-                      class="text-status-warning"
+                      class="text-fg"
                     >not known</span>
                   </span>
-                  <span>source <span class="text-text-primary">{{ baselineSourceLabel(focusedItem.baseline.source) }}</span></span>
+                  <span>source <span class="text-fg">{{ baselineSourceLabel(focusedItem.baseline.source) }}</span></span>
                   <span
                     v-if="taskFor(focusedItem)?.exception"
                     class="truncate"
@@ -496,7 +496,7 @@ async function submitReview() {
                 <p
                   v-if="focusedTarget && !focusedTarget.known"
                   data-testid="rerun-target-note"
-                  class="mt-2 max-w-3xl text-xs text-text-secondary"
+                  class="mt-2 max-w-3xl text-xs text-fg-muted"
                 >
                   {{ focusedTarget.note || 'Kanchi does not know which queue this task ran on. The rerun is sent without a queue, so Celery\'s default routing decides.' }}
                 </p>
@@ -558,8 +558,7 @@ async function submitReview() {
                 <Button
                   v-if="focusedItem.review_state === 'repairable' && items.length > 1"
                   type="button"
-                  variant="outline"
-                  size="xs"
+                  size="sm"
                   @click="toggleSkip(focusedItem)"
                 >
                   <SkipForward class="h-3.5 w-3.5" />
@@ -615,18 +614,17 @@ async function submitReview() {
         </Alert>
       </div>
 
-      <div class="border-t border-border-subtle bg-background-surface px-5 py-4">
+      <div class="border-t border-line-subtle px-5 py-3">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p
             class="min-h-5 text-xs"
-            :class="submitError ? 'text-status-error' : 'text-text-muted'"
+            :class="submitError ? 'text-danger' : 'text-fg-muted'"
           >
             {{ submitError || `Kanchi will rerun ${summary.submitCount} task${summary.submitCount === 1 ? '' : 's'}.` }}
           </p>
           <div class="flex items-center gap-2">
             <Button
               type="button"
-              variant="outline"
               :disabled="isBusy"
               @click="requestClose"
             >
@@ -638,14 +636,7 @@ async function submitReview() {
               :disabled="!canSubmit"
               @click="submitReview"
             >
-              <RefreshCw
-                v-if="taskActionsStore.isCreating"
-                class="h-4 w-4 animate-spin"
-              />
-              <Check
-                v-else
-                class="h-4 w-4"
-              />
+              <Check class="h-4 w-4" />
               Rerun {{ summary.submitCount }}
             </Button>
           </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CheckCircle2, RefreshCw, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import BulkActionCombobox from '~/components/common/BulkActionCombobox.vue'
 import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
@@ -30,26 +30,21 @@ const executeLabel = computed(() => {
 <template>
   <div
     v-if="selectedCount > 0"
-    class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-background-raised/95 px-4 py-3 backdrop-blur"
+    class="sticky top-0 z-20 mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-3 py-2 shadow-raised"
   >
     <div class="flex min-w-0 items-center gap-3">
-      <div class="flex h-8 w-8 items-center justify-center rounded-md border border-primary-border bg-primary-bg text-primary">
-        <CheckCircle2 class="h-4 w-4" />
-      </div>
-      <div class="min-w-0">
-        <p class="text-sm font-medium text-text-primary">
-          {{ selectedCount }} selected
-        </p>
-        <p class="text-xs text-text-muted">
-          Limit {{ maxSelectionSize }} per action
-        </p>
-      </div>
+      <p class="text-sm font-medium tabular-nums text-fg">
+        {{ selectedCount }} selected
+      </p>
+      <p class="text-xs text-fg-subtle">
+        Limit {{ maxSelectionSize }} per action
+      </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
       <p
         v-if="isOverLimit"
-        class="text-xs text-status-error"
+        class="text-xs text-danger"
       >
         Remove {{ selectedCount - maxSelectionSize }} task{{ selectedCount - maxSelectionSize === 1 ? '' : 's' }}.
       </p>
@@ -59,16 +54,10 @@ const executeLabel = computed(() => {
         @update:model-value="emit('update:action', $event)"
       />
       <Button
-        variant="outline"
-        size="sm"
-        class="gap-1.5"
+        variant="primary"
         :disabled="selectedCount === 0 || isOverLimit || isLoading"
         @click="emit('execute')"
       >
-        <RefreshCw
-          v-if="isLoading"
-          class="h-3.5 w-3.5 animate-spin"
-        />
         {{ executeLabel }}
       </Button>
       <Button

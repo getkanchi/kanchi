@@ -34,9 +34,9 @@ function toneClass(tone: MetricTone = 'default') {
       :key="metric.label"
       class="flex min-w-0 items-baseline gap-2"
     >
-      <span class="text-[11px] leading-none text-text-muted">{{ metric.label }}</span>
+      <span class="text-xs leading-none text-fg-subtle">{{ metric.label }}</span>
       <span
-        class="font-mono text-[13px] font-medium leading-none tabular-nums"
+        class="text-sm font-medium leading-none tabular-nums"
         :class="toneClass(metric.tone)"
       >
         {{ metric.value }}
