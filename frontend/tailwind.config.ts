@@ -69,7 +69,8 @@ export default {
         heading: 'var(--tracking-heading)',
         metric: 'var(--tracking-metric)',
       },
-      height: {
+      // Control and row sizes, for heights, widths and size-* alike.
+      spacing: {
         'control-xs': 'var(--control-xs)',
         'control-sm': 'var(--control-sm)',
         'control-md': 'var(--control-md)',
