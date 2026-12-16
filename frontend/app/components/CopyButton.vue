@@ -38,27 +38,27 @@ const isItemCopied = computed(() =>
   >
     <Check
       v-if="isItemCopied"
-      class="h-3.5 w-3.5 text-green-400"
+      class="h-3.5 w-3.5 text-fg-muted"
     />
     <Copy
       v-else
       class="h-3.5 w-3.5"
     />
-    <span :class="isItemCopied ? 'text-green-400' : ''">
+    <span :class="isItemCopied ? 'text-fg-muted' : ''">
       {{ isItemCopied ? 'Copied' : label }}
     </span>
   </Button>
   <button
     v-else
-    :class="props.class || 'flex min-h-[25px] items-center gap-1.5 p-1 text-gray-400 transition-colors hover:text-gray-300'"
+    :class="props.class || 'flex min-h-[25px] items-center gap-1.5 p-1 text-fg-subtle transition-colors hover:text-fg-muted'"
     :title="title || 'Copy to clipboard'"
     @click.stop="handleCopy"
   >
     <template v-if="isItemCopied">
-      <Check class="h-3 w-3 text-green-400" />
+      <Check class="h-3 w-3 text-fg-muted" />
       <span
         v-if="showText"
-        class="text-xs text-green-400"
+        class="text-xs text-fg-muted"
       >Copied</span>
     </template>
     <template v-else>

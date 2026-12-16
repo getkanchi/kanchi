@@ -57,16 +57,16 @@
         class="font-medium transition-colors duration-200"
         :class="[
           timeData.colorClass,
-          'group-hover/time:text-gray-200',
+          'group-hover/time:text-fg',
         ]"
       >
         {{ timeData.contextLabel }}
       </span>
       <span
         v-if="!props.short"
-        class="text-gray-600"
+        class="text-fg-subtle"
       >•</span>
-      <span class="font-mono text-gray-400 tabular-nums text-[11px] group-hover/time:text-gray-300">
+      <span class="font-mono text-fg-subtle tabular-nums text-[11px] group-hover/time:text-fg-muted">
         {{ timeData.timeStr }}
       </span>
     </div>
@@ -80,7 +80,7 @@
           class="text-xs font-medium transition-colors duration-200"
           :class="[
             timeData.colorClass,
-            'group-hover/time:text-gray-200',
+            'group-hover/time:text-fg',
           ]"
         >
           {{ timeData.contextLabel }}
@@ -88,19 +88,10 @@
 
         <!-- Precise Time (Bottom) -->
         <span
-          class="text-[11px] font-mono text-gray-500 tabular-nums tracking-tight transition-colors duration-200 group-hover/time:text-gray-400"
+          class="text-[11px] font-mono text-fg-subtle tabular-nums tracking-tight transition-colors duration-200 group-hover/time:text-fg-subtle"
         >
           {{ timeData.timeStr }}
         </span>
-
-        <!-- Visual freshness indicator (for very recent items) -->
-        <div
-          v-if="timeData.diffSeconds < 300"
-          class="h-0.5 w-full bg-gradient-to-r from-emerald-400/20 to-transparent rounded-full mt-0.5"
-          :style="{
-            opacity: Math.max(0, 1 - timeData.diffSeconds / 300),
-          }"
-        />
       </div>
 
       <!-- Mobile: Compact Inline Layout -->
@@ -111,8 +102,8 @@
         >
           {{ timeData.contextLabel }}
         </span>
-        <span class="text-gray-600">•</span>
-        <span class="font-mono text-gray-500 tabular-nums text-[11px]">
+        <span class="text-fg-subtle">•</span>
+        <span class="font-mono text-fg-subtle tabular-nums text-[11px]">
           {{ timeData.timeStr }}
         </span>
       </div>

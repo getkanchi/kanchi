@@ -3,17 +3,17 @@
     class="inline-flex items-center h-6 rounded-md bg-background-surface/80 border border-border-subtle text-xs font-mono whitespace-nowrap overflow-hidden"
   >
     <!-- Field segment -->
-    <div class="px-2.5 py-1 text-text-muted border-r border-[hsl(0,0%,15%)]">
+    <div class="px-2.5 py-1 text-text-muted border-r border-line">
       {{ filter.field }}
     </div>
 
     <!-- Operator segment -->
-    <div class="px-2 py-1 text-text-muted text-[10px] border-r border-[hsl(0,0%,15%)]">
+    <div class="px-2 py-1 text-text-muted text-[10px] border-r border-line">
       {{ formattedOperator }}
     </div>
 
     <!-- Values segment -->
-    <div class="px-2.5 py-1 flex items-center gap-1 border-r border-[hsl(0,0%,15%)]">
+    <div class="px-2.5 py-1 flex items-center gap-1 border-r border-line">
       <template v-if="filter.field === 'state'">
         <!-- State values with colored badges -->
         <Badge

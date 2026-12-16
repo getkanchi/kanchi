@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-3">
-    <h4 class="text-sm font-medium text-gray-300 mb-1">
+    <h4 class="text-sm font-medium text-fg-muted mb-1">
       Retry Chain
     </h4>
 
@@ -18,7 +18,7 @@
           :label="currentTask.is_orphan ? 'Original (Orphaned)' : 'Parent'"
           :is-current="false"
         />
-        <ArrowRight class="h-3 w-3 text-gray-600" />
+        <ArrowRight class="h-3 w-3 text-fg-subtle" />
       </div>
 
       <!-- Current Task -->
@@ -35,7 +35,7 @@
         />
         <ArrowRight
           v-if="retries.length > 0"
-          class="h-3 w-3 text-gray-600"
+          class="h-3 w-3 text-fg-subtle"
         />
       </div>
 
@@ -53,7 +53,7 @@
         />
         <ArrowRight
           v-if="index < retries.length - 1"
-          class="h-3 w-3 text-gray-600"
+          class="h-3 w-3 text-fg-subtle"
         />
       </template>
     </div>
@@ -65,7 +65,7 @@
     >
       <div
         v-if="parentTask"
-        class="flex items-center gap-2 text-gray-400"
+        class="flex items-center gap-2 text-fg-subtle"
       >
         <ArrowUp class="h-3 w-3" />
         <span>Parent:</span>
@@ -81,7 +81,7 @@
         v-if="retries.length > 0"
         class="space-y-1"
       >
-        <div class="flex items-center gap-2 text-gray-400 mb-1">
+        <div class="flex items-center gap-2 text-fg-subtle mb-1">
           <ArrowDown class="h-3 w-3" />
           <span>{{ retries.length }} Retries</span>
         </div>

@@ -27,7 +27,7 @@ const { filterState } = useCommand()
     class="flex items-center border-b border-border-subtle px-3"
     cmdk-input-wrapper
   >
-    <Search class="mr-2 h-4 w-4 shrink-0 opacity-50 text-white" />
+    <Search class="mr-2 h-4 w-4 shrink-0 text-fg-subtle" />
     <ListboxFilter
       v-bind="{ ...forwardedProps, ...$attrs }"
       v-model="filterState.search"

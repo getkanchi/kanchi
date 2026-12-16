@@ -118,6 +118,7 @@ export default {
         'success': token('success'),
         'accent': token('accent'),
         'highlight': token('bg-highlight'),
+        'backdrop': token('bg-backdrop'),
 
         // The names older components use (variables.css maps them to the tokens).
         'background': {

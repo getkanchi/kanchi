@@ -85,7 +85,7 @@
               Last {{ formatLookbackLabel(option) }}
             </option>
           </Select>
-          <div class="text-sm text-gray-500 text-right">
+          <div class="text-sm text-fg-subtle text-right">
             <template v-if="totalFiltered > 0">
               Showing {{ pageStart }} to {{ pageEnd }} of {{ totalFiltered }} tasks
               <span
@@ -161,11 +161,11 @@
                 <TableCell class="w-12">
                   <ChevronRight
                     v-if="!expandedTaskIds.has(task.task_id)"
-                    class="h-4 w-4 text-gray-400"
+                    class="h-4 w-4 text-fg-subtle"
                   />
                   <ChevronDown
                     v-else
-                    class="h-4 w-4 text-gray-400"
+                    class="h-4 w-4 text-fg-subtle"
                   />
                 </TableCell>
                 <TableCell>
@@ -207,7 +207,7 @@
                   />
                   <span
                     v-else
-                    class="text-gray-400"
+                    class="text-fg-subtle"
                   >-</span>
                 </TableCell>
                 <TableCell>
@@ -219,7 +219,7 @@
                   </span>
                   <span
                     v-else
-                    class="text-gray-400"
+                    class="text-fg-subtle"
                   >-</span>
                 </TableCell>
                 <TableCell>
@@ -231,7 +231,7 @@
                   </span>
                   <span
                     v-else
-                    class="text-xs text-gray-400"
+                    class="text-xs text-fg-subtle"
                   >-</span>
                 </TableCell>
               </TableRow>
@@ -358,13 +358,13 @@
         <div class="flex items-center space-x-2">
           <span
             v-if="isLoading"
-            class="text-sm text-gray-500"
+            class="text-sm text-fg-subtle"
           >
             Loading...
           </span>
           <span
             v-else
-            class="text-sm text-gray-500"
+            class="text-sm text-fg-subtle"
           >
             <span v-if="totalFiltered > 0">
               Showing {{ pageStart }} to {{ pageEnd }} of {{ totalFiltered }} entries
@@ -374,7 +374,7 @@
         </div>
         <div class="flex items-center space-x-2">
           <div class="flex items-center space-x-2">
-            <span class="text-sm text-gray-500">Show</span>
+            <span class="text-sm text-fg-subtle">Show</span>
             <Select
               :model-value="String(pageSize)"
               size="sm"
@@ -388,7 +388,7 @@
                 {{ option }}
               </option>
             </Select>
-            <span class="text-sm text-gray-500">per page</span>
+            <span class="text-sm text-fg-subtle">per page</span>
           </div>
 
           <div class="flex items-center space-x-1">
@@ -406,7 +406,7 @@
               :disabled="!hasPrevPage"
               @click="goToPreviousPage"
             />
-            <span class="px-2 text-sm text-gray-500">
+            <span class="px-2 text-sm text-fg-subtle">
               Page {{ totalPages > 0 ? currentPage + 1 : 0 }} of {{ totalPages }}
             </span>
             <IconButton

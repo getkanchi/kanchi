@@ -63,7 +63,7 @@
                 <Check
                   v-if="isTaskUrlCopied"
                   key="copied"
-                  class="h-4 w-4 text-green-400"
+                  class="h-4 w-4 text-fg-muted"
                 />
                 <CopyIcon
                   v-else

@@ -1,10 +1,7 @@
 <template>
   <span
-    :class="cn(tagVariants({ variant, size, interactive }), colored && 'hover:brightness-125', props.class)"
-    :style="coloredStyle"
+    :class="cn(tagVariants({ variant, size, interactive }), props.class)"
     @click="handleClick"
-    @mouseenter="isHovered = true"
-    @mouseleave="isHovered = false"
   >
     <slot name="icon">
       <span
@@ -51,25 +48,26 @@
 import { cva } from 'class-variance-authority'
 import type { VariantProps } from 'class-variance-authority'
 
+/** A chip for a name (a tag, a trigger, a condition): grey, never a hue (design rule 7). */
 export const tagVariants = cva(
-  'inline-flex items-center gap-1.5 font-mono font-medium transition-all duration-200 uppercase tracking-wide',
+  'inline-flex items-center whitespace-nowrap rounded-md font-normal transition-colors duration-fast',
   {
     variants: {
       variant: {
-        default: 'bg-background-raised text-text-secondary border border-border-subtle hover:bg-background-hover hover:border-border-highlight',
-        primary: 'bg-primary-bg text-primary border border-primary-border hover:bg-primary/10',
-        subtle: 'bg-background-surface text-text-muted border border-border-subtle hover:text-text-secondary',
-        outlined: 'bg-transparent text-text-secondary border border-border-subtle hover:bg-background-surface',
-        solid: 'bg-background-hover text-text-primary border border-transparent hover:bg-background-active',
+        default: 'bg-fill text-fg-muted',
+        primary: 'bg-fill text-fg',
+        subtle: 'bg-fill text-fg-subtle',
+        outlined: 'text-fg-muted shadow-ring',
+        solid: 'bg-fill-hover text-fg',
       },
       size: {
-        xs: 'text-[9px] px-1.5 py-0.5 rounded gap-1',
-        sm: 'text-[10px] px-2 py-0.5 rounded-md gap-1.5',
-        default: 'text-[11px] px-2.5 py-1 rounded-md gap-1.5',
-        md: 'text-xs px-3 py-1.5 rounded-md gap-2',
+        xs: 'h-5 px-1.5 text-2xs gap-1',
+        sm: 'h-[22px] px-2 text-xs gap-1.5',
+        default: 'h-[22px] px-2 text-xs gap-1.5',
+        md: 'h-6 px-2.5 text-xs gap-1.5',
       },
       interactive: {
-        true: 'cursor-pointer hover:scale-[1.02] active:scale-[0.98]',
+        true: 'cursor-pointer hover:bg-fill-hover hover:text-fg active:scale-[.97]',
         false: 'cursor-default',
       },
     },
@@ -85,10 +83,8 @@ export type TagVariants = VariantProps<typeof tagVariants>
 </script>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
 import type { HTMLAttributes } from 'vue'
 import { cn } from '~/lib/utils'
-import { getTagColor } from '~/lib/tagColors.ts'
 
 const props = defineProps<{
   variant?: TagVariants['variant']
@@ -96,6 +92,7 @@ const props = defineProps<{
   interactive?: TagVariants['interactive']
   icon?: string
   removable?: boolean
+  /** Kept for callers; tags are grey (a hue would claim attention the tag does not need). */
   colored?: boolean
   text?: string
   class?: HTMLAttributes['class']
@@ -105,34 +102,6 @@ const emit = defineEmits<{
   click: []
   remove: []
 }>()
-
-const isHovered = ref(false)
-
-const coloredStyle = computed(() => {
-  if (!props.colored || !props.text) return undefined
-
-  const colors = getTagColor(props.text)
-
-  // Parse HSL values and brighten on hover
-  if (isHovered.value) {
-    const bgMatch = colors.bg.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/)
-    const borderMatch = colors.border.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/)
-
-    if (bgMatch && borderMatch) {
-      return {
-        backgroundColor: `hsl(${bgMatch[1]}, ${bgMatch[2]}%, ${parseInt(bgMatch[3]!) + 3}%)`,
-        borderColor: `hsl(${borderMatch[1]}, ${borderMatch[2]}%, ${parseInt(borderMatch[3]!) + 5}%)`,
-        color: colors.text,
-      }
-    }
-  }
-
-  return {
-    backgroundColor: colors.bg,
-    borderColor: colors.border,
-    color: colors.text,
-  }
-})
 
 function handleClick() {
   if (props.interactive) {

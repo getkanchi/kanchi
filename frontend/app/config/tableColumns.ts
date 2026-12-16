@@ -73,7 +73,7 @@ export function getTaskColumns(): ColumnDef<TaskEvent>[] {
       },
       cell: ({ row }) => {
         const runtime = row.original.runtime
-        if (!runtime) return h('div', { class: 'text-gray-400' }, '-')
+        if (!runtime) return h('div', { class: 'text-fg-subtle' }, '-')
         return h('div', { class: 'text-sm font-mono' }, `${runtime.toFixed(2)}s`)
       },
       enableSorting: true,
@@ -86,7 +86,7 @@ export function getTaskColumns(): ColumnDef<TaskEvent>[] {
       },
       cell: ({ row }) => {
         const hostname = row.original.hostname
-        if (!hostname) return h('div', { class: 'text-gray-400' }, '-')
+        if (!hostname) return h('div', { class: 'text-fg-subtle' }, '-')
         return h('div', { class: 'text-xs font-mono' }, hostname)
       },
       enableSorting: true,
@@ -119,7 +119,7 @@ export function getOrphanTaskColumns(options?: {
       header: 'Task ID',
       cell: ({ row }) => {
         const taskId = row.getValue('task_id') as string
-        return h('div', { class: 'text-xs font-mono text-gray-400' }, taskId.slice(0, 8) + '...')
+        return h('div', { class: 'text-xs font-mono text-fg-subtle' }, taskId.slice(0, 8) + '...')
       },
       enableSorting: false,
     },
@@ -128,7 +128,7 @@ export function getOrphanTaskColumns(options?: {
       header: 'Orphaned At',
       cell: ({ row }) => {
         const orphanedAt = row.original.orphaned_at
-        if (!orphanedAt) return h('div', { class: 'text-gray-400' }, '-')
+        if (!orphanedAt) return h('div', { class: 'text-fg-subtle' }, '-')
         return h(TimeDisplay, {
           timestamp: orphanedAt,
           autoRefresh: true,
@@ -143,7 +143,7 @@ export function getOrphanTaskColumns(options?: {
       header: 'Worker',
       cell: ({ row }) => {
         const hostname = row.original.hostname
-        if (!hostname) return h('div', { class: 'text-gray-400' }, '-')
+        if (!hostname) return h('div', { class: 'text-fg-subtle' }, '-')
         return h('div', { class: 'text-xs font-mono' }, hostname)
       },
       enableSorting: true,
@@ -179,7 +179,7 @@ export function getOrphanTaskColumns(options?: {
           h(RefreshCw, {
             class: [
               'h-2.5 w-2.5',
-              isTaskRetrying ? 'animate-spin text-blue-400' : 'text-gray-400 hover:text-blue-400',
+              isTaskRetrying ? 'animate-spin text-accent' : 'text-fg-subtle hover:text-accent',
             ],
           }),
         ])

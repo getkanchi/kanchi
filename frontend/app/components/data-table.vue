@@ -429,15 +429,15 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
               >
                 <ArrowUpDown
                   v-if="!header.column.getIsSorted()"
-                  class="h-4 w-4 text-gray-400"
+                  class="h-4 w-4 text-fg-subtle"
                 />
                 <ArrowUp
                   v-else-if="header.column.getIsSorted() === 'asc'"
-                  class="h-4 w-4 text-gray-300"
+                  class="h-4 w-4 text-fg-muted"
                 />
                 <ArrowDown
                   v-else-if="header.column.getIsSorted() === 'desc'"
-                  class="h-4 w-4 text-gray-300"
+                  class="h-4 w-4 text-fg-muted"
                 />
               </div>
             </div>
@@ -466,7 +466,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
               </TableCell>
               <TableCell class="w-12">
                 <ChevronRight
-                  class="h-4 w-4 text-gray-400 transition-transform duration-200 ease-in-out"
+                  class="h-4 w-4 text-fg-subtle transition-transform duration-200 ease-in-out"
                   :class="expandedRows.has(row.original.task_id) ? 'rotate-90' : 'rotate-0'"
                 />
               </TableCell>
@@ -676,13 +676,13 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
       <div class="flex items-center space-x-2">
         <span
           v-if="isLoading"
-          class="text-sm text-gray-500"
+          class="text-sm text-fg-subtle"
         >
           Loading...
         </span>
         <span
           v-else-if="(pagination?.total || 0) > 0"
-          class="text-sm text-gray-500"
+          class="text-sm text-fg-subtle"
         >
           Showing {{ pageIndex * pageSize + 1 }} to
           {{ Math.min((pageIndex + 1) * pageSize, pagination?.total || 0) }}
@@ -705,7 +705,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
 
       <div class="flex items-center space-x-2">
         <div class="flex items-center space-x-2">
-          <span class="text-sm text-gray-500">Show</span>
+          <span class="text-sm text-fg-subtle">Show</span>
           <Select
             :model-value="pageSize"
             size="sm"
@@ -727,7 +727,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
               100
             </option>
           </Select>
-          <span class="text-sm text-gray-500">per page</span>
+          <span class="text-sm text-fg-subtle">per page</span>
         </div>
 
         <div class="flex items-center space-x-1">
@@ -746,7 +746,7 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
             @click="emit('setPageIndex', pageIndex - 1)"
           />
 
-          <span class="px-2 text-sm text-gray-500">
+          <span class="px-2 text-sm text-fg-subtle">
             Page {{ pageIndex + 1 }} of {{ pagination?.total_pages || 1 }}
           </span>
 

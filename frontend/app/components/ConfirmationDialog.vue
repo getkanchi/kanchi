@@ -79,7 +79,7 @@ defineExpose({
         <DialogTitle class="flex items-center gap-2">
           <AlertTriangle
             v-if="variant === 'destructive'"
-            class="h-5 w-5 text-red-500"
+            class="h-5 w-5 text-danger"
           />
           {{ title }}
         </DialogTitle>

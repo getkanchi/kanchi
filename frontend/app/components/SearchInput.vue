@@ -1,7 +1,7 @@
 <template>
   <div class="relative max-w-2xl w-full">
     <!-- Main input container with flex layout -->
-    <div class="relative flex items-center gap-1 px-2 border border-border focus-within:ring-gray-700 rounded-md bg-background-surface">
+    <div class="relative flex items-center gap-1 px-2 border border-border focus-within:ring-line-control rounded-md bg-background-surface">
       <!-- Search icon -->
       <Search class="h-4 w-4 text-muted-foreground flex-shrink-0 mx-2" />
 
@@ -24,20 +24,20 @@
           class="inline-flex items-center h-6 rounded-md bg-background-surface/80 border border-border-subtle text-xs font-mono whitespace-nowrap overflow-hidden"
         >
           <!-- Field segment (completed) -->
-          <div class="px-2.5 py-1 text-text-primary border-r border-[hsl(0,0%,15%)]">
+          <div class="px-2.5 py-1 text-text-primary border-r border-line">
             {{ currentFilter.field }}
           </div>
 
           <!-- Operator segment -->
           <div
             v-if="currentFilter.operator"
-            class="px-2 py-1 text-text-primary text-[10px] border-r border-[hsl(0,0%,15%)]"
+            class="px-2 py-1 text-text-primary text-[10px] border-r border-line"
           >
             {{ formatOperator(currentFilter.operator) }}
           </div>
           <div
             v-else-if="filterStage === 'operator'"
-            class="px-2 py-1 text-text-muted text-[10px] border-r border-[hsl(0,0%,15%)] animate-pulse"
+            class="px-2 py-1 text-text-muted text-[10px] border-r border-line animate-pulse"
           >
             ...
           </div>
@@ -117,7 +117,7 @@
     >
       <!-- Field suggestions -->
       <div v-if="filterStage === 'field' && filteredFieldSuggestions.length > 0">
-        <div class="px-3 py-2 text-xs text-gray-500 border-b border-border-subtle sticky top-0 bg-background-surface">
+        <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
           Filter by
         </div>
         <Button
@@ -129,16 +129,16 @@
           @mousedown.prevent="selectField(field.value)"
         >
           <span>
-            <span class="text-gray-300">{{ field.label }}</span>
+            <span class="text-fg-muted">{{ field.label }}</span>
           </span>
-          <span class="text-xs text-gray-500">{{ field.description }}</span>
+          <span class="text-xs text-fg-subtle">{{ field.description }}</span>
         </Button>
       </div>
 
       <!-- Operator suggestions -->
       <div v-else-if="filterStage === 'operator' && filteredOperatorSuggestions.length > 0">
-        <div class="px-3 py-2 text-xs text-gray-500 border-b border-border-subtle sticky top-0 bg-background-surface">
-          Choose operator for <span class="text-gray-300">{{ currentFilter.field }}</span>
+        <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
+          Choose operator for <span class="text-fg-muted">{{ currentFilter.field }}</span>
         </div>
         <Button
           v-for="(op, index) in filteredOperatorSuggestions"
@@ -148,8 +148,8 @@
           :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
           @mousedown.prevent="selectOperator(op.value)"
         >
-          <span class="text-gray-300">{{ op.label }}</span>
-          <span class="text-xs text-gray-500">{{ op.description }}</span>
+          <span class="text-fg-muted">{{ op.label }}</span>
+          <span class="text-xs text-fg-subtle">{{ op.description }}</span>
         </Button>
       </div>
 
@@ -157,8 +157,8 @@
       <div v-else-if="filterStage === 'value'">
         <!-- Show suggestions if we have them -->
         <div v-if="filteredValueSuggestions.length > 0">
-          <div class="px-3 py-2 text-xs text-gray-500 border-b border-border-subtle sticky top-0 bg-background-surface">
-            Select value{{ currentFilter.operator === 'in' || currentFilter.operator === 'not_in' ? 's' : '' }} for <span class="text-gray-300">{{ currentFilter.field }}</span>
+          <div class="px-3 py-2 text-xs text-fg-subtle border-b border-border-subtle sticky top-0 bg-background-surface">
+            Select value{{ currentFilter.operator === 'in' || currentFilter.operator === 'not_in' ? 's' : '' }} for <span class="text-fg-muted">{{ currentFilter.field }}</span>
           </div>
           <Button
             v-for="(value, index) in filteredValueSuggestions"
@@ -177,21 +177,21 @@
             </Badge>
             <span
               v-else
-              class="text-gray-300"
+              class="text-fg-muted"
             >{{ value }}</span>
           </Button>
         </div>
         <!-- Show hint if no suggestions available -->
         <div
           v-else
-          class="px-3 py-2 text-xs text-gray-400"
+          class="px-3 py-2 text-xs text-fg-subtle"
         >
           <div class="mb-1">
-            Type a value and press <kbd class="px-1.5 py-0.5 text-[10px] bg-gray-700 rounded border border-gray-600">Enter</kbd> to add filter
+            Type a value and press <kbd class="px-1.5 py-0.5 text-[10px] bg-fill-active rounded border border-line-control">Enter</kbd> to add filter
           </div>
           <div
             v-if="currentFilter.operator === 'in' || currentFilter.operator === 'not_in'"
-            class="text-gray-500"
+            class="text-fg-subtle"
           >
             Use commas to separate multiple values
           </div>

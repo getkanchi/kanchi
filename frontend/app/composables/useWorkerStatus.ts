@@ -39,7 +39,7 @@ export const useWorkerStatus = () => {
       warning: 'bg-status-warning',
       error: 'bg-status-error',
     }
-    return colors[status.toLowerCase()] || 'bg-gray-500'
+    return colors[status.toLowerCase()] || 'bg-fg-subtle'
   }
 
   return {

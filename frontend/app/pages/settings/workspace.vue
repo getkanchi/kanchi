@@ -222,7 +222,7 @@
               </Button>
               <span
                 v-if="saveMessage"
-                :class="['text-sm', saveStatus === 'error' ? 'text-red-500' : 'text-text-secondary']"
+                :class="['text-sm', saveStatus === 'error' ? 'text-danger' : 'text-text-secondary']"
               >{{ saveMessage }}</span>
             </div>
           </form>

@@ -192,7 +192,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
     <Transition name="command-palette">
       <div
         v-if="open"
-        class="fixed inset-0 z-50 bg-black/30"
+        class="fixed inset-0 z-50 bg-backdrop"
         @click.self="close"
       >
         <div

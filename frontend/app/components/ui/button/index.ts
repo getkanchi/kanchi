@@ -9,7 +9,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-background-raised text-text-primary border-border-subtle hover:bg-background-surface active:bg-background-base',
-        primary: 'bg-primary text-white border-primary-border hover:bg-primary-hover active:bg-primary-hover font-medium',
+        primary: 'bg-solid text-on-solid border-primary-border hover:bg-primary-hover active:bg-primary-hover font-medium',
         destructive:
           'bg-status-error/10 text-status-error border-status-error-border hover:bg-status-error/15 active:bg-status-error/20',
         outline:

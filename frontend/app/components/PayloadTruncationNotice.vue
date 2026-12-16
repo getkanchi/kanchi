@@ -17,13 +17,13 @@
       </p>
       <p
         v-if="hasTruncated"
-        class="text-[11px] text-orange-200/80"
+        class="text-[11px] text-fg-muted"
       >
         Celery cut part of the payload before emitting this event, so Kanchi never received the omitted values.
       </p>
       <p
         v-if="hasUnreadable"
-        class="text-[11px] text-orange-200/80"
+        class="text-[11px] text-fg-muted"
       >
         Celery reported some values as text Kanchi cannot turn back into values (an object, a set, a custom repr). That text is shown where the value would be.
       </p>

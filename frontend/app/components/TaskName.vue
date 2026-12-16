@@ -84,7 +84,7 @@ const toggleExpanded = () => {
         :class="[
           sizeClasses,
           'relative inline-block max-w-full',
-          expandable && shouldTruncate ? 'cursor-pointer hover:text-blue-400 transition-colors' : '',
+          expandable && shouldTruncate ? 'cursor-pointer hover:text-accent transition-colors' : '',
         ]"
         @click="toggleExpanded"
       >
@@ -106,8 +106,8 @@ const toggleExpanded = () => {
 
       <!-- Tooltip -->
       <div class="invisible group-hover:visible absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 z-50">
-        <div class="bg-gray-900 text-white text-sm rounded-lg px-3 py-2 shadow-lg max-w-md whitespace-pre-wrap break-all">
-          <div class="text-xs text-gray-400 mb-1">
+        <div class="bg-overlay text-fg shadow-overlay text-sm rounded-lg px-3 py-2 shadow-lg max-w-md whitespace-pre-wrap break-all">
+          <div class="text-xs text-fg-subtle mb-1">
             Full task name:
           </div>
           <div class="font-mono">
@@ -123,7 +123,7 @@ const toggleExpanded = () => {
       v-else
       :class="[
         sizeClasses,
-        expandable && shouldTruncate && isExpanded ? 'cursor-pointer hover:text-blue-400 transition-colors' : '',
+        expandable && shouldTruncate && isExpanded ? 'cursor-pointer hover:text-accent transition-colors' : '',
       ]"
       @click="toggleExpanded"
     >

@@ -12,12 +12,12 @@ const props = withDefaults(defineProps<{
 
 const toneClass = computed(() => {
   if (props.tone === 'failed') {
-    return 'border-status-error-border bg-status-error text-white'
+    return 'border-status-error-border bg-danger text-on-solid'
   }
   if (props.tone === 'neutral') {
     return 'border-border bg-background-selected text-text-primary'
   }
-  return 'border-primary-border bg-primary text-white'
+  return 'border-primary-border bg-solid text-on-solid'
 })
 </script>
 

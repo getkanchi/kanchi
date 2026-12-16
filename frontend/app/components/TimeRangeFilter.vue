@@ -285,7 +285,7 @@ function handleClearClick() {
                           'disabled:pointer-events-none disabled:opacity-50',
                           'data-[today]:text-primary data-[today]:bg-background-hover',
                           'data-[selected]:bg-primary-bg data-[selected]:text-primary data-[selected]:font-semibold',
-                          'data-[selection-start]:bg-primary data-[selection-start]:text-white data-[selection-start]:font-bold data-[selection-end]:bg-primary data-[selection-end]:text-white data-[selection-end]:font-bold',
+                          'data-[selection-start]:bg-primary data-[selection-start]:text-on-solid data-[selection-start]:font-bold data-[selection-end]:bg-primary data-[selection-end]:text-on-solid data-[selection-end]:font-bold',
                           'data-[outside-month]:text-text-muted data-[outside-month]:opacity-60',
                           'data-[disabled]:text-text-disabled data-[disabled]:opacity-25',
                         )"

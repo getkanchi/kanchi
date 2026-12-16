@@ -359,7 +359,7 @@
           Cancel
         </AlertDialogCancel>
         <AlertDialogAction
-          class="h-8 text-xs bg-red-600 text-white hover:bg-red-700"
+          class="h-8 text-xs bg-danger text-on-solid hover:bg-danger/90"
           @click="deleteEnv"
         >
           Delete
