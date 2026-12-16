@@ -1,10 +1,10 @@
 <template>
   <div class="flex items-center gap-2">
-    <code class="text-xs font-mono bg-background-surface px-2 py-1 rounded flex-1 truncate">
+    <code class="flex-1 truncate rounded-md bg-fill px-2 py-1 font-mono text-xs tracking-mono text-fg">
       {{ displayValue }}
     </code>
     <button
-      class="text-text-muted hover:text-text-primary transition-colors flex-shrink-0 p-1 hover:bg-background-hover rounded"
+      class="flex-shrink-0 rounded-md p-1 text-fg-subtle transition-colors duration-fast hover:bg-hover hover:text-fg"
       :title="isVisible ? 'Hide' : 'Show'"
       @click="toggleVisibility"
     >

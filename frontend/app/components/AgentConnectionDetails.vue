@@ -2,117 +2,117 @@
   <div class="space-y-3">
     <!-- What the browser and the backend can see; "Not known" is never shown as fine. -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
-        Connection Health
+      <h4 class="mb-1.5 text-xs font-medium text-fg-subtle">
+        Connection health
       </h4>
       <div class="space-y-1.5">
         <div
           v-for="check in checks"
           :key="check.label"
-          class="flex justify-between items-center text-xs"
+          class="flex items-center justify-between gap-4 text-sm"
           :data-testid="`check-${check.label}`"
         >
-          <span class="text-text-muted">{{ check.label }}</span>
+          <span class="text-fg-muted">{{ check.label }}</span>
           <div class="flex items-center gap-1.5">
             <StatusDot :status="statusDot[check.level]" />
-            <span class="font-mono font-medium">{{ check.value }}</span>
+            <span class="text-fg">{{ check.value }}</span>
           </div>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Workers online</span>
-          <span class="font-mono">{{ healthStore.workersOnline ?? healthData?.workers ?? 'Not known' }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Workers online</span>
+          <span class="tabular-nums text-fg">{{ healthStore.workersOnline ?? healthData?.workers ?? 'Not known' }}</span>
         </div>
         <div
           v-if="healthData?.connections !== undefined"
-          class="flex justify-between items-center text-xs"
+          class="flex items-center justify-between gap-4 text-sm"
         >
-          <span class="text-text-muted">Browser connections</span>
-          <span class="font-mono">{{ healthData.connections }}</span>
+          <span class="text-fg-muted">Browser connections</span>
+          <span class="tabular-nums text-fg">{{ healthData.connections }}</span>
         </div>
       </div>
     </div>
 
-    <Separator class="bg-border" />
+    <Separator class="bg-line-subtle" />
 
     <!-- System Information Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
-        System Information
+      <h4 class="mb-1.5 text-xs font-medium text-fg-subtle">
+        System
       </h4>
       <div class="space-y-1.5">
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Uptime</span>
-          <span class="font-mono">{{ formattedUptime }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Uptime</span>
+          <span class="tabular-nums text-fg">{{ formattedUptime }}</span>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Python</span>
-          <span class="font-mono">{{ healthData?.python_version ?? 'N/A' }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Python</span>
+          <span class="tabular-nums text-fg">{{ healthData?.python_version ?? 'N/A' }}</span>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Platform</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Platform</span>
           <span
-            class="font-mono truncate max-w-[200px]"
+            class="max-w-[200px] truncate text-fg"
             :title="healthData?.platform"
           >{{ healthData?.system ?? 'N/A' }}</span>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">API Version</span>
-          <span class="font-mono">{{ healthData?.api_version ?? 'N/A' }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">API version</span>
+          <span class="tabular-nums text-fg">{{ healthData?.api_version ?? 'N/A' }}</span>
         </div>
       </div>
     </div>
 
-    <Separator class="bg-border" />
+    <Separator class="bg-line-subtle" />
 
     <!-- Configuration Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+      <h4 class="mb-1.5 text-xs font-medium text-fg-subtle">
         Configuration
       </h4>
       <div class="space-y-2">
-        <div class="text-xs">
-          <div class="flex items-center gap-1.5 mb-1">
-            <Database class="h-3 w-3 text-text-muted" />
-            <span class="text-text-muted">Database</span>
+        <div class="text-sm">
+          <div class="mb-1 flex items-center gap-1.5">
+            <Database class="h-3.5 w-3.5 text-fg-subtle" />
+            <span class="text-fg-muted">Database</span>
           </div>
           <SecretField
             :value="healthData?.database_url_full ?? 'N/A'"
             :masked-value="healthData?.database_url ?? 'N/A'"
           />
         </div>
-        <div class="text-xs">
-          <div class="flex items-center gap-1.5 mb-1">
-            <Server class="h-3 w-3 text-text-muted" />
-            <span class="text-text-muted">Broker</span>
+        <div class="text-sm">
+          <div class="mb-1 flex items-center gap-1.5">
+            <Server class="h-3.5 w-3.5 text-fg-subtle" />
+            <span class="text-fg-muted">Broker</span>
           </div>
           <SecretField
             :value="healthData?.broker_url_full ?? 'N/A'"
             :masked-value="healthData?.broker_url ?? 'N/A'"
           />
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Log Level</span>
-          <span class="font-mono">{{ healthData?.log_level ?? 'N/A' }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Log level</span>
+          <span class="text-fg">{{ healthData?.log_level ?? 'N/A' }}</span>
         </div>
       </div>
     </div>
 
-    <Separator class="bg-border" />
+    <Separator class="bg-line-subtle" />
 
     <!-- Statistics Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+      <h4 class="mb-1.5 text-xs font-medium text-fg-subtle">
         Statistics
       </h4>
       <div class="space-y-1.5">
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Total Tasks Processed</span>
-          <span class="font-mono">{{ healthData?.total_tasks_processed?.toLocaleString() ?? 0 }}</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">Tasks processed</span>
+          <span class="tabular-nums text-fg">{{ healthData?.total_tasks_processed?.toLocaleString() ?? 0 }}</span>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">First Task</span>
+        <div class="flex items-center justify-between gap-4 text-sm">
+          <span class="text-fg-muted">First task</span>
           <span
-            class="font-mono text-xs"
+            class="text-fg"
             :title="healthData?.first_task_at ?? undefined"
           >
             {{ formattedFirstTask }}
@@ -121,9 +121,9 @@
       </div>
     </div>
 
-    <div class="pt-1 flex items-center justify-between text-xs text-text-muted border-t border-border">
+    <div class="flex items-center justify-between border-t border-line-subtle pt-2 text-xs text-fg-subtle">
       <span>Last updated</span>
-      <span class="font-mono">{{ lastUpdated }}</span>
+      <span class="tabular-nums">{{ lastUpdated }}</span>
     </div>
   </div>
 </template>
