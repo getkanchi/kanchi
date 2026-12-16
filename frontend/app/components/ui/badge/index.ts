@@ -3,30 +3,34 @@ import { cva } from 'class-variance-authority'
 
 export { default as Badge } from './Badge.vue'
 
+/**
+ * A small chip. Task states are not chips: Badge draws them as their icon and word (TaskStatus),
+ * grey unless the state needs a person (failed, orphaned: red icon, stronger word).
+ */
+export const TASK_STATUS_VARIANTS = ['success', 'failed', 'pending', 'running', 'retry', 'revoked', 'received', 'orphaned'] as const
+
 export const badgeVariants = cva(
-  'inline-flex hover:cursor-default items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30 focus:ring-offset-2',
+  'inline-flex hover:cursor-default items-center gap-1.5 whitespace-nowrap rounded-md text-xs font-normal transition-colors duration-fast focus:outline-none focus-visible:outline-2 focus-visible:outline-accent',
   {
     variants: {
       variant: {
-        default:
-          'border-transparent bg-primary text-white shadow hover:bg-primary/80',
-        secondary:
-          'border-transparent bg-background-surface text-text-primary hover:bg-background-hover',
-        destructive:
-          'border-transparent bg-status-error text-white shadow hover:bg-status-error/80',
-        outline: 'text-text-primary border border-border-subtle bg-background-base hover:bg-background-surface',
-        success: 'border-status-success-border bg-status-success-bg text-status-success hover:bg-status-success-hover',
-        failed: 'border-status-error-border bg-status-error-bg text-status-error hover:bg-status-error-hover',
-        pending: 'border-status-warning-border bg-status-warning-bg text-status-warning hover:bg-status-warning-hover',
-        running: 'border-status-info-border bg-status-info-bg text-status-info hover:bg-status-info-hover',
-        retry: 'border-status-retry-border bg-status-retry-bg text-status-retry hover:bg-status-retry-hover',
-        revoked: 'border-status-neutral-border bg-status-neutral-bg text-status-neutral hover:bg-status-neutral-hover',
-        received: 'border-status-special-border bg-status-special-bg text-status-special hover:bg-status-special-hover',
-        orphaned: 'border-status-error-border bg-status-error-bg text-status-error hover:bg-status-error-hover',
-        // Worker status variants
-        online: 'border-status-success-border bg-status-success-bg text-status-success hover:bg-status-success-hover',
-        offline: 'border-status-error-border bg-status-error-bg text-status-error hover:bg-status-error-hover',
-        heartbeat: 'border-status-info-border bg-status-info-bg text-status-info hover:bg-status-info-hover',
+        default: 'h-[22px] px-2 bg-solid text-on-solid',
+        secondary: 'h-[22px] px-2 bg-fill text-fg-muted',
+        destructive: 'h-[22px] px-2 bg-danger-bg text-danger shadow-[inset_0_0_0_1px_var(--danger-border)]',
+        outline: 'h-[22px] px-2 text-fg-muted shadow-ring',
+        // Task states: icon and word, no chip.
+        success: 'text-fg-muted',
+        failed: 'text-fg',
+        pending: 'text-fg-muted',
+        running: 'text-fg-muted',
+        retry: 'text-fg-muted',
+        revoked: 'text-fg-muted',
+        received: 'text-fg-muted',
+        orphaned: 'text-fg',
+        // Workers: online is the normal state and gets no colour; offline needs a person.
+        online: 'h-[22px] px-2 bg-fill text-fg-muted',
+        offline: 'h-[22px] px-2 bg-danger-bg text-danger shadow-[inset_0_0_0_1px_var(--danger-border)]',
+        heartbeat: 'h-[22px] px-2 bg-fill text-fg-muted',
       },
     },
     defaultVariants: {

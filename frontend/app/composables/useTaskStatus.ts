@@ -4,6 +4,42 @@ import type { BadgeVariants } from '~/components/ui/badge'
 export type TaskStatus = 'PENDING' | 'RECEIVED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'RETRY' | 'REVOKED' | 'ORPHANED' | 'UNKNOWN'
 export type TaskEventType = 'task-sent' | 'task-received' | 'task-started' | 'task-succeeded' | 'task-failed' | 'task-retried' | 'task-revoked' | 'task-orphaned'
 
+/** The states the UI draws (TaskStatus.vue, StatusIcon.vue). */
+export type TaskStatusKey = 'success' | 'failed' | 'running' | 'pending' | 'received' | 'retry' | 'revoked' | 'orphaned' | 'unknown'
+
+const STATUS_KEYS: Record<string, TaskStatusKey> = {
+  'task-sent': 'pending',
+  'task-received': 'received',
+  'task-started': 'running',
+  'task-succeeded': 'success',
+  'task-failed': 'failed',
+  'task-retried': 'retry',
+  'task-revoked': 'revoked',
+  'task-orphaned': 'orphaned',
+  'success': 'success',
+  'completed': 'success',
+  'failed': 'failed',
+  'failure': 'failed',
+  'error': 'failed',
+  'running': 'running',
+  'started': 'running',
+  'processing': 'running',
+  'pending': 'pending',
+  'waiting': 'pending',
+  'received': 'received',
+  'retry': 'retry',
+  'retrying': 'retry',
+  'revoked': 'revoked',
+  'cancelled': 'revoked',
+  'orphaned': 'orphaned',
+}
+
+/** A status (SUCCESS, failed, ...) or a Celery event type (task-failed, ...) as the state the UI draws. */
+export function taskStatusFrom(value?: string | null): TaskStatusKey {
+  if (!value) return 'unknown'
+  return STATUS_KEYS[value.toLowerCase()] ?? 'unknown'
+}
+
 export const useTaskStatus = () => {
   const eventTypeToStatus = (eventType: string): TaskStatus => {
     switch (eventType) {
@@ -104,14 +140,14 @@ export const useTaskStatus = () => {
 
       // Pending states
       pending: {
-        pill: 'bg-status-warning/10 border-status-warning/20 text-status-warning',
-        dot: 'bg-status-warning',
-        ring: 'ring-status-warning/40',
+        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
+        dot: 'bg-status-neutral',
+        ring: 'ring-status-neutral/40',
       },
       waiting: {
-        pill: 'bg-status-warning/10 border-status-warning/20 text-status-warning',
-        dot: 'bg-status-warning',
-        ring: 'ring-status-warning/40',
+        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
+        dot: 'bg-status-neutral',
+        ring: 'ring-status-neutral/40',
       },
 
       // Special states
@@ -155,16 +191,16 @@ export const useTaskStatus = () => {
         ring: 'ring-status-neutral/40',
       },
       orphaned: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
+        pill: 'bg-status-error/10 border-status-error/20 text-status-error',
+        dot: 'bg-status-error',
+        ring: 'ring-status-error/40',
       },
 
       // Default
       unknown: {
-        pill: 'bg-gray-500/10 border-gray-500/20 text-gray-400',
-        dot: 'bg-gray-500',
-        ring: 'ring-gray-400/40',
+        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
+        dot: 'bg-status-neutral',
+        ring: 'ring-status-neutral/40',
       },
     }
 
@@ -176,16 +212,17 @@ export const useTaskStatus = () => {
   }
 
   const getDotColorClass = (status: string): string => {
+    // Being online is the normal state: grey. Only what needs a person is red.
     const colors: Record<string, string> = {
-      online: 'bg-status-success',
-      success: 'bg-status-success',
-      offline: 'bg-status-error',
-      error: 'bg-status-error',
-      warning: 'bg-status-warning',
-      info: 'bg-status-info',
-      muted: 'bg-gray-400',
+      online: 'bg-fg-subtle',
+      success: 'bg-fg-subtle',
+      offline: 'bg-danger',
+      error: 'bg-danger',
+      warning: 'bg-fg',
+      info: 'bg-fg-subtle',
+      muted: 'bg-fg-subtle',
     }
-    return colors[status.toLowerCase()] || 'bg-gray-500'
+    return colors[status.toLowerCase()] || 'bg-fg-subtle'
   }
 
   return {

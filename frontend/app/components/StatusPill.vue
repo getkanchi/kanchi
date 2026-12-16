@@ -3,19 +3,9 @@
     class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full transition-all duration-200 group relative overflow-hidden"
     :class="[pillClass, { 'ring-offset-1 ring-offset-background-base': isCurrent }]"
   >
-    <!-- Gradient animation overlay for running states -->
-    <div
-      v-if="isRunning"
-      class="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer"
-    />
-
     <!-- Status indicator dot -->
     <div class="relative flex items-center">
       <div :class="['w-1.5 h-1.5 rounded-full', dotClass]" />
-      <div
-        v-if="isRunning"
-        :class="['absolute inset-0 w-1.5 h-1.5 rounded-full animate-ping', dotClass]"
-      />
     </div>
 
     <!-- Label (optional) -->
@@ -51,7 +41,7 @@
       />
       <Check
         v-else
-        class="h-3 w-3 text-green-400"
+        class="h-3 w-3 text-fg-muted"
       />
     </button>
   </div>
@@ -61,7 +51,7 @@
 import { computed, ref } from 'vue'
 import { Copy, Check } from 'lucide-vue-next'
 
-const { isAnimatedStatus, getStatusColor } = useTaskStatus()
+const { getStatusColor } = useTaskStatus()
 
 const props = defineProps<{
   status: string
@@ -77,13 +67,9 @@ const displayId = computed(() => {
   return props.taskId.substring(0, 8)
 })
 
-const isRunning = computed(() => {
-  return isAnimatedStatus(props.status || '')
-})
-
 const pillClass = computed(() => {
   const config = getStatusColor(props.status || 'pending')
-  const base = `border border-gray-700`
+  const base = `border border-line`
   return props.isCurrent && config.ring ? `${base} ${config.ring}` : base
 })
 
@@ -121,18 +107,3 @@ const copyToClipboard = async () => {
   }
 }
 </script>
-
-<style scoped>
-@keyframes shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-.animate-shimmer {
-  animation: shimmer 2s infinite;
-}
-</style>
