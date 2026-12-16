@@ -1,23 +1,26 @@
 <div class="kanchi-shell" data-testid="app-shell" role="status" aria-live="polite">
   <style>
-    .kanchi-shell { position: fixed; inset: 0; z-index: 9999; background: hsl(0, 0%, 2%); color: hsl(0, 0%, 70%);
-      font: 14px/1.5 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
-    .kanchi-shell__bar { height: 56px; border-bottom: 1px solid hsl(0, 0%, 9%); background: hsl(0, 0%, 3%);
-      display: flex; align-items: center; padding: 0 24px; gap: 24px; }
-    .kanchi-shell__name { color: hsl(0, 0%, 93%); font-weight: 500; }
-    .kanchi-shell__nav { display: flex; gap: 16px; }
-    .kanchi-shell__nav span, .kanchi-shell__block { background: hsl(0, 0%, 8%); border-radius: 6px; }
-    .kanchi-shell__nav span { width: 64px; height: 12px; }
-    .kanchi-shell__main { max-width: 1536px; margin: 0 auto; padding: 24px 32px; }
-    .kanchi-shell__block { height: 40px; margin-bottom: 16px; animation: kanchi-shell-pulse 1.6s ease-in-out infinite; }
-    .kanchi-shell__block--tall { height: 240px; }
-    .kanchi-shell__text { margin: 0 0 16px; font-size: 13px; }
-    @keyframes kanchi-shell-pulse { 50% { opacity: .55; } }
-    @media (prefers-reduced-motion: reduce) { .kanchi-shell__block { animation: none; } }
-    html.light .kanchi-shell { background: hsl(0, 0%, 97%); color: hsl(0, 0%, 32%); }
-    html.light .kanchi-shell__bar { background: hsl(0, 0%, 100%); border-color: hsl(0, 0%, 88%); }
-    html.light .kanchi-shell__name { color: hsl(0, 0%, 9%); }
-    html.light .kanchi-shell__nav span, html.light .kanchi-shell__block { background: hsl(0, 0%, 91%); }
+    /* The app's shell before its styles load: the sidebar and the panel, in the token values
+       of tokens.css (written out, because nothing else has loaded yet). Nothing moves. */
+    .kanchi-shell { position: fixed; inset: 0; z-index: 9999; display: grid; grid-template-columns: 228px minmax(0, 1fr);
+      background: #0a0a0b; color: #a3a3aa; font: 13px/20px 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    .kanchi-shell__side { padding: 12px 8px 10px 10px; }
+    .kanchi-shell__env { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; color: #ededef; font-weight: 550; }
+    .kanchi-shell__find, .kanchi-shell__item { height: 32px; border-radius: 8px; margin: 8px 0 14px; background: rgba(255, 255, 255, .065); }
+    .kanchi-shell__item { width: 60%; height: 12px; margin: 0 8px 21px; background: rgba(255, 255, 255, .065); }
+    .kanchi-shell__main { margin: 8px 8px 8px 0; border-radius: 12px; background: #111112;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, .085), 0 1px 1px rgba(0, 0, 0, .4); padding: 24px 32px; }
+    .kanchi-shell__text { margin: 0; }
+    @media (max-width: 1023px) {
+      .kanchi-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr); }
+      .kanchi-shell__side { padding: 6px 8px; }
+      .kanchi-shell__find, .kanchi-shell__item { display: none; }
+      .kanchi-shell__main { margin: 0 8px 8px; padding: 24px 16px; }
+    }
+    html.light .kanchi-shell { background: #f4f4f5; color: #57575f; }
+    html.light .kanchi-shell__env { color: #17171a; }
+    html.light .kanchi-shell__find, html.light .kanchi-shell__item { background: rgba(15, 15, 20, .05); }
+    html.light .kanchi-shell__main { background: #fff; box-shadow: 0 0 0 1px rgba(15, 15, 20, .09), 0 1px 2px rgba(15, 15, 20, .05); }
   </style>
   <script>
     (function () {
@@ -32,14 +35,17 @@
       }, 8000)
     })()
   </script>
-  <div class="kanchi-shell__bar">
-    <span class="kanchi-shell__name">Kanchi</span>
-    <div class="kanchi-shell__nav" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="kanchi-shell__side" aria-hidden="true">
+    <div class="kanchi-shell__env">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><mask id="kanchi-shell-mark" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect x="1" y="1" width="22" height="22" rx="6" fill="#fff"/><path d="M1 8h22v8H1z" fill="#000" fill-opacity=".2"/><path d="M1 12.6c3 0 3.3-1.7 6.3-1.7s3.3 1.9 6.3 1.9 3.3-1.9 6.3-1.9c1.3 0 2.1.3 3.1.8" stroke="#000" stroke-width="2.2"/></mask><rect width="24" height="24" fill="currentColor" mask="url(#kanchi-shell-mark)"/></svg>
+      Kanchi
+    </div>
+    <div class="kanchi-shell__find"></div>
+    <div class="kanchi-shell__item"></div>
+    <div class="kanchi-shell__item"></div>
+    <div class="kanchi-shell__item"></div>
   </div>
   <div class="kanchi-shell__main">
     <p id="kanchi-shell-text" class="kanchi-shell__text">Connecting to Kanchi…</p>
-    <div class="kanchi-shell__block" aria-hidden="true"></div>
-    <div class="kanchi-shell__block" aria-hidden="true"></div>
-    <div class="kanchi-shell__block kanchi-shell__block--tall" aria-hidden="true"></div>
   </div>
 </div>
