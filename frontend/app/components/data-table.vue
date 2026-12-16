@@ -21,6 +21,7 @@ import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, ArrowUpDown, Ar
 
 import { Badge } from '~/components/ui/badge'
 import StatusDot from '~/components/StatusDot.vue'
+import LiveIndicator from '~/components/LiveIndicator.vue'
 import SearchInput from '~/components/SearchInput.vue'
 import TimeRangeFilter from '~/components/TimeRangeFilter.vue'
 import RetryChain from '~/components/RetryChain.vue'
@@ -346,25 +347,17 @@ const getProgressMessage = (snapshot: any) => snapshot?.latest?.message || ''
         >
           <Badge
             v-if="liveState === 'live'"
-            variant="success"
+            variant="secondary"
             class="cursor-pointer"
           >
-            <StatusDot
-              status="success"
-              :pulse="true"
-              class="mr-1.5"
-            />
+            <LiveIndicator />
             Live
           </Badge>
           <Badge
             v-else-if="liveState === 'interrupted'"
-            variant="pending"
-            class="cursor-pointer"
+            variant="outline"
+            class="cursor-pointer text-fg"
           >
-            <StatusDot
-              status="warning"
-              class="mr-1.5"
-            />
             Live paused: reconnecting
           </Badge>
           <Badge

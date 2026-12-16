@@ -111,9 +111,9 @@ export function useSystemStatus() {
 }
 
 export const statusBadgeVariant = {
-  ok: 'online',
-  warn: 'pending',
-  error: 'offline',
+  ok: 'secondary',
+  warn: 'outline',
+  error: 'destructive',
   unknown: 'outline',
 } as const
 

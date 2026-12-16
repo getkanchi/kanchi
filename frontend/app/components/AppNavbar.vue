@@ -46,9 +46,13 @@
                         :variant="statusBadgeVariant[systemStatus.level]"
                         class="cursor-pointer hover:bg-background-hover"
                       >
+                        <LiveIndicator
+                          v-if="systemStatus.level === 'ok'"
+                          class="mr-2"
+                        />
                         <StatusDot
+                          v-else
                           :status="statusDot[systemStatus.level]"
-                          :pulse="systemStatus.level === 'ok'"
                           class="mr-2"
                         />
                         {{ systemStatus.label }}
@@ -101,6 +105,7 @@ import {
 } from '@/components/ui/navigation-menu'
 import { Badge } from '~/components/ui/badge'
 import StatusDot from '~/components/StatusDot.vue'
+import LiveIndicator from '~/components/LiveIndicator.vue'
 import AgentConnectionDetails from '~/components/AgentConnectionDetails.vue'
 import { useAuthStore } from '~/stores/auth'
 import { storeToRefs } from 'pinia'

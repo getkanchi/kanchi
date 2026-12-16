@@ -189,6 +189,11 @@ export default {
         toast: 'var(--layer-toast)',
       },
       animation: {
+        // Nothing moves on its own (design rule 21): loading boxes stay still, nothing pulses or
+        // spins. A busy control says so in words.
+        'spin': 'none',
+        'ping': 'none',
+        'pulse': 'none',
         // Sheet slide animations
         'slide-in-from-right': 'slide-in-from-right var(--duration-slow) var(--ease-out)',
         'slide-out-to-right': 'slide-out-to-right var(--duration-slow) var(--ease-out)',
