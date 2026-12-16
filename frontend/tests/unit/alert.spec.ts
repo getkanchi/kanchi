@@ -13,7 +13,7 @@ describe('Alert', () => {
       props: { variant: 'destructive' },
       slots: { default: () => 'Could not load settings' },
     })
-    expect(wrapper.classes()).toContain('bg-status-error-bg')
+    expect(wrapper.classes()).toContain('bg-danger-bg')
     expect(wrapper.find('svg').exists()).toBe(true)
     expect(wrapper.text()).toContain('Could not load settings')
   })
