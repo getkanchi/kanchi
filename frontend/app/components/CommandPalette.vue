@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { Activity, ExternalLink, Loader2, Pause, RotateCcw } from 'lucide-vue-next'
+import { Activity, ExternalLink, Pause, RotateCcw } from 'lucide-vue-next'
 import {
   Command,
   CommandEmpty,
@@ -10,7 +10,10 @@ import {
   CommandItem,
   CommandList,
 } from '~/components/ui/command'
-import { Badge } from '~/components/ui/badge'
+import TaskStatus from '~/components/TaskStatus.vue'
+import KIcon from '~/components/icons/KIcon.vue'
+import { navItems } from '~/components/shell/navigation'
+import { useTheme } from '~/composables/useTheme'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import { useApiService, type RerunPreflightResponse, type TaskEvent } from '~/services/apiClient'
 import { describeRequestError } from '~/utils/requestError'
@@ -28,13 +31,10 @@ const router = useRouter()
 const apiService = useApiService()
 const tasksStore = useTasksStore()
 const taskActionsStore = useTaskActionsStore()
-const { eventTypeToStatus, getStatusVariant, formatStatus } = useTaskStatus()
+const { eventTypeToStatus } = useTaskStatus()
+const { resolvedTheme, toggleTheme } = useTheme()
 
-const open = ref(false)
-// The border glow that follows the cursor, as on the dashboard cards.
-const commandRef = ref<{ $el: HTMLElement } | null>(null)
-const lookupRef = ref<HTMLElement | null>(null)
-const justOpened = ref(false)
+const { open } = useCommandPalette()
 const lookupPurpose = ref<LookupPurpose | null>(null)
 const lookupInput = ref<HTMLInputElement | null>(null)
 const taskIdQuery = ref('')
@@ -67,6 +67,16 @@ function startLookup(purpose: LookupPurpose) {
   lookupState.value = 'idle'
   foundTask.value = null
   void nextTick(() => lookupInput.value?.focus())
+}
+
+async function goTo(path: string) {
+  close()
+  await router.push(path)
+}
+
+function switchTheme() {
+  toggleTheme()
+  close()
 }
 
 function toggleLiveMode() {
@@ -136,18 +146,18 @@ function finishRerun() {
   rerunTask.value = null
 }
 
+// Opened by ⌘K here, or by the Search button in the sidebar through useCommandPalette.
+watch(open, (isOpen) => {
+  if (isOpen) resetLookup()
+})
+
 function handleKeydown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (open.value) {
       close()
     } else {
-      resetLookup()
       open.value = true
-      justOpened.value = true
-      setTimeout(() => {
-        justOpened.value = false
-      }, 300)
     }
     return
   }
@@ -167,21 +177,11 @@ function handleLookupKeydown(event: KeyboardEvent) {
   }
 }
 
-function handleMouseMove(event: MouseEvent) {
-  const el = commandRef.value?.$el ?? lookupRef.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  el.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`)
-  el.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`)
-}
-
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown)
-  document.addEventListener('mousemove', handleMouseMove)
 })
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown)
-  document.removeEventListener('mousemove', handleMouseMove)
 })
 
 const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a task' : 'Open a task')
@@ -192,65 +192,64 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
     <Transition name="command-palette">
       <div
         v-if="open"
-        class="fixed inset-0 z-50 bg-backdrop"
+        class="fixed inset-0 z-overlay grid items-start justify-items-center bg-backdrop pt-[12vh]"
         @click.self="close"
       >
         <div
-          class="absolute left-1/2 top-[20vh] w-full max-w-md -translate-x-1/2 px-4"
+          class="command-palette-panel w-[min(560px,calc(100%-32px))]"
           role="dialog"
           aria-modal="true"
           aria-label="Command palette"
           data-testid="command-palette"
         >
           <!-- Commands -->
-          <Command
-            v-if="!lookupPurpose"
-            ref="commandRef"
-            :class="[
-              'command-palette-container rounded-xl border border-border-subtle bg-background-surface shadow-2xl',
-              justOpened ? 'glow-border-animate' : 'glow-border',
-            ]"
-          >
-            <CommandInput
-              placeholder="Type a command…"
-              class="text-text-primary"
-            />
-            <CommandList class="max-h-[350px] p-1">
-              <CommandEmpty class="py-4 text-center text-sm text-text-secondary">
+          <Command v-if="!lookupPurpose">
+            <CommandInput placeholder="Search pages and actions" />
+            <CommandList class="max-h-[330px] p-1.5">
+              <CommandEmpty>
                 No matching command.
               </CommandEmpty>
               <CommandGroup heading="Tasks">
                 <CommandItem
                   value="open-task"
-                  class="gap-3 px-3 py-2.5"
                   @select="startLookup('open')"
                 >
-                  <ExternalLink class="text-text-secondary" />
+                  <ExternalLink />
                   <span>Open task by ID…</span>
                 </CommandItem>
                 <CommandItem
                   value="rerun-task"
-                  class="gap-3 px-3 py-2.5"
                   @select="startLookup('rerun')"
                 >
-                  <RotateCcw class="text-text-secondary" />
+                  <RotateCcw />
                   <span>Rerun task by ID…</span>
                 </CommandItem>
                 <CommandItem
                   v-if="onDashboard"
                   value="toggle-live"
-                  class="gap-3 px-3 py-2.5"
                   @select="toggleLiveMode"
                 >
-                  <Pause
-                    v-if="tasksStore.isLiveMode"
-                    class="text-text-secondary"
-                  />
-                  <Activity
-                    v-else
-                    class="text-text-secondary"
-                  />
+                  <Pause v-if="tasksStore.isLiveMode" />
+                  <Activity v-else />
                   <span>{{ tasksStore.isLiveMode ? 'Pause live table' : 'Follow live events in the table' }}</span>
+                </CommandItem>
+              </CommandGroup>
+              <CommandGroup heading="Go to">
+                <CommandItem
+                  v-for="item in navItems"
+                  :key="item.path"
+                  :value="`go-${item.label}`"
+                  @select="goTo(item.path)"
+                >
+                  <KIcon :name="item.icon" />
+                  <span>{{ item.label }}</span>
+                </CommandItem>
+                <CommandItem
+                  value="theme"
+                  @select="switchTheme"
+                >
+                  <KIcon :name="resolvedTheme === 'dark' ? 'sun' : 'moon'" />
+                  <span>Switch to {{ resolvedTheme === 'dark' ? 'light' : 'dark' }} theme</span>
                 </CommandItem>
               </CommandGroup>
             </CommandList>
@@ -259,11 +258,10 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
           <!-- Task lookup -->
           <div
             v-else
-            ref="lookupRef"
-            class="command-palette-container glow-border overflow-hidden rounded-xl border border-border-subtle bg-background-surface shadow-2xl"
+            class="overflow-hidden rounded-2xl bg-overlay shadow-overlay"
           >
-            <div class="border-b border-border-subtle px-3 py-2">
-              <p class="text-xs font-medium text-text-muted">
+            <div class="border-b border-line-subtle px-4 pb-2 pt-3">
+              <p class="text-sm text-fg-subtle">
                 {{ lookupTitle }} · Esc to go back
               </p>
               <input
@@ -272,56 +270,50 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
                 type="text"
                 aria-label="Task ID"
                 placeholder="Paste a task ID"
-                class="mt-1 h-9 w-full bg-transparent font-mono text-sm text-text-primary outline-none placeholder:text-text-muted"
+                class="mt-1 h-9 w-full bg-transparent font-mono text-md tracking-mono text-fg outline-none placeholder:text-fg-subtle"
                 @keydown="handleLookupKeydown"
               >
             </div>
             <div
-              class="px-4 py-3 text-sm"
+              class="p-1.5 text-sm"
               aria-live="polite"
             >
               <p
                 v-if="lookupState === 'idle'"
-                class="text-text-secondary"
+                class="px-2.5 py-2 text-fg-muted"
               >
                 Paste the full task ID.
               </p>
               <p
                 v-else-if="lookupState === 'searching'"
-                class="flex items-center gap-2 text-text-secondary"
+                class="px-2.5 py-2 text-fg-muted"
               >
-                <Loader2 class="h-4 w-4 animate-spin" />
                 Looking up the task…
               </p>
               <p
                 v-else-if="lookupState === 'missing'"
-                class="text-text-secondary"
+                class="px-2.5 py-2 text-fg-muted"
               >
                 No task with ID “{{ taskIdQuery.trim() }}”.
               </p>
               <p
                 v-else-if="lookupState === 'error'"
-                class="text-status-warning"
+                class="px-2.5 py-2 text-danger"
               >
                 {{ lookupError }}
               </p>
               <button
                 v-else-if="foundTask"
                 type="button"
-                class="w-full rounded-md border border-border-subtle px-3 py-2 text-left hover:bg-background-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                class="w-full rounded-lg bg-selected px-2.5 py-2 text-left"
                 data-testid="command-palette-task"
                 @click="confirmLookup"
               >
                 <span class="flex items-center gap-2">
-                  <Badge
-                    :variant="getStatusVariant(eventTypeToStatus(foundTask.event_type))"
-                    class="text-xs"
-                  >
-                    {{ formatStatus(eventTypeToStatus(foundTask.event_type)) }}
-                  </Badge>
-                  <span class="truncate text-text-primary">{{ foundTask.task_name || 'Unknown task' }}</span>
+                  <TaskStatus :status="eventTypeToStatus(foundTask.event_type)" />
+                  <span class="truncate text-fg">{{ foundTask.task_name || 'Unknown task' }}</span>
                 </span>
-                <span class="mt-1 block text-xs text-text-muted">
+                <span class="mt-0.5 block text-xs text-fg-subtle">
                   {{ foundTask.hostname || 'No worker recorded' }} · Enter to {{ lookupPurpose === 'rerun' ? 'review the rerun' : 'open' }}
                 </span>
               </button>
@@ -348,11 +340,19 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
 <style scoped>
 .command-palette-enter-active,
 .command-palette-leave-active {
-  transition: opacity 150ms ease;
+  transition: opacity var(--duration-fast);
+}
+
+.command-palette-enter-active .command-palette-panel {
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
 .command-palette-enter-from,
 .command-palette-leave-to {
   opacity: 0;
+}
+
+.command-palette-enter-from .command-palette-panel {
+  transform: scale(.97) translateY(-6px);
 }
 </style>
