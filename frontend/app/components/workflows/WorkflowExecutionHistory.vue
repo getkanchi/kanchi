@@ -1,19 +1,36 @@
 <template>
   <div>
     <!-- Loading State -->
-    <div v-if="workflowStore.isLoading" class="space-y-3">
-      <div v-for="i in 3" :key="i" class="h-32 bg-background-surface border border-border-subtle rounded-lg animate-pulse" />
+    <div
+      v-if="workflowStore.isLoading"
+      class="space-y-3"
+    >
+      <div
+        v-for="i in 3"
+        :key="i"
+        class="h-32 bg-background-surface border border-border-subtle rounded-lg animate-pulse"
+      />
     </div>
 
     <!-- Empty State -->
-    <div v-else-if="workflowStore.executions.length === 0" class="text-center py-16 bg-background-surface border border-border-subtle rounded-lg">
+    <div
+      v-else-if="workflowStore.executions.length === 0"
+      class="text-center py-16 bg-background-surface border border-border-subtle rounded-lg"
+    >
       <History class="h-12 w-12 text-text-muted mx-auto mb-4 opacity-50" />
-      <h3 class="text-sm font-medium text-text-primary mb-2">No executions yet</h3>
-      <p class="text-xs text-text-muted">This workflow hasn't been triggered</p>
+      <h3 class="text-sm font-medium text-text-primary mb-2">
+        No executions yet
+      </h3>
+      <p class="text-xs text-text-muted">
+        This workflow hasn't been triggered
+      </p>
     </div>
 
     <!-- Executions List -->
-    <div v-else class="space-y-3">
+    <div
+      v-else
+      class="space-y-3"
+    >
       <div
         v-for="execution in workflowStore.executions"
         :key="execution.id"
@@ -28,10 +45,22 @@
             <div class="flex items-start gap-3 flex-1 min-w-0">
               <!-- Status Icon -->
               <div class="mt-1">
-                <CheckCircle2 v-if="execution.status === 'completed'" class="h-5 w-5 text-status-success" />
-                <XCircle v-else-if="execution.status === 'failed'" class="h-5 w-5 text-status-error" />
-                <AlertCircle v-else-if="execution.status === 'rate_limited'" class="h-5 w-5 text-status-warning" />
-                <Loader2 v-else class="h-5 w-5 text-primary animate-spin" />
+                <CheckCircle2
+                  v-if="execution.status === 'completed'"
+                  class="h-5 w-5 text-status-success"
+                />
+                <XCircle
+                  v-else-if="execution.status === 'failed'"
+                  class="h-5 w-5 text-status-error"
+                />
+                <AlertCircle
+                  v-else-if="execution.status === 'rate_limited'"
+                  class="h-5 w-5 text-status-warning"
+                />
+                <Loader2
+                  v-else
+                  class="h-5 w-5 text-primary animate-spin"
+                />
               </div>
 
               <!-- Execution Info -->
@@ -46,7 +75,10 @@
                   >
                     {{ execution.status }}
                   </Badge>
-                  <span v-if="execution.duration_ms" class="text-xs text-text-muted">
+                  <span
+                    v-if="execution.duration_ms"
+                    class="text-xs text-text-muted"
+                  >
                     {{ execution.duration_ms }}ms
                   </span>
                 </div>
@@ -64,7 +96,7 @@
             <ChevronDown
               :class="[
                 'h-5 w-5 text-text-muted transition-transform',
-                expandedExecutions.has(execution.id) ? 'transform rotate-180' : ''
+                expandedExecutions.has(execution.id) ? 'transform rotate-180' : '',
               ]"
             />
           </div>
@@ -99,7 +131,12 @@
                 <div class="flex items-start justify-between gap-3 mb-2">
                   <div class="flex items-center gap-2">
                     <span class="text-xs text-text-muted">{{ idx + 1 }}.</span>
-                    <Badge variant="outline" size="sm">{{ action.action_type }}</Badge>
+                    <Badge
+                      variant="outline"
+                      size="sm"
+                    >
+                      {{ action.action_type }}
+                    </Badge>
                     <Badge
                       :variant="action.status === 'success' ? 'default' : 'destructive'"
                       size="sm"
@@ -110,11 +147,17 @@
                   <span class="text-xs text-text-muted">{{ action.duration_ms }}ms</span>
                 </div>
 
-                <div v-if="action.result" class="text-xs bg-background-base p-2 rounded font-mono">
+                <div
+                  v-if="action.result"
+                  class="text-xs bg-background-base p-2 rounded font-mono"
+                >
                   {{ JSON.stringify(action.result) }}
                 </div>
 
-                <div v-if="action.error_message" class="text-xs text-status-error mt-2">
+                <div
+                  v-if="action.error_message"
+                  class="text-xs text-status-error mt-2"
+                >
                   Error: {{ action.error_message }}
                 </div>
               </div>
@@ -130,7 +173,10 @@
               <p class="text-xs text-status-error font-medium mb-2">
                 {{ execution.error_message }}
               </p>
-              <pre v-if="execution.stack_trace" class="text-xs text-status-error opacity-75 overflow-x-auto">{{ execution.stack_trace }}</pre>
+              <pre
+                v-if="execution.stack_trace"
+                class="text-xs text-status-error opacity-75 overflow-x-auto"
+              >{{ execution.stack_trace }}</pre>
             </div>
           </div>
         </div>
@@ -147,7 +193,7 @@ import {
   AlertCircle,
   Loader2,
   ChevronDown,
-  History
+  History,
 } from 'lucide-vue-next'
 import { Badge } from '~/components/ui/badge'
 

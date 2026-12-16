@@ -1,5 +1,8 @@
 <template>
-  <div v-if="!isLoading && workflow" class="max-w-5xl mx-auto">
+  <div
+    v-if="!isLoading && workflow"
+    class="max-w-5xl mx-auto"
+  >
     <!-- Header -->
     <div class="mb-10 flex items-center justify-between">
       <div>
@@ -13,17 +16,30 @@
             Back to Workflow
           </Button>
         </NuxtLink>
-        <h1 class="text-xl font-semibold text-text-primary">Edit Workflow</h1>
+        <h1 class="text-xl font-semibold text-text-primary">
+          Edit Workflow
+        </h1>
       </div>
       <div class="flex items-center gap-2">
         <NuxtLink :to="`/workflows/${route.params.id}`">
-          <Button variant="ghost" size="sm">Cancel</Button>
+          <Button
+            variant="ghost"
+            size="sm"
+          >Cancel</Button>
         </NuxtLink>
-        <Button variant="outline" size="sm" @click="showTestDialog = true">
+        <Button
+          variant="outline"
+          size="sm"
+          @click="showTestDialog = true"
+        >
           <FlaskConical class="h-3.5 w-3.5 mr-1.5" />
           Test
         </Button>
-        <Button @click="saveWorkflow" :disabled="!canSave || saving" size="sm">
+        <Button
+          :disabled="!canSave || saving"
+          size="sm"
+          @click="saveWorkflow"
+        >
           <Save class="h-3.5 w-3.5 mr-1.5" />
           {{ saving ? 'Saving...' : 'Save Changes' }}
         </Button>
@@ -35,8 +51,12 @@
       <!-- Basic Info -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Basic Information</h2>
-          <p class="text-xs text-text-muted mt-0.5">Edit the workflow name and high-level description.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Basic Information
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Edit the workflow name and high-level description.
+          </p>
         </div>
         <div class="space-y-4">
           <div>
@@ -45,9 +65,9 @@
             </label>
             <Input
               :value="workflow?.name || ''"
-              @input="(e) => { if (workflow) workflow.name = (e.target as HTMLInputElement).value }"
               placeholder="e.g., Alert on Critical Failures"
               class="w-full"
+              @input="(e: Event) => { if (workflow) workflow.name = (e.target as HTMLInputElement).value }"
             />
           </div>
           <div>
@@ -56,15 +76,18 @@
             </label>
             <Input
               :value="workflow?.description || ''"
-              @input="(e) => { if (workflow) workflow.description = (e.target as HTMLInputElement).value }"
               placeholder="What does this workflow do?"
               class="w-full"
+              @input="(e: Event) => { if (workflow) workflow.description = (e.target as HTMLInputElement).value }"
             />
           </div>
         </div>
       </div>
 
-      <Dialog :open="showTestDialog" @update:open="(open) => { showTestDialog = open; testError = null }">
+      <Dialog
+        :open="showTestDialog"
+        @update:open="(open) => { showTestDialog = open; testError = null }"
+      >
         <DialogContent class="max-w-xl">
           <DialogHeader>
             <DialogTitle>Test Workflow</DialogTitle>
@@ -81,10 +104,16 @@
                 class="font-mono text-xs"
               />
             </div>
-            <div v-if="testError" class="text-sm text-status-error bg-status-error-bg border border-status-error-border rounded px-3 py-2">
+            <div
+              v-if="testError"
+              class="text-sm text-status-error bg-status-error-bg border border-status-error-border rounded px-3 py-2"
+            >
               {{ testError }}
             </div>
-            <div v-if="testResult" class="rounded border border-border-subtle bg-background-base p-3 space-y-2">
+            <div
+              v-if="testResult"
+              class="rounded border border-border-subtle bg-background-base p-3 space-y-2"
+            >
               <div class="flex items-center gap-2 text-sm">
                 <span class="text-text-secondary">Conditions met:</span>
                 <Badge :variant="testResult.conditions_met ? 'default' : 'destructive'">
@@ -97,8 +126,16 @@
             </div>
           </div>
           <DialogFooter>
-            <Button variant="ghost" @click="showTestDialog = false">Close</Button>
-            <Button @click="runTest" :disabled="testing">
+            <Button
+              variant="ghost"
+              @click="showTestDialog = false"
+            >
+              Close
+            </Button>
+            <Button
+              :disabled="testing"
+              @click="runTest"
+            >
               {{ testing ? 'Testing...' : 'Run Test' }}
             </Button>
           </DialogFooter>
@@ -109,11 +146,19 @@
       <div class="border border-border-subtle rounded-md p-5">
         <div class="flex flex-row items-center justify-between mb-4">
           <div>
-            <h2 class="text-sm font-medium text-text-primary">Workflow Builder</h2>
-            <p class="text-xs text-text-muted mt-0.5">Adjust trigger, filters, and actions in sequence.</p>
+            <h2 class="text-sm font-medium text-text-primary">
+              Workflow Builder
+            </h2>
+            <p class="text-xs text-text-muted mt-0.5">
+              Adjust trigger, filters, and actions in sequence.
+            </p>
           </div>
-          <Badge variant="outline" size="sm" class="font-mono text-[10px]">
-            {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions.length }} actions
+          <Badge
+            variant="outline"
+            size="sm"
+            class="font-mono text-[10px]"
+          >
+            {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions!.length }} actions
           </Badge>
         </div>
         <div class="space-y-6">
@@ -159,7 +204,7 @@
             </div>
             <div class="ml-9">
               <WorkflowActionsList
-                :actions="workflow.actions"
+                :actions="workflow.actions!"
                 @update:actions="workflow.actions = $event"
               />
             </div>
@@ -170,8 +215,12 @@
       <!-- Circuit Breaker -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Circuit Breaker</h2>
-          <p class="text-xs text-text-muted mt-0.5">Prevent excessive executions for the same context.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Circuit Breaker
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Prevent excessive executions for the same context.
+          </p>
         </div>
         <WorkflowCircuitBreakerConfig
           v-if="workflow"
@@ -183,8 +232,12 @@
       <!-- Advanced Settings -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Advanced Controls</h2>
-          <p class="text-xs text-text-muted mt-0.5">Fine-tune execution priority, limits, and status.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Advanced Controls
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Fine-tune execution priority, limits, and status.
+          </p>
         </div>
         <div class="space-y-4">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -227,7 +280,9 @@
           <div class="flex items-center justify-between rounded-lg border border-border-subtle px-4 py-3">
             <div>
               <label class="text-sm font-medium text-text-primary">Enabled</label>
-              <p class="text-xs text-text-muted">Toggle workflow availability.</p>
+              <p class="text-xs text-text-muted">
+                Toggle workflow availability.
+              </p>
             </div>
             <Switch
               :model-value="workflow.enabled"
@@ -239,21 +294,36 @@
     </div>
 
     <!-- Error Display -->
-    <div v-if="workflowStore.error" class="mt-4 p-4 bg-status-error-bg border border-status-error-border rounded-lg">
-      <p class="text-sm text-status-error">{{ workflowStore.error }}</p>
+    <div
+      v-if="workflowStore.error"
+      class="mt-4 p-4 bg-status-error-bg border border-status-error-border rounded-lg"
+    >
+      <p class="text-sm text-status-error">
+        {{ workflowStore.error }}
+      </p>
     </div>
   </div>
 
-  <!-- Loading State -->
-  <div v-else-if="isLoading" class="max-w-5xl mx-auto">
+  <div
+    v-else-if="isLoading"
+    class="max-w-5xl mx-auto"
+  >
+    <!-- Loading State -->
     <div class="h-96 border border-border-subtle rounded-md animate-pulse" />
   </div>
 
-  <!-- Error/Not Found State -->
-  <div v-else class="max-w-5xl mx-auto text-center py-24">
+  <div
+    v-else
+    class="max-w-5xl mx-auto text-center py-24"
+  >
+    <!-- Error/Not Found State -->
     <AlertCircle class="h-10 w-10 text-status-error mx-auto mb-3 opacity-40" />
-    <h3 class="text-sm font-medium text-text-primary mb-1">Failed to load workflow</h3>
-    <p class="text-xs text-text-muted mb-6">The workflow couldn't be loaded for editing.</p>
+    <h3 class="text-sm font-medium text-text-primary mb-1">
+      Failed to load workflow
+    </h3>
+    <p class="text-xs text-text-muted mb-6">
+      The workflow couldn't be loaded for editing.
+    </p>
     <NuxtLink to="/workflows">
       <Button size="sm">
         Back to Workflows
@@ -276,7 +346,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle
+  DialogTitle,
 } from '~/components/ui/dialog'
 import WorkflowTriggerSelector from '~/components/workflows/WorkflowTriggerSelector.vue'
 import WorkflowConditionBuilder from '~/components/workflows/WorkflowConditionBuilder.vue'
@@ -298,13 +368,13 @@ const isLoading = ref(true)
 const workflow = ref<WorkflowUpdateRequest | null>(null)
 
 const canSave = computed(() => {
-  return workflow.value &&
-         workflow.value.name &&
-         workflow.value.name.trim().length > 0 &&
-         workflow.value.trigger &&
-         workflow.value.trigger.type.length > 0 &&
-         workflow.value.actions &&
-         workflow.value.actions.length > 0
+  return workflow.value
+    && workflow.value.name
+    && workflow.value.name.trim().length > 0
+    && workflow.value.trigger
+    && workflow.value.trigger.type.length > 0
+    && workflow.value.actions
+    && workflow.value.actions.length > 0
 })
 
 async function saveWorkflow() {
@@ -341,7 +411,7 @@ function updateCircuitBreaker(config: any) {
     priority: workflow.value.priority,
     max_executions_per_hour: workflow.value.max_executions_per_hour,
     cooldown_seconds: workflow.value.cooldown_seconds,
-    circuit_breaker: config === undefined ? null : config
+    circuit_breaker: config === undefined ? null : config,
   }
 }
 
@@ -388,7 +458,7 @@ onMounted(async () => {
       priority: loaded.priority,
       max_executions_per_hour: loaded.max_executions_per_hour,
       cooldown_seconds: loaded.cooldown_seconds,
-      circuit_breaker: loaded.circuit_breaker
+      circuit_breaker: loaded.circuit_breaker,
     }
   } else {
     console.error('Failed to load workflow data')

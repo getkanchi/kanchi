@@ -1,266 +1,113 @@
-# Agents.md
+# Kanchi frontend: notes for agents
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Nuxt 4 single-page app (`ssr: false`) for Kanchi, the Celery monitor. It talks
+to the FastAPI backend in `../agent` over REST (`/api/*`) and a WebSocket
+(`/ws`). In production FastAPI serves the static build under `/ui/`.
 
-## Project Overview
+Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
-Kanchi is a Celery task monitoring frontend built with Nuxt.js (Vue 3) that connects to a FastAPI backend via REST API and WebSocket for real-time monitoring of Celery workers and tasks.
+## How to verify a change
 
-## Development Commands
+| Command | What it covers | Time |
+|---|---|---|
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors; `no-explicit-any` only warns (about 170 warnings). `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
+| `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
+| `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
+| `npm run test:e2e:mocked` | Playwright against a `nuxt dev` server it starts on a free port; specs in `tests/e2e-mocked` mock every `/api` call. No backend or Docker. | ~10 s |
+| `npm run test:e2e` | Playwright against the full local sandbox (`../scripts/local.py`: Redis in Docker, Celery worker, FastAPI, Nuxt, local OAuth fixture). Specs in `tests/e2e`. Needs Docker running. | ~1 min |
 
-### Quick Start (from project root)
-```bash
-# Start both backend and frontend
-make dev
+Run the first five before you commit; run `test:e2e` too when you touch login,
+the WebSocket or anything that needs the real backend. Browsers for Playwright:
+`npx playwright install chromium`. Times are from a recent laptop; first runs
+after `npm ci` are slower.
 
-# View unified logs
-make logs
+Tests marked `it.fails(...)` with `TODO(overhaul step 2)` describe known bugs.
+When you fix one, change it to `it(...)`. `// @ts-expect-error` and
+`<!-- @vue-expect-error -->` comments with the same TODO mark known type
+errors that are real bugs.
+
+## Writing tests
+
+- Unit tests run with `@nuxt/test-utils`' Nuxt environment (happy-dom), so
+  composables and Pinia stores can use auto-imports as the app does.
+- Give each test a fresh store: `setActivePinia(createPinia())` in `beforeEach`.
+- Mock the API client with `vi.mock('~/services/apiClient', ...)` returning a
+  fake `useApiService`. Include `getAuthConfig` in the fake, because the auth
+  plugin calls it when the test app starts. See `tests/unit/tasks-store.spec.ts`.
+- Mocked browser specs answer `/api` with `page.route` and use the `baseURL`
+  fixture. Register the catch-all `${baseURL}/api/**` route first; later routes
+  take precedence.
+
+## Running the app
+
+- `make local` (repository root): the whole stack with hot reload at
+  `http://127.0.0.1:13000/ui/`, with a simulated Google login. Prefer this for
+  reproducing issues.
+- `npm run dev`: Nuxt alone on port 3000. With no backend behind it, `/api`
+  requests return the SPA's HTML. `make local` sets `KANCHI_LOCAL_BACKEND_URL`,
+  which turns on a Nitro dev proxy for `/api`.
+
+## Layout
+
+```
+app/
+  pages/          index (dashboard), tasks/, workflows/, settings/, login
+  layouts/        default.vue (AppNavbar + page)
+  components/     app components; tasks/ and workflows/ hold feature components
+    ui/           shadcn-vue components (generated, lightly patched)
+    common/       shared custom components; index.ts exports Pill, Tag, IconButton, Select, TimeInput
+  stores/         Pinia setup stores (tasks, workers, websocket, environment, ...)
+  services/       apiClient.ts (API wrapper), logger.ts
+  composables/    filter parser and matcher, time formatting, backend URLs, ...
+  plugins/        auth.client.ts loads the auth config and session before the app renders
+  middleware/     auth.global.ts
+  types/          hand-written types (workflow, task registry, worker extras)
+  src/types/api.ts  generated from the backend OpenAPI schema; never edit by hand
+tests/
+  unit/           Vitest
+  e2e-mocked/     Playwright, API mocked (playwright.mocked.config.ts)
+  e2e/            Playwright, full sandbox (playwright.config.ts)
 ```
 
-### Environment Setup
-```bash
-npm install
-```
+Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
 
-### Development
-```bash
-npm run dev          # Start development server (localhost:3000)
-```
+## Talking to the backend
 
-### Build & Deployment
-```bash
-npm run build        # Build for production
-npm run generate     # Generate static site
-npm run preview      # Preview production build
-```
+- `services/apiClient.ts` wraps the generated client from
+  `src/types/api.ts`. Many methods still call `this.api.request({ path })`
+  directly and return `any`; prefer the generated methods and types.
+- URLs come from `composables/useBackendUrls.ts`. By default the API is the
+  page's own origin and the WebSocket is `/ws`. FastAPI injects
+  `window.__KANCHI_BACKEND_URLS__` when it serves the build; the sandbox
+  injects it through `nuxt.config.ts`.
+- `stores/websocket.ts` connects to `/ws` and routes `task-*` and `worker-*`
+  messages to the tasks and workers stores. It retries 5 times with
+  exponential backoff, then gives up until the page reloads.
+- Regenerate the API types after a backend schema change, with the backend
+  running: `npm run generate:api:local` (or `./generate-api-types.sh <url>`).
+  The script uses swagger-typescript-api's axios template.
 
-### API Type Generation
-```bash
-# Generate TypeScript types from backend OpenAPI schema (use the script to avoid formatting issues)
-npm run generate:api:local  # For local development (localhost:8765)
-npm run generate:api         # For default backend URL
+## Configuration
 
-# Or use the script directly
-./generate-api-types.sh http://localhost:8765
+Build- and dev-time environment variables read by `nuxt.config.ts`:
 
-# ⚠️ IMPORTANT: Always use the axios template to avoid formatting issues
-# The default modular template has a bug that generates malformed TypeScript
-# The scripts above handle this automatically
-```
+- `NUXT_APP_BASE_URL`: base path (the Docker build uses `/ui/`; default `/`).
+- `NUXT_PUBLIC_KANCHI_VERSION`: version shown in the UI (default `dev`).
+- `KANCHI_LOCAL_BACKEND_URL`, `KANCHI_LOCAL_BUILD_DIR`: set by
+  `scripts/local.py` and `playwright.mocked.config.ts`; you do not set them by hand.
 
-## Architecture Overview
+`services/logger.ts` (`useLogger()`) logs to the console. Under `nuxt dev` it
+also posts each entry to `/api/logs/frontend`; a backend in development mode
+writes them to its log file.
 
-### Frontend Stack
-- **Framework**: Nuxt 4 (Vue 3) with TypeScript
-- **Styling**: TailwindCSS with Radix UI components (reka-ui)
-- **State Management**: Pinia stores for centralized state
-- **Tables**: TanStack Vue Table for data display
-- **Real-time**: WebSocket connection with auto-reconnect
-- **HTTP Client**: Auto-generated from OpenAPI spec
+## Conventions
 
-### Key Architectural Patterns
-
-#### State Management Layer
-All application state is managed through Pinia stores:
-- `stores/tasks.ts` - Task events, pagination, filtering, stats
-- `stores/workers.ts` - Worker status and management  
-- `stores/websocket.ts` - WebSocket connection and real-time updates
-
-#### API Service Layer
-- `services/apiClient.ts` - Centralized API service using auto-generated types
-- `app/src/types/` - Auto-generated TypeScript types from backend OpenAPI (DO NOT EDIT)
-
-#### Component Architecture
-- **`components/ui/`** - ONLY shadcn/ui components (installed via npx shadcn-vue)
-- **`components/common/`** - Custom reusable components (Pill, Tag, Select, TimeInput, IconButton, TimePicker)
-- **`components/domain/`** - Domain-specific feature components
-  - `tasks/` - Task-related components (TaskCard, TaskDetailSheet, etc.)
-  - `workers/` - Worker-related components
-  - `orphans/` - Orphan task components
-- **`components/layout/`** - Layout components (navbar, etc.)
-- Business components consume Pinia stores directly
-- All data is type-safe using generated API types
-
-### Real-time Data Flow
-1. WebSocket connection managed by `websocket` store
-2. Live mode: Events stream directly from WebSocket to UI
-3. Static mode: Paginated API calls with manual refresh
-4. Stores automatically update components when data changes
-
-## Environment Configuration
-
-### Runtime Config (nuxt.config.ts)
-```typescript
-runtimeConfig: {
-  public: {
-    wsUrl: process.env.NUXT_PUBLIC_WS_URL || 'ws://localhost:8765/ws',
-    apiUrl: process.env.NUXT_PUBLIC_API_URL || 'http://localhost:8765'
-  }
-}
-```
-
-### Environment Variables
-```bash
-NUXT_PUBLIC_API_URL=http://localhost:8765    # Backend API URL
-NUXT_PUBLIC_WS_URL=ws://localhost:8765/ws    # WebSocket URL
-```
-
-## Code Patterns
-
-### Using Stores in Components
-```typescript
-// Always use stores for data access
-const tasksStore = useTasksStore()
-const workersStore = useWorkersStore()
-const wsStore = useWebSocketStore()
-
-// Reactive data
-const { recentEvents, isLoading } = tasksStore
-
-// Actions
-await tasksStore.fetchRecentEvents()
-tasksStore.setPage(2)
-wsStore.setMode('live')
-```
-
-### Logging
-```typescript
-// Use the logger service for unified logging (development mode only)
-import { useLogger } from '~/services/logger'
-
-const logger = useLogger()
-
-logger.debug('Debug message', { context: 'data' })
-logger.info('Info message')
-logger.warning('Warning message')
-logger.error('Error message', { error: 'details' })
-logger.critical('Critical message')
-```
-
-Logs are sent to the backend at `/api/logs/frontend` and written to the unified log file at `agent/kanchi.log`. **This feature only works in development mode** - logs are still written to console but not sent to backend in production.
-
-### Type Safety
-- All API calls use auto-generated types from backend OpenAPI
-- Import types from `~/services/apiClient` for consistency
-- Never manually edit files in `app/src/types/` - they are auto-generated
-
-### Error Handling
-- Stores handle errors internally and expose error state
-- Components should catch store action errors for user feedback
-- Use try/catch around store actions that need user notification
-
-## Component Organization
-
-### Directory Structure
-```
-components/
-├── ui/                    # ONLY shadcn/ui components (installed via CLI)
-│   ├── button/
-│   ├── input/
-│   ├── badge/
-│   └── ... (all shadcn components)
-│
-├── common/                # Custom reusable components
-│   ├── Pill.vue          # Status pill component
-│   ├── Tag.vue           # Tag component with variants
-│   ├── TimePicker.vue    # Time picker component
-│   ├── IconButton.vue    # Icon-only button component
-│   ├── Select.vue        # Styled select dropdown
-│   ├── TimeInput.vue     # Styled time input
-│   └── index.ts          # Barrel exports for easy imports
-│
-├── domain/                # Domain-specific feature components
-│   ├── tasks/            # Task-related components
-│   ├── workers/          # Worker-related components
-│   └── orphans/          # Orphan task components
-│
-└── layout/                # Layout components
-    └── (navbar, etc.)
-```
-
-### Using Common Components
-
-Import from the index for convenience:
-```typescript
-import { Pill, Tag, IconButton, Select, TimeInput } from '~/components/common'
-```
-
-Or import directly:
-```typescript
-import Pill from '~/components/common/Pill.vue'
-```
-
-### Component Guidelines
-
-1. **Never** add custom components to `components/ui/` - that folder is reserved for shadcn components
-2. Place reusable components in `components/common/`
-3. Place feature-specific components in `components/domain/{feature}/`
-4. Always use existing components instead of inline styles
-5. For components with `export` statements (like cva variants), use two `<script>` blocks:
-   ```vue
-   <script lang="ts">
-   import { cva } from "class-variance-authority"
-   export const myVariants = cva(...)
-   </script>
-
-   <script setup lang="ts">
-   // Component logic here
-   </script>
-   ```
-
-## Important File Locations
-
-### Core Application Files
-- `app/app.vue` - Main application component
-- `app/layouts/default.vue` - Default layout with navigation
-
-### Configuration
-- `nuxt.config.ts` - Nuxt configuration and runtime config
-- `package.json` - Dependencies and scripts
-- `tailwind.config.js` - TailwindCSS configuration
-
-### Generated Files (DO NOT EDIT)
-- `app/src/types/` - Auto-generated from backend OpenAPI schema
-
-## Backend Integration
-
-### API Type Generation
-When backend API changes, regenerate types:
-```bash
-npx swagger-typescript-api generate -p http://localhost:8765/openapi.json -o app/src/types -n api.ts --modular
-```
-
-### WebSocket Protocol
-- Connection automatically established on app load
-- Supports live/static modes for different data consumption patterns
-- Auto-reconnect with exponential backoff on connection loss
-
-## Development Workflow
-
-1. **Backend First**: Ensure backend is running on port 8765
-2. **Types**: Regenerate types if backend API changed
-3. **Development**: Use `npm run dev` for hot-reload development
-4. **State**: Always use Pinia stores for data management
-5. **Components**: Follow existing patterns in `components/` directory
-
-## Common Tasks
-
-### Adding New API Endpoint
-1. Update backend OpenAPI spec
-2. Regenerate frontend types
-3. Add method to appropriate store
-4. Use in components via store
-
-### Adding New UI Component
-1. **For shadcn components**: Use `npx shadcn-vue@latest add <component-name>` - components go to `components/ui/`
-2. **For custom reusable components**: Create in `components/common/` and add to `index.ts` for barrel exports
-3. **For feature-specific components**: Create in `components/domain/{feature}/`
-4. Follow existing patterns for consistency (Button, Input, Badge variants from shadcn; custom Pill, Tag, Select from common)
-5. Use TailwindCSS classes following existing patterns
-6. Consume data via Pinia stores
-
-### Debugging WebSocket Issues
-- Check `websocket` store connection state
-- Monitor browser network tab for WebSocket frames
-- Verify backend WebSocket server is running
-- Check runtime config for correct WebSocket URL
+- Pinia setup stores hold the data; components call store actions.
+- New shadcn components: `npx shadcn-vue@latest add <name>` (goes to
+  `components/ui/`). Custom shared components go in `components/common/`.
+- Components that export cva variants keep them in a plain `<script>` block
+  next to `<script setup>` (see `components/common/Pill.vue`).
+- Tailwind 3 through `@nuxtjs/tailwindcss`; theme in `tailwind.config.ts`.
+  The entry stylesheet is `assets/css/tailwind.css` (outside `app/`), which
+  imports the colour variables from `app/assets/css/variables.css`.

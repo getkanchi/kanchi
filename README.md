@@ -215,7 +215,7 @@ Migrations run automatically on startup.
 
 ### Pickle payloads (opt-in)
 
-Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker. See `pickle.md` for a short rundown.
+Kanchi rejects pickle-serialized messages by default for safety. If your Celery producers emit `application/x-python-serialize`, set `ENABLE_PICKLE_SERIALIZATION=true` only when you fully trust all producers and the broker: unpickling runs code chosen by whoever can publish to the broker.
 
 ### Authentication
 
@@ -250,61 +250,91 @@ Every login issues short-lived access tokens plus refresh tokens. You can adjust
 
 ## Local Development
 
-### Prerequisites
+### One-command sandbox (recommended for issue fixes)
 
-- Python 3.11+
-- Poetry
-- Node.js 22.22+ (24 or 26 LTS recommended)
-- Celery broker (RabbitMQ or Redis)
-
-### Installation
+On macOS or Linux, install [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 22.22+ (26 recommended, see `.nvmrc`) and Docker with Compose, then start Docker and run:
 
 ```bash
-cd agent && poetry install
-cd ../frontend && npm install
+make local
 ```
 
-### Run
+Open **http://127.0.0.1:13000/ui/**. Click **Continue with Google**, then **Sign in**
+in the local test provider. No Google account, OAuth credentials, existing broker,
+or manually installed Python dependencies are needed. The fixture is loaded only
+by the sandbox entry point; production startup continues to use real providers.
+
+The command installs the locked backend/frontend dependencies on its first run,
+then starts Redis, one Celery worker, the FastAPI backend and the Nuxt frontend.
+It submits deterministic success, failure and progress tasks. Backend and frontend
+edits reload automatically. Dependency setup is skipped until the lockfiles change.
+The sandbox uses its own database and logs under `.local/dev/`, a dedicated Docker
+project, and loopback ports 13000 (UI), 18765 (API), 18766 (OAuth) and 16379 (Redis).
+It explicitly configures local services and does not use production credentials.
 
 ```bash
-# Use our makefile:
-make dev
-
-# Or manually:
-
-# Terminal 1: Backend
-cd agent && poetry run python app.py
-
-# Terminal 2: Frontend
-cd frontend && npm run dev
+make local-tasks  # Submit another batch of sample tasks while the sandbox runs
+make test-e2e     # Bootstrap and run Chromium browser tests in a separate sandbox
+KANCHI_E2E_BROWSER=chrome make test-e2e  # Run the same suite in installed Google Chrome
+make local-down  # Stop the development Redis container if a run was interrupted
 ```
 
-### Testing Environment
+Ctrl-C stops the local processes and removes the sandbox Redis container. The
+development database remains for inspection; remove `.local/dev/kanchi.db` while
+the sandbox is stopped to start with a fresh database. Logs for each process are
+in `.local/dev/`; end-to-end logs are in `.local/e2e/`. The test command uses ports
+13010, 18775, 18776 and 16389, resets only its own database, and stops its services
+afterward. Override ports with `KANCHI_LOCAL_UI_PORT`, `KANCHI_LOCAL_API_PORT`,
+`KANCHI_LOCAL_OAUTH_PORT` and `KANCHI_LOCAL_REDIS_PORT` if they are occupied.
+
+The browser suite uses a fresh private browser context per test and runs the real
+SPA, signed OAuth state, backend callback, token creation, database, broker and
+worker. Only the external OAuth provider is simulated. It covers normal login,
+a missing opener, provider isolation via `Cross-Origin-Opener-Policy`, denied
+consent, blocked popups, slow authorization, unrelated messages, authenticated API
+access and live Celery events. It does not exercise Google's consent service.
+Failure screenshots/traces are saved in `frontend/test-results/`; open the HTML
+report with `cd frontend && npx playwright show-report`.
+On minimal Linux installations, install Chromium's system libraries once with
+`cd frontend && npx playwright install-deps chromium` before running browser tests.
+
+For an agent handoff, provide the issue and ask it to run `make local`, implement
+the change, and verify with `make test-e2e`. Existing project commands remain
+available below for development against your own broker or OAuth provider.
+
+### Against your own broker
+
+Requires Python 3.11+, Node.js 22.22+ (26 recommended), a Celery broker, and either
+[uv](https://docs.astral.sh/uv/) or Poetry. Install dependencies as described in
+[AGENTS.md](AGENTS.md#setup), then:
+
+```bash
+export CELERY_BROKER_URL=redis://localhost:6379/0   # or your RabbitMQ URL
+make dev        # backend on :8765, UI with hot reload on http://127.0.0.1:3000/ui/
+```
+
+`make dev` stores data in `agent/kanchi.db` unless you set `DATABASE_URL`, and writes logs to
+`agent/kanchi.log`.
+
+### Load-testing environment
 
 ```bash
 cd scripts/test-celery-app
-make start          # Start RabbitMQ, Redis, Workers
-make test-mixed     # Generate test tasks
+make start          # RabbitMQ, Redis, three workers and beat
+make test-mixed     # Generate a mixed load for 60 seconds
 ```
 
 ## Contributing
 
-### Backend
+See [CONTRIBUTING.md](CONTRIBUTING.md). Before opening a pull request, run:
 
 ```bash
-cd agent
-poetry run black .              # Format
-poetry run ruff check .         # Lint
-poetry run alembic revision --autogenerate -m "description"  # Migration
+make check   # ruff check, ruff format --check, frontend lint and typecheck
+make test    # backend pytest and frontend unit tests
 ```
 
-### Frontend
-
-```bash
-cd frontend
-npm run build                   # Build
-npx swagger-typescript-api generate -p http://localhost:8765/openapi.json -o app/src/types -n api.ts --http-client axios
-```
+[AGENTS.md](AGENTS.md) lists every development command, the environment variables and how to
+create migrations and regenerate the frontend's API types.
 
 ## Getting Help
 

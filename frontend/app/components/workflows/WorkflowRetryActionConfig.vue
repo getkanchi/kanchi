@@ -1,5 +1,8 @@
 <template>
-  <Dialog :open="open" @update:open="$emit('close')">
+  <Dialog
+    :open="open"
+    @update:open="$emit('close')"
+  >
     <DialogContent class="max-w-lg">
       <DialogHeader>
         <DialogTitle>Configure Task Retry</DialogTitle>
@@ -16,11 +19,11 @@
           </label>
           <Input
             :value="localAction.params.delay_seconds"
-            @input="localAction.params.delay_seconds = Number(($event.target as HTMLInputElement).value)"
             type="number"
             min="0"
             placeholder="0"
             class="w-full"
+            @input="localAction.params.delay_seconds = Number(($event.target as HTMLInputElement).value)"
           />
           <p class="text-xs text-text-muted mt-1">
             Wait time before retrying (0 for immediate)
@@ -31,7 +34,9 @@
         <div class="flex items-center justify-between border border-border-subtle rounded-lg p-3">
           <div>
             <label class="text-xs font-medium text-text-primary">Continue on Failure</label>
-            <p class="text-xs text-text-muted">Continue to next action if retry fails</p>
+            <p class="text-xs text-text-muted">
+              Continue to next action if retry fails
+            </p>
           </div>
           <Switch
             :model-value="localAction.continue_on_failure"
@@ -41,8 +46,15 @@
       </div>
 
       <DialogFooter>
-        <Button variant="outline" @click="$emit('close')">Cancel</Button>
-        <Button @click="save">Save</Button>
+        <Button
+          variant="outline"
+          @click="$emit('close')"
+        >
+          Cancel
+        </Button>
+        <Button @click="save">
+          Save
+        </Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -59,7 +71,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle
+  DialogTitle,
 } from '~/components/ui/dialog'
 import type { ActionConfig } from '~/types/workflow'
 

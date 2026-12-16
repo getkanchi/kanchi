@@ -20,9 +20,9 @@ export function containsTruncatedValue(value: unknown): boolean {
 
 export function isPayloadPlaceholder(value: unknown): value is Record<string, unknown> {
   return Boolean(
-    value &&
-    typeof value === 'object' &&
-    (value as Record<string, unknown>)[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE
+    value
+    && typeof value === 'object'
+    && (value as Record<string, unknown>)[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE,
   )
 }
 

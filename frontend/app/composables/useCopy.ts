@@ -55,6 +55,6 @@ export function useCopy() {
 
   return {
     copyToClipboard,
-    isCopied
+    isCopied,
   }
 }

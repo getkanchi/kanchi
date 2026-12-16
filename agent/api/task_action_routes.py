@@ -3,7 +3,7 @@
 # ruff: noqa: B008
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -45,8 +45,8 @@ def create_router(app_state) -> APIRouter:
 
     def get_active_env(
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep),
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
     ):
         if not x_session_id:
             return None
@@ -69,7 +69,7 @@ def create_router(app_state) -> APIRouter:
             active_env=active_env,
         )
 
-    def actor(current_user: Optional[AuthenticatedUser]) -> Dict[str, Optional[str]]:
+    def actor(current_user: AuthenticatedUser | None) -> dict[str, str | None]:
         if isinstance(current_user, AuthenticatedUser):
             return {
                 "initiated_by_user_id": current_user.id,
@@ -117,8 +117,8 @@ def create_router(app_state) -> APIRouter:
     def submit_rerun_review(
         payload: RerunSubmitRequest,
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep),
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
         active_env=Depends(get_active_env),
     ):
         service = build_service(session, active_env)
@@ -139,8 +139,8 @@ def create_router(app_state) -> APIRouter:
     def create_task_action(
         payload: TaskActionCreateRequest,
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep),
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
         active_env=Depends(get_active_env),
     ):
         service = build_service(session, active_env)
@@ -172,7 +172,7 @@ def create_router(app_state) -> APIRouter:
 
     @router.get(
         "/task-actions/config",
-        response_model=Dict[str, Any],
+        response_model=dict[str, Any],
         include_in_schema=False,
     )
     async def get_task_action_config():
@@ -215,8 +215,8 @@ def create_router(app_state) -> APIRouter:
     def rerun_single_task(
         task_id: str,
         session: Session = Depends(get_db),
-        x_session_id: Optional[str] = Header(None),
-        current_user: Optional[AuthenticatedUser] = Depends(optional_user_dep),
+        x_session_id: str | None = Header(None),
+        current_user: AuthenticatedUser | None = Depends(optional_user_dep),
         active_env=Depends(get_active_env),
     ):
         service = build_service(session, active_env)

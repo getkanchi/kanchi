@@ -6,20 +6,31 @@
         <Button
           variant="ghost"
           size="sm"
-          @click="navigateTo('/workflows')"
           class="mb-4 -ml-2"
+          @click="navigateTo('/workflows')"
         >
           <ChevronLeft class="h-4 w-4 mr-1" />
           Back to Workflows
         </Button>
-        <h1 class="text-xl font-semibold text-text-primary">New Workflow</h1>
+        <h1 class="text-xl font-semibold text-text-primary">
+          New Workflow
+        </h1>
       </div>
       <div class="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled title="Save the workflow to run a test">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled
+          title="Save the workflow to run a test"
+        >
           <FlaskConical class="h-3.5 w-3.5 mr-1.5" />
           Test
         </Button>
-        <Button @click="saveWorkflow" :disabled="!canSave || saving" size="sm">
+        <Button
+          :disabled="!canSave || saving"
+          size="sm"
+          @click="saveWorkflow"
+        >
           <Save class="h-3.5 w-3.5 mr-1.5" />
           {{ saving ? 'Saving...' : 'Save' }}
         </Button>
@@ -31,8 +42,12 @@
       <!-- Basic Info -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Basic Information</h2>
-          <p class="text-xs text-text-muted mt-0.5">Give the workflow a clear title and optional description.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Basic Information
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Give the workflow a clear title and optional description.
+          </p>
         </div>
         <div class="space-y-4">
           <div>
@@ -41,9 +56,9 @@
             </label>
             <Input
               :value="workflow.name"
-              @input="workflow.name = ($event.target as HTMLInputElement).value"
               placeholder="e.g., Alert on Critical Failures"
               class="w-full"
+              @input="workflow.name = ($event.target as HTMLInputElement).value"
             />
           </div>
           <div>
@@ -52,9 +67,9 @@
             </label>
             <Input
               :value="workflow.description"
-              @input="workflow.description = ($event.target as HTMLInputElement).value"
               placeholder="What does this workflow do?"
               class="w-full"
+              @input="workflow.description = ($event.target as HTMLInputElement).value"
             />
           </div>
         </div>
@@ -64,10 +79,18 @@
       <div class="border border-border-subtle rounded-md p-5">
         <div class="flex flex-row items-center justify-between mb-4">
           <div>
-            <h2 class="text-sm font-medium text-text-primary">Workflow Builder</h2>
-            <p class="text-xs text-text-muted mt-0.5">Define trigger, optional filters, and follow-up actions.</p>
+            <h2 class="text-sm font-medium text-text-primary">
+              Workflow Builder
+            </h2>
+            <p class="text-xs text-text-muted mt-0.5">
+              Define trigger, optional filters, and follow-up actions.
+            </p>
           </div>
-          <Badge variant="outline" size="sm" class="font-mono text-[10px]">
+          <Badge
+            variant="outline"
+            size="sm"
+            class="font-mono text-[10px]"
+          >
             {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions.length }} actions
           </Badge>
         </div>
@@ -125,8 +148,12 @@
       <!-- Circuit Breaker -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Circuit Breaker</h2>
-          <p class="text-xs text-text-muted mt-0.5">Prevent excessive executions for the same context.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Circuit Breaker
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Prevent excessive executions for the same context.
+          </p>
         </div>
         <WorkflowCircuitBreakerConfig
           :config="workflow.circuit_breaker"
@@ -137,8 +164,12 @@
       <!-- Advanced Settings -->
       <div class="border border-border-subtle rounded-md p-5">
         <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">Advanced Controls</h2>
-          <p class="text-xs text-text-muted mt-0.5">Tune execution priority, throttling, and status.</p>
+          <h2 class="text-sm font-medium text-text-primary">
+            Advanced Controls
+          </h2>
+          <p class="text-xs text-text-muted mt-0.5">
+            Tune execution priority, throttling, and status.
+          </p>
         </div>
         <div class="space-y-4">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -148,13 +179,15 @@
               </label>
               <Input
                 :value="workflow.priority"
-                @input="workflow.priority = Number(($event.target as HTMLInputElement).value)"
                 type="number"
                 min="0"
                 max="999"
                 class="w-full"
+                @input="workflow.priority = Number(($event.target as HTMLInputElement).value)"
               />
-              <p class="text-xs text-text-muted mt-1">Higher values run before others.</p>
+              <p class="text-xs text-text-muted mt-1">
+                Higher values run before others.
+              </p>
             </div>
             <div>
               <label class="text-xs font-medium text-text-secondary mb-1.5 block">
@@ -162,12 +195,14 @@
               </label>
               <Input
                 :value="workflow.cooldown_seconds"
-                @input="workflow.cooldown_seconds = Number(($event.target as HTMLInputElement).value)"
                 type="number"
                 min="0"
                 class="w-full"
+                @input="workflow.cooldown_seconds = Number(($event.target as HTMLInputElement).value)"
               />
-              <p class="text-xs text-text-muted mt-1">Minimum gap between executions.</p>
+              <p class="text-xs text-text-muted mt-1">
+                Minimum gap between executions.
+              </p>
             </div>
           </div>
           <div>
@@ -176,18 +211,22 @@
             </label>
             <Input
               :value="workflow.max_executions_per_hour"
-              @input="workflow.max_executions_per_hour = ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : undefined"
               type="number"
               min="0"
               class="w-full"
               placeholder="Unlimited"
+              @input="workflow.max_executions_per_hour = ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : undefined"
             />
-            <p class="text-xs text-text-muted mt-1">Leave blank for no hourly cap.</p>
+            <p class="text-xs text-text-muted mt-1">
+              Leave blank for no hourly cap.
+            </p>
           </div>
           <div class="flex items-center justify-between rounded-lg border border-border-subtle px-4 py-3">
             <div>
               <label class="text-sm font-medium text-text-primary">Enabled</label>
-              <p class="text-xs text-text-muted">Toggle workflow activation.</p>
+              <p class="text-xs text-text-muted">
+                Toggle workflow activation.
+              </p>
             </div>
             <Switch
               :model-value="workflow.enabled"
@@ -199,8 +238,13 @@
     </div>
 
     <!-- Error Display -->
-    <div v-if="workflowStore.error" class="mt-4 p-4 bg-status-error-bg border border-status-error-border rounded-lg">
-      <p class="text-sm text-status-error">{{ workflowStore.error }}</p>
+    <div
+      v-if="workflowStore.error"
+      class="mt-4 p-4 bg-status-error-bg border border-status-error-border rounded-lg"
+    >
+      <p class="text-sm text-status-error">
+        {{ workflowStore.error }}
+      </p>
     </div>
   </div>
 </template>
@@ -228,19 +272,19 @@ const workflow = ref<WorkflowCreateRequest>({
   enabled: true,
   trigger: {
     type: '',
-    config: {}
+    config: {},
   },
   conditions: undefined,
   actions: [],
   priority: 100,
   max_executions_per_hour: undefined,
-  cooldown_seconds: 0
+  cooldown_seconds: 0,
 })
 
 const canSave = computed(() => {
-  return workflow.value.name.trim().length > 0 &&
-         workflow.value.trigger?.type.length > 0 &&
-         workflow.value.actions.length > 0
+  return workflow.value.name.trim().length > 0
+    && workflow.value.trigger?.type.length > 0
+    && workflow.value.actions.length > 0
 })
 
 function updateCircuitBreaker(config: any) {

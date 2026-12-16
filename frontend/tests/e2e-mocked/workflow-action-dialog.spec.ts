@@ -1,9 +1,6 @@
-// Requires a frontend server at TEST_BASE_URL (default: http://127.0.0.1:3000).
 import { test, expect } from '@playwright/test'
 
-const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000'
-
-test('adding an action opens its configuration, including after an existing action', async ({ page }) => {
+test('adding an action opens its configuration, including after an existing action', async ({ page, baseURL }) => {
   await page.route(`${baseURL}/api/**`, route => route.fulfill({ json: [] }))
   await page.route('**/api/workflows/metadata', route => route.fulfill({ json: {
     triggers: [], actions: [

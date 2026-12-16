@@ -55,6 +55,6 @@ export function useTimeRefresh(intervalMs: number = 10000) {
 
   return {
     currentTime,
-    isPageVisible
+    isPageVisible,
   }
 }

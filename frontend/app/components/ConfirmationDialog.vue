@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
   confirmText: 'Confirm',
   cancelText: 'Cancel',
   variant: 'default',
-  isLoading: false
+  isLoading: false,
 })
 
 const emit = defineEmits<{
@@ -59,53 +59,65 @@ const handleOpenChange = (open: boolean) => {
 // Expose method to open dialog programmatically
 defineExpose({
   open: () => { isOpen.value = true },
-  close: () => { isOpen.value = false }
+  close: () => { isOpen.value = false },
 })
 </script>
 
 <template>
-  <Dialog v-model:open="isOpen" @update:open="handleOpenChange">
+  <Dialog
+    v-model:open="isOpen"
+    @update:open="handleOpenChange"
+  >
     <DialogTrigger as-child>
       <slot name="trigger">
         <Button>Open Dialog</Button>
       </slot>
     </DialogTrigger>
-    
+
     <DialogContent class="sm:max-w-md">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
-          <AlertTriangle 
-            v-if="variant === 'destructive'" 
-            class="h-5 w-5 text-red-500" 
+          <AlertTriangle
+            v-if="variant === 'destructive'"
+            class="h-5 w-5 text-red-500"
           />
           {{ title }}
         </DialogTitle>
-        <DialogDescription v-if="description" class="text-left">
+        <DialogDescription
+          v-if="description"
+          class="text-left"
+        >
           {{ description }}
         </DialogDescription>
       </DialogHeader>
-      
+
       <!-- Custom content slot -->
-      <div v-if="$slots.content" class="py-2">
+      <div
+        v-if="$slots.content"
+        class="py-2"
+      >
         <slot name="content" />
       </div>
-      
+
       <DialogFooter class="flex-col-reverse sm:flex-row sm:justify-end sm:gap-2">
-        <Button 
-          variant="outline" 
-          @click="handleCancel"
+        <Button
+          variant="outline"
           :disabled="isLoading"
           class="mt-2 sm:mt-0"
+          @click="handleCancel"
         >
           {{ cancelText }}
         </Button>
-        <Button 
+        <Button
           :variant="variant === 'destructive' ? 'destructive' : 'default'"
-          @click="handleConfirm"
           :disabled="isLoading"
           class="flex items-center gap-2"
+          @click="handleConfirm"
         >
-          <Loader2 v-if="isLoading" class="h-4 w-4 animate-spin" />
+          <Loader2
+            v-if="isLoading"
+            class="h-4 w-4 animate-spin"
+          />
           {{ confirmText }}
         </Button>
       </DialogFooter>

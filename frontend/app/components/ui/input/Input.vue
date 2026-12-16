@@ -3,11 +3,11 @@
     :value="model"
     :class="cn(
       'flex h-9 w-full rounded-md border border-border-subtle bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50',
-      props.class
+      props.class,
     )"
     v-bind="$attrs"
     @input="handleInput"
-  />
+  >
 </template>
 
 <script setup lang="ts">
@@ -18,7 +18,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  class: ''
+  class: '',
 })
 
 const [model, modifiers] = defineModel<string | number>({

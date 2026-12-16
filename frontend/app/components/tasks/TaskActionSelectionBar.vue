@@ -16,8 +16,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:action': [action: BulkTaskAction]
-  execute: []
-  clear: []
+  'execute': []
+  'clear': []
 }>()
 
 const isOverLimit = computed(() => props.selectedCount > props.maxSelectionSize)
@@ -46,7 +46,10 @@ const executeLabel = computed(() => {
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <p v-if="isOverLimit" class="text-xs text-status-error">
+      <p
+        v-if="isOverLimit"
+        class="text-xs text-status-error"
+      >
         Remove {{ selectedCount - maxSelectionSize }} task{{ selectedCount - maxSelectionSize === 1 ? '' : 's' }}.
       </p>
       <BulkActionCombobox
@@ -61,10 +64,18 @@ const executeLabel = computed(() => {
         :disabled="selectedCount === 0 || isOverLimit || isLoading"
         @click="emit('execute')"
       >
-        <RefreshCw v-if="isLoading" class="h-3.5 w-3.5 animate-spin" />
+        <RefreshCw
+          v-if="isLoading"
+          class="h-3.5 w-3.5 animate-spin"
+        />
         {{ executeLabel }}
       </Button>
-      <Button variant="ghost" size="icon" :disabled="selectedCount === 0 || isLoading" @click="emit('clear')">
+      <Button
+        variant="ghost"
+        size="icon"
+        :disabled="selectedCount === 0 || isLoading"
+        @click="emit('clear')"
+      >
         <X class="h-4 w-4" />
       </Button>
     </div>

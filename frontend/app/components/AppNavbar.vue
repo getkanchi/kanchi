@@ -4,14 +4,17 @@
       <div class="flex h-14 items-center">
         <div class="flex items-center gap-6">
           <!-- Logo -->
-<!--          <div class="flex items-center">-->
-<!--            <img src="/logo.svg" alt="Kanchi" class="h-10 w-auto" style="filter: brightness(0) invert(1) opacity(0.95);" />-->
-<!--          </div>-->
+          <!--          <div class="flex items-center"> -->
+          <!--            <img src="/logo.svg" alt="Kanchi" class="h-10 w-auto" style="filter: brightness(0) invert(1) opacity(0.95);" /> -->
+          <!--          </div> -->
 
           <!-- Navigation Menu -->
           <NavigationMenu v-if="showNavigationMenu">
             <NavigationMenuList class="flex items-center gap-2">
-              <NavigationMenuItem v-for="item in navItems" :key="item.path">
+              <NavigationMenuItem
+                v-for="item in navItems"
+                :key="item.path"
+              >
                 <NavigationMenuLink
                   as-child
                   :active="isActive(item.path)"
@@ -26,7 +29,7 @@
                 </NavigationMenuLink>
               </NavigationMenuItem>
 
-              <div class="h-4 w-px bg-border mx-2"></div>
+              <div class="h-4 w-px bg-border mx-2" />
 
               <NavigationMenuItem>
                 <!-- Agent Connection Status -->
@@ -46,7 +49,9 @@
                   </PopoverTrigger>
                   <PopoverContent class="w-[420px] bg-background-surface border-border-subtle text-text-primary p-4">
                     <div class="mb-3">
-                      <h3 class="font-semibold text-sm text-text-primary">Agent Connection Details</h3>
+                      <h3 class="font-semibold text-sm text-text-primary">
+                        Agent Connection Details
+                      </h3>
                     </div>
                     <AgentConnectionDetails ref="connectionDetailsRef" />
                   </PopoverContent>
@@ -54,10 +59,16 @@
               </NavigationMenuItem>
             </NavigationMenuList>
           </NavigationMenu>
-          <div v-else-if="showAuthPrompt" class="text-sm text-text-secondary">
+          <div
+            v-else-if="showAuthPrompt"
+            class="text-sm text-text-secondary"
+          >
             Please sign in to access navigation.
           </div>
-          <div v-else-if="isLoginRoute" class="text-sm font-medium text-text-secondary">
+          <div
+            v-else-if="isLoginRoute"
+            class="text-sm font-medium text-text-secondary"
+          >
             Kanchi
           </div>
         </div>
@@ -76,12 +87,12 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from '@/components/ui/navigation-menu'
-import { Badge } from "~/components/ui/badge"
-import StatusDot from "~/components/StatusDot.vue"
-import AgentConnectionDetails from "~/components/AgentConnectionDetails.vue"
+import { Badge } from '~/components/ui/badge'
+import StatusDot from '~/components/StatusDot.vue'
+import AgentConnectionDetails from '~/components/AgentConnectionDetails.vue'
 import { useAuthStore } from '~/stores/auth'
 import { storeToRefs } from 'pinia'
-import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover"
+import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import UserControls from '~/components/UserControls.vue'
 
 // Use the WebSocket store instead of the composable

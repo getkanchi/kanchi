@@ -3,7 +3,9 @@
     <div class="rounded-2xl border border-border-subtle bg-background-surface shadow-sm">
       <div class="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle px-6 py-5">
         <div>
-          <h2 class="text-sm font-semibold text-text-primary">Slack Webhooks</h2>
+          <h2 class="text-sm font-semibold text-text-primary">
+            Slack Webhooks
+          </h2>
           <p class="text-xs text-text-muted">
             Configure reusable Slack webhook destinations for your workflow notifications.
           </p>
@@ -20,7 +22,10 @@
       </div>
 
       <div class="px-6 py-5 space-y-5">
-        <div v-if="slackConfigs.length === 0 && mode !== 'form'" class="text-sm text-text-muted">
+        <div
+          v-if="slackConfigs.length === 0 && mode !== 'form'"
+          class="text-sm text-text-muted"
+        >
           No Slack configurations yet. Create one to start sending workflow alerts.
         </div>
 
@@ -43,7 +48,10 @@
                   {{ config.usage_count }} use{{ config.usage_count === 1 ? '' : 's' }}
                 </Badge>
               </div>
-              <p v-if="config.description" class="text-xs text-text-muted max-w-prose">
+              <p
+                v-if="config.description"
+                class="text-xs text-text-muted max-w-prose"
+              >
                 {{ config.description }}
               </p>
               <p class="text-[11px] text-text-secondary">
@@ -63,16 +71,16 @@
                 variant="ghost"
                 size="xs"
                 class="text-status-error hover:text-status-error-hover"
-                @click="confirmDelete(config)"
                 :disabled="deletingId === config.id"
+                @click="confirmDelete(config)"
               >
                 <Trash2 class="h-3.5 w-3.5 mr-1" />
                 Delete
               </Button>
               <Button
+                v-if="selectionEnabled"
                 variant="secondary"
                 size="xs"
-                v-if="selectionEnabled"
                 @click="selectConfig(config)"
               >
                 Use
@@ -89,7 +97,11 @@
             <span class="text-sm font-medium text-text-primary">
               {{ editingConfig?.id ? 'Edit Slack Webhook' : 'Create Slack Webhook' }}
             </span>
-            <Button variant="ghost" size="xs" @click="cancelForm">
+            <Button
+              variant="ghost"
+              size="xs"
+              @click="cancelForm"
+            >
               Cancel
             </Button>
           </div>
@@ -130,31 +142,40 @@
             <Button
               variant="outline"
               size="sm"
-              @click="cancelForm"
               :disabled="saving"
+              @click="cancelForm"
             >
               Cancel
             </Button>
             <Button
               size="sm"
-              @click="saveForm"
               :disabled="!isFormValid || saving"
+              @click="saveForm"
             >
               {{ saving ? 'Saving...' : 'Save' }}
             </Button>
           </div>
         </div>
 
-        <div v-if="error" class="rounded-lg border border-status-error/40 bg-status-error/5 px-4 py-3 text-xs text-status-error">
+        <div
+          v-if="error"
+          class="rounded-lg border border-status-error/40 bg-status-error/5 px-4 py-3 text-xs text-status-error"
+        >
           {{ error }}
         </div>
-        <div v-else class="text-xs text-text-muted">
+        <div
+          v-else
+          class="text-xs text-text-muted"
+        >
           Configurations are shared across workflows that send Slack notifications.
         </div>
       </div>
     </div>
 
-    <AlertDialog :open="!!configToDelete" @update:open="val => !val && (configToDelete = null)">
+    <AlertDialog
+      :open="!!configToDelete"
+      @update:open="val => !val && (configToDelete = null)"
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete Slack Configuration</AlertDialogTitle>
@@ -192,12 +213,12 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogTitle
+  AlertDialogTitle,
 } from '~/components/ui/alert-dialog'
 import type {
   ActionConfigDefinition,
   ActionConfigCreateRequest,
-  ActionConfigUpdateRequest
+  ActionConfigUpdateRequest,
 } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
 
@@ -213,7 +234,7 @@ const emit = defineEmits<{
 
 const workflowStore = useWorkflowsStore()
 const slackConfigs = computed(() =>
-  workflowStore.actionConfigs.filter(config => config.action_type === 'slack.notify')
+  workflowStore.actionConfigs.filter(config => config.action_type === 'slack.notify'),
 )
 const selectionEnabled = computed(() => props.enableSelection !== false)
 
@@ -226,7 +247,7 @@ const saving = ref(false)
 const form = reactive({
   name: '',
   description: '',
-  webhook_url: ''
+  webhook_url: '',
 })
 
 const error = computed(() => workflowStore.error)
@@ -256,7 +277,7 @@ watch(
       resetState()
     }
   },
-  { immediate: true }
+  { immediate: true },
 )
 
 function startCreate() {
@@ -295,8 +316,8 @@ async function saveForm() {
       name: form.name.trim(),
       description: form.description.trim() || undefined,
       config: {
-        webhook_url: form.webhook_url.trim()
-      }
+        webhook_url: form.webhook_url.trim(),
+      },
     }
 
     let result: ActionConfigDefinition
@@ -306,7 +327,7 @@ async function saveForm() {
     } else {
       const createPayload: ActionConfigCreateRequest = {
         ...payload,
-        action_type: 'slack.notify'
+        action_type: 'slack.notify',
       }
       result = await workflowStore.createActionConfig(createPayload)
     }
@@ -357,7 +378,7 @@ function selectConfig(config: ActionConfigDefinition) {
   }
   if (config.id) {
     emit('select', config.id)
-    emit('request-close')
+    emit('requestClose')
   }
 }
 

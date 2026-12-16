@@ -1,19 +1,31 @@
 <template>
-  <div v-if="stepItems.length" class="space-y-2">
+  <div
+    v-if="stepItems.length"
+    class="space-y-2"
+  >
     <div
       v-for="item in stepItems"
       :key="item.step.key"
       class="flex items-start gap-3"
     >
       <div class="mt-0.5 flex h-4 w-4 items-center justify-center">
-        <Check v-if="item.status === 'completed'" class="h-4 w-4 text-status-success" />
-        <div v-else-if="item.status === 'active'" class="relative h-2 w-2">
+        <Check
+          v-if="item.status === 'completed'"
+          class="h-4 w-4 text-status-success"
+        />
+        <div
+          v-else-if="item.status === 'active'"
+          class="relative h-2 w-2"
+        >
           <div class="h-2 w-2 rounded-full bg-primary" />
           <div
             class="absolute inset-0 h-2 w-2 rounded-full bg-primary opacity-60 animate-ping motion-reduce:animate-none"
           />
         </div>
-        <div v-else class="h-2 w-2 rounded-full bg-border" />
+        <div
+          v-else
+          class="h-2 w-2 rounded-full bg-border"
+        />
       </div>
 
       <div class="flex-1 min-w-0">
@@ -23,15 +35,24 @@
         >
           {{ item.step.label }}
         </p>
-        <p v-if="item.step.description" class="text-xs text-text-muted">
+        <p
+          v-if="item.step.description"
+          class="text-xs text-text-muted"
+        >
           {{ item.step.description }}
         </p>
       </div>
 
       <div class="text-[11px] font-mono text-text-muted whitespace-nowrap">
-        <template v-if="item.status === 'completed'">Done</template>
-        <template v-else-if="item.status === 'active'">{{ item.progress }}%</template>
-        <template v-else>Pending</template>
+        <template v-if="item.status === 'completed'">
+          Done
+        </template>
+        <template v-else-if="item.status === 'active'">
+          {{ item.progress }}%
+        </template>
+        <template v-else>
+          Pending
+        </template>
       </div>
     </div>
   </div>
@@ -41,9 +62,6 @@
 import { computed } from 'vue'
 import { Check } from 'lucide-vue-next'
 import type { TaskProgressSnapshotResponse, TaskProgressEventResponse } from '~/services/apiClient'
-import Tooltip from "~/components/ui/tooltip/Tooltip.vue";
-import {TooltipProvider, TooltipTrigger} from "~/components/ui/tooltip";
-import {ToolbarRoot} from "reka-ui";
 
 type StepStatus = 'completed' | 'active' | 'pending'
 
@@ -100,7 +118,7 @@ const latestStepEvent = computed(() => {
 
 const latestStepIndex = computed(() => {
   if (!latestStepEvent.value?.step_key) return -1
-  return orderedSteps.value.findIndex((step) => step.key === latestStepEvent.value?.step_key)
+  return orderedSteps.value.findIndex(step => step.key === latestStepEvent.value?.step_key)
 })
 
 const overallCompleted = computed(() => {
@@ -137,15 +155,14 @@ const stepItems = computed(() => {
 })
 
 const getTextColor = (status: string) => {
-  let textColor = 'text-text-muted';
+  const textColor = 'text-text-muted'
   if (status === 'completed') {
-    return 'text-text-primary';
+    return 'text-text-primary'
   } else if (status === 'active') {
     return 'text-shimmer'
   }
-  return textColor;
+  return textColor
 }
-
 </script>
 
 <style scoped>

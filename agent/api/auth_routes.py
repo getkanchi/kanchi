@@ -2,8 +2,8 @@
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Optional, Iterable, List, Set
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -20,7 +20,7 @@ from models import (
     RefreshRequest,
     UserInfo,
 )
-from security.auth import AuthError, AuthenticatedUser
+from security.auth import AuthenticatedUser, AuthError
 from services import AuthService
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,9 @@ def create_router(app_state) -> APIRouter:
         config = get_config()
         if not deps:
             if config.auth_enabled:
-                raise HTTPException(status_code=500, detail="Authentication dependencies not initialized")
+                raise HTTPException(
+                    status_code=500, detail="Authentication dependencies not initialized"
+                )
             raise HTTPException(status_code=404, detail="Authentication disabled")
         return await deps.require_user(request)  # type: ignore[func-returns-value]
 
@@ -119,7 +121,9 @@ def create_router(app_state) -> APIRouter:
         auth_service: AuthService = Depends(require_auth_service),
         current_user: AuthenticatedUser | None = Depends(optional_authenticated_user),
     ):
-        session_id = payload.session_id or (current_user.session_id if isinstance(current_user, AuthenticatedUser) else None)
+        session_id = payload.session_id or (
+            current_user.session_id if isinstance(current_user, AuthenticatedUser) else None
+        )
         if not session_id:
             raise HTTPException(status_code=400, detail="Session ID required to logout")
 
@@ -150,8 +154,8 @@ def create_router(app_state) -> APIRouter:
     @router.get("/oauth/{provider}/authorize")
     async def oauth_authorize(  # type: ignore[override]
         provider: str,
-        redirect_to: Optional[str] = Query(default=None),
-        session_id: Optional[str] = Query(default=None),
+        redirect_to: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
         auth_service: AuthService = Depends(require_auth_service),
     ):
         try:
@@ -169,10 +173,10 @@ def create_router(app_state) -> APIRouter:
     async def oauth_callback(  # type: ignore[override]
         provider: str,
         request: Request,
-        code: Optional[str] = Query(default=None),
-        state: Optional[str] = Query(default=None),
-        error: Optional[str] = Query(default=None),
-        session_id: Optional[str] = Query(default=None),
+        code: str | None = Query(default=None),
+        state: str | None = Query(default=None),
+        error: str | None = Query(default=None),
+        session_id: str | None = Query(default=None),
         auth_service: AuthService = Depends(require_auth_service),
     ):
         config = get_config()
@@ -180,10 +184,12 @@ def create_router(app_state) -> APIRouter:
         if error:
             logger.error("OAuth callback error from %s: %s", provider, error)
             allowed_origins = _resolve_post_message_origins(config, None, request)
-            return _oauth_error_response(error, allowed_origins)
+            return _oauth_error_response(error, allowed_origins, state)
         if not code or not state:
             allowed_origins = _resolve_post_message_origins(config, None, request)
-            return _oauth_error_response("Missing OAuth response parameters", allowed_origins)
+            return _oauth_error_response(
+                "Missing OAuth response parameters", allowed_origins, state
+            )
 
         try:
             result, redirect_to = await auth_service.complete_oauth_login(
@@ -195,7 +201,7 @@ def create_router(app_state) -> APIRouter:
         except AuthError as exc:
             logger.error("OAuth login failed for provider %s: %s", provider, exc)
             allowed_origins = _resolve_post_message_origins(config, None, request)
-            return _oauth_error_response(str(exc), allowed_origins)
+            return _oauth_error_response(str(exc), allowed_origins, state)
 
         login_response = _login_result_to_dict(result)
         redirect_target = _resolve_redirect_target(redirect_to, config, request)
@@ -208,7 +214,9 @@ def create_router(app_state) -> APIRouter:
                 payload["redirect_to"] = redirect_target
             return JSONResponse(payload)
 
-        html_content = _build_oauth_callback_html(login_response, redirect_target, allowed_origins)
+        html_content = _build_oauth_callback_html(
+            login_response, redirect_target, allowed_origins, state
+        )
         return HTMLResponse(content=html_content)
 
     return router
@@ -224,7 +232,7 @@ def _login_result_to_response(result) -> LoginResponse:
 
 
 def _login_result_to_dict(result) -> dict:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     access_expires_in = max(0, int((result.access_token_expires_at - now).total_seconds()))
     refresh_expires_in = max(0, int((result.refresh_token_expires_at - now).total_seconds()))
 
@@ -248,15 +256,26 @@ def _login_result_to_dict(result) -> dict:
     }
 
 
-def _oauth_error_response(message: str, allowed_origins: List[str]) -> HTMLResponse:
-    html_content = _build_oauth_callback_html({"error": message}, redirect="", allowed_origins=allowed_origins)
+def _oauth_error_response(
+    message: str, allowed_origins: list[str], state: str | None = None
+) -> HTMLResponse:
+    html_content = _build_oauth_callback_html(
+        {"error": message}, redirect="", allowed_origins=allowed_origins, state=state
+    )
     return HTMLResponse(status_code=400, content=html_content)
 
 
-def _build_oauth_callback_html(payload: dict, redirect: str, allowed_origins: Iterable[str]) -> str:
-    serialized = json.dumps(payload)
-    redirect_str = json.dumps(redirect)
-    origins_str = json.dumps(sorted(set(origin for origin in allowed_origins if origin)))
+def _build_oauth_callback_html(
+    payload: dict, redirect: str, allowed_origins: Iterable[str], state: str | None = None
+) -> str:
+    # These values are embedded in a script, including provider-supplied error text.
+    def script_json(value) -> str:
+        return json.dumps(value).replace("<", "\\u003c")
+
+    serialized = script_json(payload)
+    redirect_str = script_json(redirect)
+    origins_str = script_json(sorted({origin for origin in allowed_origins if origin}))
+    channel_str = script_json(f"kanchi-oauth:{state}" if state else None)
     return f"""<!DOCTYPE html>
 <html lang=\"en\">
 <head><meta charset=\"utf-8\"><title>Authentication complete</title></head>
@@ -266,6 +285,7 @@ def _build_oauth_callback_html(payload: dict, redirect: str, allowed_origins: It
     const payload = {serialized};
     const redirectTarget = {redirect_str};
     const allowedOrigins = new Set({origins_str});
+    const channelName = {channel_str};
 
     function sendToOpener() {{
       if (!window.opener || typeof window.opener.postMessage !== 'function') {{
@@ -274,7 +294,7 @@ def _build_oauth_callback_html(payload: dict, redirect: str, allowed_origins: It
 
       let delivered = false;
       allowedOrigins.forEach((origin) => {{
-        if (!origin || delivered) {{
+        if (!origin) {{
           return;
         }}
         try {{
@@ -300,21 +320,40 @@ def _build_oauth_callback_html(payload: dict, redirect: str, allowed_origins: It
       console.warn('No allowed origins matched for OAuth postMessage; falling back to redirect.');
     }}
 
-    if (redirectTarget) {{
-      window.location.href = redirectTarget;
+    function fallback() {{
+      if (redirectTarget) {{
+        window.location.href = redirectTarget;
+        return;
+      }}
+      const pre = document.createElement('pre');
+      pre.textContent = payload.error || 'Authentication complete. You may close this window.';
+      document.body.textContent = '';
+      document.body.appendChild(pre);
+    }}
+
+    // A provider's isolation policy may have severed window.opener. The state-bound
+    // channel can still deliver to the SPA on the callback's own origin.
+    if (channelName && typeof BroadcastChannel !== 'undefined') {{
+      const channel = new BroadcastChannel(channelName);
+      const timeout = setTimeout(() => {{ channel.close(); fallback(); }}, 2000);
+      channel.onmessage = (event) => {{
+        if (event.data?.type === 'oauth-received') {{
+          clearTimeout(timeout);
+          channel.close();
+          window.close();
+        }}
+      }};
+      channel.postMessage({{"type": "oauth-complete", "payload": payload}});
       return;
     }}
-    const pre = document.createElement('pre');
-    pre.textContent = JSON.stringify(payload, null, 2);
-    document.body.textContent = '';
-    document.body.appendChild(pre);
+    fallback();
   }})();
 </script>
 </body>
 </html>"""
 
 
-def _resolve_redirect_target(redirect_to: Optional[str], config: Config, request: Request) -> str:
+def _resolve_redirect_target(redirect_to: str | None, config: Config, request: Request) -> str:
     """Return an absolute redirect target or empty string when unavailable."""
     if not redirect_to:
         return config.oauth_redirect_base_url or ""
@@ -326,9 +365,11 @@ def _resolve_redirect_target(redirect_to: Optional[str], config: Config, request
     return redirect_to
 
 
-def _resolve_post_message_origins(config: Config, redirect_target: Optional[str], request: Request) -> List[str]:
+def _resolve_post_message_origins(
+    config: Config, redirect_target: str | None, request: Request
+) -> list[str]:
     """Build a deterministic list of origins we allow for postMessage targets."""
-    origins: Set[str] = set()
+    origins: set[str] = set()
 
     request_origin = f"{request.url.scheme}://{request.url.netloc}"
     origins.add(request_origin)
@@ -351,7 +392,7 @@ def _resolve_post_message_origins(config: Config, redirect_target: Optional[str]
     return sorted(origins)
 
 
-def _extract_origin(value: str) -> Optional[str]:
+def _extract_origin(value: str) -> str | None:
     """Extract the scheme/host pair from a URL-like string."""
     if not value:
         return None

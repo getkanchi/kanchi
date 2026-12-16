@@ -49,7 +49,7 @@ export const useTasksStore = defineStore('tasks', () => {
     total: 0,
     total_pages: 0,
     has_next: false,
-    has_prev: false
+    has_prev: false,
   })
 
   const isLoading = ref(false)
@@ -62,7 +62,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const paginationParams = ref<PaginationParams>({
     page: 0,
     limit: 10,
-    sort_order: 'desc'
+    sort_order: 'desc',
   })
 
   const hasNextPage = computed(() => pagination.value.has_next)
@@ -96,7 +96,7 @@ export const useTasksStore = defineStore('tasks', () => {
       const params = {
         ...paginationParams.value,
         ...filters.value,
-        aggregate: true
+        aggregate: true,
       }
 
       const response = await apiService.getRecentEvents(params)
@@ -109,7 +109,7 @@ export const useTasksStore = defineStore('tasks', () => {
       if (data.pagination) {
         pagination.value = data.pagination
       }
-      
+
       lastRefreshTime.value = new Date()
     } catch (err) {
       if (request !== recentEventsRequest) return
@@ -183,7 +183,7 @@ export const useTasksStore = defineStore('tasks', () => {
   function setPage(page: number) {
     const maxPage = Math.max(0, (pagination.value.total_pages || 1) - 1)
     const validPage = Math.max(0, Math.min(page, maxPage))
-    
+
     paginationParams.value.page = validPage
     fetchRecentEvents()
   }
@@ -270,7 +270,7 @@ export const useTasksStore = defineStore('tasks', () => {
       event,
       parsedFilters,
       filters.value.search || undefined,
-      { start: filters.value.start_time, end: filters.value.end_time }
+      { start: filters.value.start_time, end: filters.value.end_time },
     )) {
       return
     }
@@ -288,7 +288,7 @@ export const useTasksStore = defineStore('tasks', () => {
       pagination.value = {
         ...pagination.value,
         total: (pagination.value.total || 0) + 1,
-        total_pages: Math.ceil(((pagination.value.total || 0) + 1) / paginationParams.value.limit)
+        total_pages: Math.ceil(((pagination.value.total || 0) + 1) / paginationParams.value.limit),
       }
     }
 

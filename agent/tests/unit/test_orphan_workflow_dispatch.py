@@ -1,5 +1,5 @@
 from contextlib import nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, call, patch
 
 from event_handler import EventHandler
@@ -11,7 +11,7 @@ from worker_health_monitor import WorkerHealthMonitor
 class TestOrphanWorkflowDispatch(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        self.now = datetime.now(timezone.utc)
+        self.now = datetime.now(UTC)
         self.db_manager = Mock()
         self.db_manager.get_session.side_effect = lambda: nullcontext(self.session)
         self.connections = Mock()

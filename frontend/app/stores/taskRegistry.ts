@@ -7,7 +7,7 @@ import type {
   TaskRegistryStats,
   TaskDailyStatsResponse,
   TaskTimelineResponse,
-  TaskTrendSummary
+  TaskTrendSummary,
 } from '~/services/apiClient'
 
 export const useTaskRegistryStore = defineStore('taskRegistry', () => {
@@ -152,6 +152,6 @@ export const useTaskRegistryStore = defineStore('taskRegistry', () => {
     fetchAllTags,
     updateTask,
     setSelectedTask,
-    clearError
+    clearError,
   }
 })

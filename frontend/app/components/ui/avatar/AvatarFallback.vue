@@ -2,7 +2,7 @@
   <span
     :class="cn(
       'flex h-full w-full items-center justify-center bg-background-muted text-xs font-medium uppercase text-text-secondary',
-      props.class
+      props.class,
     )"
   >
     <slot />
@@ -17,6 +17,6 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  class: ''
+  class: '',
 })
 </script>

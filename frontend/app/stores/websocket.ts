@@ -1,6 +1,5 @@
-import { defineStore } from 'pinia'
+import { defineStore, storeToRefs } from 'pinia'
 import { ref, computed, watch } from 'vue'
-import { storeToRefs } from 'pinia'
 import { useAuthStore } from './auth'
 import { useTasksStore } from './tasks'
 import { useWorkersStore } from './workers'
@@ -59,7 +58,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const { authEnabled, isAuthenticated, accessToken, configLoading } = storeToRefs(authStore)
 
   const canReconnect = computed(() =>
-    reconnectAttempts.value < maxReconnectAttempts
+    reconnectAttempts.value < maxReconnectAttempts,
   )
 
   function connect() {
@@ -120,7 +119,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
         error.value = 'WebSocket connection error'
         console.error('WebSocket error:', err)
       }
-
     } catch (err) {
       isConnecting.value = false
       error.value = err instanceof Error ? err.message : 'Failed to connect'
@@ -180,15 +178,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
           orphanTasksStore.updateFromLiveEvent(message)
           failedTasksStore.updateFromLiveEvent(message)
           taskActionsStore.handleTaskLifecycleEvent(message)
-        }
-        else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
+        } else if (eventType === 'kanchi-task-progress' || eventType === 'kanchi-task-steps') {
           tasksStore.handleProgressLiveEvent(message)
-        }
-        else if (eventType === 'kanchi-task-action') {
+        } else if (eventType === 'kanchi-task-action') {
           taskActionsStore.handleLiveEvent(message)
           failedTasksStore.updateFromTaskAction(message)
-        }
-        else if (eventType.startsWith('worker-')) {
+        } else if (eventType.startsWith('worker-')) {
           workersStore.updateFromLiveEvent(message)
         }
       }
@@ -201,7 +196,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     clientFilters.value = filters
     sendMessage({
       type: 'subscribe',
-      filters
+      filters,
     })
   }
 
@@ -210,7 +205,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     if (isConnected.value) {
       sendMessage({
         type: 'set_mode',
-        mode
+        mode,
       })
     }
   }
@@ -218,7 +213,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   function getStoredEvents(limit = 1000) {
     sendMessage({
       type: 'get_stored',
-      limit
+      limit,
     })
   }
 
@@ -226,7 +221,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     sendMessage({ type: 'ping' })
   }
 
-  if (process.client) {
+  if (import.meta.client) {
     watch([authEnabled, isAuthenticated, accessToken], () => {
       if (configLoading.value) {
         return

@@ -3,7 +3,7 @@ import { useAuthStore } from '~/stores/auth'
 export default defineNuxtRouteMiddleware((to) => {
   const authStore = useAuthStore()
 
-  if (!process.client) {
+  if (!import.meta.client) {
     return
   }
 

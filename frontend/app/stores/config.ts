@@ -113,7 +113,7 @@ export const useConfigStore = defineStore('config', () => {
       error.value = null
       const [configSnapshot, storedSettings] = await Promise.all([
         apiService.getAppConfig(),
-        apiService.listSettings()
+        apiService.listSettings(),
       ])
       config.value = configSnapshot
       settings.value = storedSettings
@@ -143,7 +143,7 @@ export const useConfigStore = defineStore('config', () => {
             retention_schedule: retentionSchedule.value,
             retention_last_run: retentionLastRun.value,
           }),
-          task_issue_summary: { lookback_hours: Number(updated.value) }
+          task_issue_summary: { lookback_hours: Number(updated.value) },
         }
       }
 
@@ -198,7 +198,7 @@ export const useConfigStore = defineStore('config', () => {
       if (key === TASK_ISSUE_LOOKBACK_KEY && config.value) {
         config.value = {
           ...config.value,
-          task_issue_summary: { lookback_hours: TASK_ISSUE_LOOKBACK_DEFAULT }
+          task_issue_summary: { lookback_hours: TASK_ISSUE_LOOKBACK_DEFAULT },
         }
       }
 
@@ -235,7 +235,7 @@ export const useConfigStore = defineStore('config', () => {
     return upsertSetting(TASK_ISSUE_LOOKBACK_KEY, {
       value: hours,
       value_type: 'number',
-      category: 'task_issue_summary'
+      category: 'task_issue_summary',
     })
   }
 
@@ -245,7 +245,7 @@ export const useConfigStore = defineStore('config', () => {
       await upsertSetting(key, {
         value: Number(values[field]),
         value_type: 'number',
-        category: 'data_retention'
+        category: 'data_retention',
       })
     }
     await fetchConfig()
@@ -255,37 +255,37 @@ export const useConfigStore = defineStore('config', () => {
     await upsertSetting(RETENTION_SCHEDULE_KEYS.enabled, {
       value: values.enabled,
       value_type: 'boolean',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.preset, {
       value: values.preset,
       value_type: 'string',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.hour, {
       value: Number(values.hour),
       value_type: 'number',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.minute, {
       value: Number(values.minute),
       value_type: 'number',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.weekday, {
       value: Number(values.weekday),
       value_type: 'number',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.month_day, {
       value: Number(values.month_day),
       value_type: 'number',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await upsertSetting(RETENTION_SCHEDULE_KEYS.timezone, {
       value: values.timezone ?? 'UTC',
       value_type: 'string',
-      category: 'data_retention'
+      category: 'data_retention',
     })
     await fetchConfig()
   }

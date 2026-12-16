@@ -37,7 +37,10 @@
       </div>
     </button>
 
-    <div v-if="!isCollapsed" class="border-b border-border-subtle px-4 py-3 space-y-2">
+    <div
+      v-if="!isCollapsed"
+      class="border-b border-border-subtle px-4 py-3 space-y-2"
+    >
       <div class="flex flex-wrap items-center gap-4 justify-between">
         <div class="flex-1 min-w-[240px]">
           <SearchInput
@@ -48,36 +51,47 @@
           />
         </div>
         <div class="flex flex-wrap items-center justify-end gap-3">
-            <Tabs
-              :model-value="activeLookbackString"
-              :disabled="isUpdatingLookback"
-              @update:model-value="handleLookbackSelectString"
-              class="flex items-center"
-            >
-              <TabsList class="bg-background-surface border-border-subtle p-0.5">
-                <TabsTrigger
-                  v-for="option in lookbackOptionsNormalized"
-                  :key="option"
-                  :value="String(option)"
-                  class="min-w-[44px] px-2.5 py-1 text-xs"
-                >
-                  {{ formatLookbackLabel(option) }}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+          <Tabs
+            :model-value="activeLookbackString"
+            :disabled="isUpdatingLookback"
+            class="flex items-center"
+            @update:model-value="handleLookbackSelectString"
+          >
+            <TabsList class="bg-background-surface border-border-subtle p-0.5">
+              <TabsTrigger
+                v-for="option in lookbackOptionsNormalized"
+                :key="option"
+                :value="String(option)"
+                class="min-w-[44px] px-2.5 py-1 text-xs"
+              >
+                {{ formatLookbackLabel(option) }}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
           <div class="text-sm text-gray-500 text-right">
             <template v-if="totalFiltered > 0">
               Showing {{ pageStart }} to {{ pageEnd }} of {{ totalFiltered }} tasks
-              <span v-if="showFilteredHint" class="text-text-muted"> (filtered from {{ totalCount }})</span>
+              <span
+                v-if="showFilteredHint"
+                class="text-text-muted"
+              > (filtered from {{ totalCount }})</span>
             </template>
             <template v-else>
               No matching tasks
-              <span v-if="showFilteredHint" class="text-text-muted"> (from {{ totalCount }})</span>
+              <span
+                v-if="showFilteredHint"
+                class="text-text-muted"
+              > (from {{ totalCount }})</span>
             </template>
           </div>
         </div>
       </div>
-      <p v-if="lookbackError" class="text-xs text-status-danger text-right">{{ lookbackError }}</p>
+      <p
+        v-if="lookbackError"
+        class="text-xs text-status-danger text-right"
+      >
+        {{ lookbackError }}
+      </p>
     </div>
 
     <div v-if="!isCollapsed">
@@ -109,12 +123,18 @@
         </TableHeader>
         <TableBody>
           <template v-if="displayedTasks.length">
-            <template v-for="task in displayedTasks" :key="task.task_id">
+            <template
+              v-for="task in displayedTasks"
+              :key="task.task_id"
+            >
               <TableRow
                 class="border-border-subtle cursor-pointer hover:bg-background-hover-subtle transition-colors duration-150"
                 @click="toggleTaskExpansion(task.task_id)"
               >
-                <TableCell class="w-10 pl-4 pr-0" @click.stop>
+                <TableCell
+                  class="w-10 pl-4 pr-0"
+                  @click.stop
+                >
                   <Checkbox
                     :checked="selectedTaskIds.has(task.task_id)"
                     :aria-label="`Select task ${task.task_id}`"
@@ -126,7 +146,10 @@
                     v-if="!expandedTaskIds.has(task.task_id)"
                     class="h-4 w-4 text-gray-400"
                   />
-                  <ChevronDown v-else class="h-4 w-4 text-gray-400" />
+                  <ChevronDown
+                    v-else
+                    class="h-4 w-4 text-gray-400"
+                  />
                 </TableCell>
                 <TableCell>
                   <div class="flex items-center gap-3">
@@ -136,7 +159,10 @@
                       :max-length="30"
                       :expandable="true"
                     />
-                    <slot name="meta-badges" :task="task" />
+                    <slot
+                      name="meta-badges"
+                      :task="task"
+                    />
                     <Badge
                       v-if="resolutionState(task).resolved"
                       variant="outline"
@@ -147,19 +173,25 @@
                   </div>
                 </TableCell>
                 <TableCell>
-                  <Badge :variant="statusVariant(task)" class="text-xs">
+                  <Badge
+                    :variant="statusVariant(task)"
+                    class="text-xs"
+                  >
                     {{ statusLabel(task) }}
                   </Badge>
                 </TableCell>
                 <TableCell>
                   <TimeDisplay
                     v-if="taskTimestamp(task)"
-                    :timestamp="taskTimestamp(task)"
+                    :timestamp="taskTimestamp(task)!"
                     layout="inline"
                     :auto-refresh="true"
                     :refresh-interval="1000"
                   />
-                  <span v-else class="text-gray-400">-</span>
+                  <span
+                    v-else
+                    class="text-gray-400"
+                  >-</span>
                 </TableCell>
                 <TableCell>
                   <span
@@ -168,20 +200,32 @@
                   >
                     {{ runtimeDisplay(task) }}
                   </span>
-                  <span v-else class="text-gray-400">-</span>
+                  <span
+                    v-else
+                    class="text-gray-400"
+                  >-</span>
                 </TableCell>
                 <TableCell>
-                  <span v-if="task.hostname" class="text-xs font-mono">
+                  <span
+                    v-if="task.hostname"
+                    class="text-xs font-mono"
+                  >
                     {{ task.hostname }}
                   </span>
-                  <span v-else class="text-xs text-gray-400">-</span>
+                  <span
+                    v-else
+                    class="text-xs text-gray-400"
+                  >-</span>
                 </TableCell>
               </TableRow>
               <TableRow
                 v-if="expandedTaskIds.has(task.task_id)"
                 class="bg-background-raised border-border-subtle cursor-default"
               >
-                <TableCell :colspan="summaryColumnCount + 2" class="p-0">
+                <TableCell
+                  :colspan="summaryColumnCount + 2"
+                  class="p-0"
+                >
                   <TaskDetailsSection
                     :task-name="task.task_name || 'Task'"
                     :status-label="statusLabel(task)"
@@ -198,7 +242,10 @@
                     :show-exception="showException"
                   >
                     <template #actions>
-                      <slot name="actions" :task="task">
+                      <slot
+                        name="actions"
+                        :task="task"
+                      >
                         <Button
                           v-if="itemActionLabel"
                           variant="outline"
@@ -223,10 +270,16 @@
                       >
                         <CheckCircle2 class="h-3.5 w-3.5" />
                         <span class="font-medium">Manually resolved</span>
-                        <span v-if="resolutionState(task).resolved_by" class="text-text-secondary">
+                        <span
+                          v-if="resolutionState(task).resolved_by"
+                          class="text-text-secondary"
+                        >
                           by {{ resolutionState(task).resolved_by }}
                         </span>
-                        <span v-if="resolutionState(task).resolved_at" class="text-text-muted flex items-center gap-1">
+                        <span
+                          v-if="resolutionState(task).resolved_at"
+                          class="text-text-muted flex items-center gap-1"
+                        >
                           •
                           <TimeDisplay
                             :timestamp="resolutionState(task).resolved_at || ''"
@@ -237,7 +290,6 @@
                         </span>
                       </div>
                     </template>
-
                   </TaskDetailsSection>
                 </TableCell>
               </TableRow>
@@ -245,12 +297,27 @@
           </template>
           <template v-else>
             <TableRow class="border-border-subtle">
-              <TableCell :colspan="summaryColumnCount + 2" class="p-8">
+              <TableCell
+                :colspan="summaryColumnCount + 2"
+                class="p-8"
+              >
                 <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border-subtle px-6 py-8 text-center">
-                  <svg class="h-10 w-10 text-text-muted/60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z" />
+                  <svg
+                    class="h-10 w-10 text-text-muted/60"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18 9 9 0 000-18z"
+                    />
                   </svg>
-                  <p class="text-sm font-medium text-text-secondary">{{ emptyStateTitle }}</p>
+                  <p class="text-sm font-medium text-text-secondary">
+                    {{ emptyStateTitle }}
+                  </p>
                   <p
                     v-if="emptyStateDescription"
                     class="max-w-md text-xs text-text-muted"
@@ -266,10 +333,16 @@
 
       <div class="flex items-center justify-between p-4 border-t border-border-subtle">
         <div class="flex items-center space-x-2">
-          <span v-if="isLoading" class="text-sm text-gray-500">
+          <span
+            v-if="isLoading"
+            class="text-sm text-gray-500"
+          >
             Loading...
           </span>
-          <span v-else class="text-sm text-gray-500">
+          <span
+            v-else
+            class="text-sm text-gray-500"
+          >
             <span v-if="totalFiltered > 0">
               Showing {{ pageStart }} to {{ pageEnd }} of {{ totalFiltered }} entries
             </span>
@@ -281,8 +354,8 @@
             <span class="text-sm text-gray-500">Show</span>
             <Select
               :model-value="String(pageSize)"
-              @update:model-value="handlePageSizeChange"
               size="sm"
+              @update:model-value="handlePageSizeChange"
             >
               <option
                 v-for="option in pageSizeOptions"
@@ -294,21 +367,21 @@
             </Select>
             <span class="text-sm text-gray-500">per page</span>
           </div>
-          
+
           <div class="flex items-center space-x-1">
             <IconButton
               :icon="ChevronsLeft"
               variant="ghost"
               size="md"
-              @click="goToFirstPage"
               :disabled="!hasPrevPage"
+              @click="goToFirstPage"
             />
             <IconButton
               :icon="ChevronLeft"
               variant="ghost"
               size="md"
-              @click="goToPreviousPage"
               :disabled="!hasPrevPage"
+              @click="goToPreviousPage"
             />
             <span class="px-2 text-sm text-gray-500">
               Page {{ totalPages > 0 ? currentPage + 1 : 0 }} of {{ totalPages }}
@@ -317,15 +390,15 @@
               :icon="ChevronRight"
               variant="ghost"
               size="md"
-              @click="goToNextPage"
               :disabled="!hasNextPage"
+              @click="goToNextPage"
             />
             <IconButton
               :icon="ChevronsRight"
               variant="ghost"
               size="md"
-              @click="goToLastPage"
               :disabled="!hasNextPage"
+              @click="goToLastPage"
             />
           </div>
         </div>
@@ -350,7 +423,6 @@
 import { computed, ref, watch } from 'vue'
 import TaskName from '~/components/TaskName.vue'
 import TimeDisplay from '~/components/TimeDisplay.vue'
-import CopyButton from '~/components/CopyButton.vue'
 import StatusDot from '~/components/StatusDot.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -365,12 +437,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import SearchInput from '~/components/SearchInput.vue'
-import PythonValueViewer from '~/components/PythonValueViewer.vue'
 import { IconButton, Select } from '~/components/common'
 import TaskDetailsSection from '~/components/common/TaskDetailsSection.vue'
-import { ChevronDown, ChevronRight, Loader2, AlertTriangle, ChevronsLeft, ChevronLeft, ChevronsRight, CheckCircle2 } from 'lucide-vue-next'
-import type { TaskEventResponse } from '~/services/apiClient'
-import type { RerunPreflightResponseDTO } from '~/services/apiClient'
+import { ChevronDown, ChevronRight, Loader2, ChevronsLeft, ChevronLeft, ChevronsRight, CheckCircle2 } from 'lucide-vue-next'
+import type { TaskEventResponse, RerunPreflightResponseDTO } from '~/services/apiClient'
 import { useTaskStatus } from '~/composables/useTaskStatus'
 import type { ParsedFilter } from '~/composables/useFilterParser'
 import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vue'
@@ -450,7 +520,7 @@ const unresolvedCount = computed(() => visibleTasks.value.filter(task => !resolu
 const totalCount = computed(() => visibleTasks.value.length)
 const shouldHideCard = computed(() => props.hideWhenEmpty && totalCount.value === 0)
 
-type ResolvableTask = TaskEventResponse & { resolved?: boolean; resolved_by?: string | null; resolved_at?: string | null }
+type ResolvableTask = TaskEventResponse & { resolved?: boolean, resolved_by?: string | null, resolved_at?: string | null }
 const resolutionState = (task: TaskEventResponse) => {
   const candidate = task as ResolvableTask
   return {
@@ -492,11 +562,11 @@ const matchesSearch = (task: TaskEventResponse) => {
     task.hostname,
     task.routing_key,
     resultText,
-    task.exception ?? ''
+    task.exception ?? '',
   ]
 
   return candidates.some(value =>
-    value && String(value).toLowerCase().includes(query)
+    value && String(value).toLowerCase().includes(query),
   )
 }
 
@@ -536,9 +606,9 @@ const applyFilter = (task: TaskEventResponse, filter: ParsedFilter) => {
     case 'not':
       return candidates.every(candidate => candidate !== values[0])
     case 'contains':
-      return candidates.some(candidate => candidate.includes(values[0]))
+      return candidates.some(candidate => candidate.includes(values[0]!))
     case 'starts':
-      return candidates.some(candidate => candidate.startsWith(values[0]))
+      return candidates.some(candidate => candidate.startsWith(values[0]!))
     case 'in':
       return candidates.some(candidate => values.includes(candidate))
     case 'not_in':
@@ -554,7 +624,7 @@ const matchesFilters = (task: TaskEventResponse) => {
 }
 
 const filteredTasks = computed(() =>
-  sortedTasks.value.filter(task => matchesSearch(task) && matchesFilters(task))
+  sortedTasks.value.filter(task => matchesSearch(task) && matchesFilters(task)),
 )
 
 const totalFiltered = computed(() => filteredTasks.value.length)
@@ -584,7 +654,7 @@ const headerChecked = computed(() => {
 const recentCount = computed(() => {
   if (!props.recentField || props.recentWindowMinutes === undefined) return 0
   const threshold = Date.now() - props.recentWindowMinutes * 60 * 1000
-  return visibleTasks.value.filter(task => {
+  return visibleTasks.value.filter((task) => {
     const raw = task[props.recentField!]
     if (!raw) return false
     const parsed = Date.parse(String(raw))
@@ -639,7 +709,7 @@ const activeLookback = computed(() => {
     const currentDiff = Math.abs(option - candidate)
     const bestDiff = Math.abs(closest - candidate)
     return currentDiff < bestDiff ? option : closest
-  }, options[0])
+  }, options[0]!)
 })
 const activeLookbackString = computed(() => String(activeLookback.value))
 
@@ -690,7 +760,7 @@ const handleFiltersUpdate = (filters: ParsedFilter[]) => {
   currentPage.value = 0
 }
 
-const handlePageSizeChange = (value: string) => {
+const handlePageSizeChange = (value: string | number) => {
   const parsed = Number(value)
   pageSize.value = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 5
   currentPage.value = 0
@@ -782,7 +852,7 @@ const handleLookbackSelect = async (hours: number) => {
   }
 }
 
-const handleLookbackSelectString = (value: string) => {
+const handleLookbackSelectString = (value: string | number) => {
   const parsed = Number(value)
   if (Number.isFinite(parsed)) {
     handleLookbackSelect(parsed)

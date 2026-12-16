@@ -3,9 +3,16 @@
     <!-- Compact header -->
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 font-mono min-w-0 flex-1">
-        <UuidDisplay :uuid="failure.task_id" :truncate-length="8" :show-copy="false" />
+        <UuidDisplay
+          :uuid="failure.task_id"
+          :truncate-length="8"
+          :show-copy="false"
+        />
         <span class="text-text-muted truncate">{{ formatRelativeTime(failure.timestamp) }}</span>
-        <span v-if="failure.hostname" class="text-text-muted truncate text-[10px]">@ {{ failure.hostname }}</span>
+        <span
+          v-if="failure.hostname"
+          class="text-text-muted truncate text-[10px]"
+        >@ {{ failure.hostname }}</span>
       </div>
       <div class="flex items-center gap-0.5 flex-shrink-0">
         <IconButton
@@ -14,24 +21,44 @@
           variant="ghost"
           @click.stop="handleRerun"
         />
-        <button @click.stop="expanded = !expanded" class="p-1 hover:bg-background-hover rounded transition-colors">
-          <ChevronRight v-if="!expanded" class="h-3 w-3 text-text-muted" />
-          <ChevronDown v-else class="h-3 w-3 text-text-muted" />
+        <button
+          class="p-1 hover:bg-background-hover rounded transition-colors"
+          @click.stop="expanded = !expanded"
+        >
+          <ChevronRight
+            v-if="!expanded"
+            class="h-3 w-3 text-text-muted"
+          />
+          <ChevronDown
+            v-else
+            class="h-3 w-3 text-text-muted"
+          />
         </button>
       </div>
     </div>
 
     <!-- Error preview (collapsed) -->
-    <div v-if="!expanded" class="text-status-error font-mono truncate text-[11px] leading-tight">
+    <div
+      v-if="!expanded"
+      class="text-status-error font-mono truncate text-[11px] leading-tight"
+    >
       {{ getErrorPreview(failure.traceback || failure.exception) }}
     </div>
 
     <!-- Expanded details -->
-    <div v-else class="space-y-2 pt-1 border-t border-status-error-border">
+    <div
+      v-else
+      class="space-y-2 pt-1 border-t border-status-error-border"
+    >
       <!-- Traceback -->
-      <div v-if="failure.traceback" class="p-2 border border-status-error-border rounded bg-status-error-bg">
+      <div
+        v-if="failure.traceback"
+        class="p-2 border border-status-error-border rounded bg-status-error-bg"
+      >
         <div class="flex items-center justify-between mb-1.5">
-          <h5 class="text-[10px] font-medium text-status-error uppercase tracking-wide">Error</h5>
+          <h5 class="text-[10px] font-medium text-status-error uppercase tracking-wide">
+            Error
+          </h5>
           <CopyButton
             :text="failure.traceback"
             :copy-key="`tb-${failure.task_id}`"
@@ -42,14 +69,31 @@
       </div>
 
       <!-- Args/Kwargs - inline compact -->
-      <div v-if="failure.args || failure.kwargs" class="grid grid-cols-2 gap-2">
-        <div v-if="failure.args" class="p-1.5 border border-border-subtle rounded bg-background-surface">
-          <div class="text-[9px] text-text-muted uppercase tracking-wide mb-0.5">Args</div>
-          <div class="text-[10px] font-mono text-text-primary truncate">{{ formatValue(failure.args) }}</div>
+      <div
+        v-if="failure.args || failure.kwargs"
+        class="grid grid-cols-2 gap-2"
+      >
+        <div
+          v-if="failure.args"
+          class="p-1.5 border border-border-subtle rounded bg-background-surface"
+        >
+          <div class="text-[9px] text-text-muted uppercase tracking-wide mb-0.5">
+            Args
+          </div>
+          <div class="text-[10px] font-mono text-text-primary truncate">
+            {{ formatValue(failure.args) }}
+          </div>
         </div>
-        <div v-if="failure.kwargs" class="p-1.5 border border-border-subtle rounded bg-background-surface">
-          <div class="text-[9px] text-text-muted uppercase tracking-wide mb-0.5">Kwargs</div>
-          <div class="text-[10px] font-mono text-text-primary truncate">{{ formatValue(failure.kwargs) }}</div>
+        <div
+          v-if="failure.kwargs"
+          class="p-1.5 border border-border-subtle rounded bg-background-surface"
+        >
+          <div class="text-[9px] text-text-muted uppercase tracking-wide mb-0.5">
+            Kwargs
+          </div>
+          <div class="text-[10px] font-mono text-text-primary truncate">
+            {{ formatValue(failure.kwargs) }}
+          </div>
         </div>
       </div>
     </div>

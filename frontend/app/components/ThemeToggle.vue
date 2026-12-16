@@ -50,7 +50,7 @@ import { Button } from '~/components/ui/button'
 const props = withDefaults(defineProps<{
   interactive?: boolean
 }>(), {
-  interactive: true
+  interactive: true,
 })
 
 const { theme, resolvedTheme, toggleTheme } = useTheme()

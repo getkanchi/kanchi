@@ -1,5 +1,8 @@
 <template>
-  <Sheet :open="open" @update:open="onOpenChange">
+  <Sheet
+    :open="open"
+    @update:open="onOpenChange"
+  >
     <SheetContent
       side="right"
       class="w-[640px] max-w-[95vw] border-l border-border-subtle bg-background-base p-0"
@@ -14,7 +17,10 @@
               </SheetDescription>
             </div>
             <SheetClose as-child>
-              <Button variant="ghost" size="icon">
+              <Button
+                variant="ghost"
+                size="icon"
+              >
                 <X class="h-4 w-4" />
                 <span class="sr-only">Close</span>
               </Button>
@@ -41,11 +47,11 @@ import { Button } from '~/components/ui/button'
 import { X } from 'lucide-vue-next'
 import WorkflowSlackConfigPanel from '~/components/workflows/WorkflowSlackConfigPanel.vue'
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   open: boolean
   enableSelection?: boolean
 }>(), {
-  enableSelection: true
+  enableSelection: true,
 })
 
 const emit = defineEmits<{

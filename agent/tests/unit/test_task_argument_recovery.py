@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -54,9 +54,7 @@ async def post_json(app, path: str, payload: dict):
 
     start = next(message for message in messages if message["type"] == "http.response.start")
     response_body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
     )
     return start["status"], json.loads(response_body.decode("utf-8"))
 
@@ -64,7 +62,7 @@ async def post_json(app, path: str, payload: dict):
 class TestTaskArgumentRecovery(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
         self.metadata_kwargs = {
             "__start_time": "2024-01-01T12:00:00Z",
             "__user_profile_code": "profile-123",

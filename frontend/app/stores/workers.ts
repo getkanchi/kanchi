@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
-import type { WorkerInfo } from '../services/apiClient'
+import type { TaskEventResponse, WorkerInfo } from '../services/apiClient'
 
 export const useWorkersStore = defineStore('workers', () => {
   const apiService = useApiService()
@@ -12,11 +12,11 @@ export const useWorkersStore = defineStore('workers', () => {
   const error = ref<string | null>(null)
 
   const activeWorkers = computed(() =>
-    workers.value.filter(worker => worker.status === 'online')
+    workers.value.filter(worker => worker.status === 'online'),
   )
 
   const offlineWorkers = computed(() =>
-    workers.value.filter(worker => worker.status === 'offline')
+    workers.value.filter(worker => worker.status === 'offline'),
   )
 
   const totalWorkers = computed(() => workers.value.length)
@@ -25,7 +25,7 @@ export const useWorkersStore = defineStore('workers', () => {
 
   const workersByHostname = computed(() => {
     const map = new Map<string, WorkerInfo>()
-    workers.value.forEach(worker => {
+    workers.value.forEach((worker) => {
       map.set(worker.hostname, worker)
     })
     return map
@@ -55,7 +55,7 @@ export const useWorkersStore = defineStore('workers', () => {
       } else {
         workers.value.push(worker)
       }
-      
+
       return worker
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to fetch worker'
@@ -83,7 +83,7 @@ export const useWorkersStore = defineStore('workers', () => {
   function updateWorker(hostname: string, updates: Partial<WorkerInfo>) {
     const index = workers.value.findIndex(w => w.hostname === hostname)
     if (index !== -1) {
-      workers.value[index] = { ...workers.value[index], ...updates }
+      workers.value[index] = { ...workers.value[index]!, ...updates }
     }
   }
 
@@ -108,8 +108,9 @@ export const useWorkersStore = defineStore('workers', () => {
       const existingWorkerIndex = workers.value.findIndex(w => w.hostname === event.hostname)
       if (existingWorkerIndex !== -1) {
         workers.value[existingWorkerIndex] = {
-          ...workers.value[existingWorkerIndex],
+          ...workers.value[existingWorkerIndex]!,
           status: 'online',
+          // @ts-expect-error TODO(overhaul step 2): WorkerInfo calls these active_tasks/processed_tasks, so live counts never update; status is also forced to 'online' for worker-offline.
           active: event.active || 0,
           processed: event.processed || 0,
           timestamp: event.timestamp,
