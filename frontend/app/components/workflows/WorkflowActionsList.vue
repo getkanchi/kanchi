@@ -1,142 +1,108 @@
 <template>
   <div>
-    <div
-      v-if="actions.length === 0"
-      class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center"
+    <ol
+      v-if="actions.length"
+      class="-my-1 divide-y divide-line-subtle"
     >
-      <Zap class="h-8 w-8 text-text-muted mx-auto mb-2" />
-      <p class="text-sm text-text-secondary mb-3">
-        No actions configured
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        @click="showActionSelector = true"
-      >
-        <Plus class="h-3.5 w-3.5 mr-1.5" />
-        Add Action
-      </Button>
-    </div>
-
-    <div
-      v-else
-      class="space-y-3"
-    >
-      <!-- Actions List -->
-      <div
-        v-for="(action, index) in actions"
+      <li
+        v-for="(row, index) in rows"
         :key="index"
-        class="border border-border-subtle rounded-lg p-4 bg-background-raised"
+        class="flex items-start gap-3 py-2.5"
+        data-testid="workflow-action"
       >
-        <div class="flex items-start justify-between gap-3 mb-3">
-          <div class="flex items-start gap-3 flex-1 min-w-0">
-            <div class="text-sm font-mono text-text-muted">
-              {{ index + 1 }}.
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2 mb-1">
-                <component
-                  :is="getActionIcon(action.type)"
-                  class="h-4 w-4 text-primary flex-shrink-0"
-                />
-                <span class="text-sm font-medium text-text-primary">
-                  {{ getActionLabel(action.type) }}
-                </span>
-              </div>
-              <p class="text-xs text-text-muted">
-                {{ getActionDescription(action.type) }}
-              </p>
-            </div>
-          </div>
-          <div class="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 w-7 p-0"
-              :aria-label="`Configure action ${index + 1}`"
-              @click="editAction(index)"
-            >
-              <Settings class="h-3.5 w-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 w-7 p-0"
-              :aria-label="`Remove action ${index + 1}`"
-              @click="removeAction(index)"
-            >
-              <X class="h-3.5 w-3.5 text-status-error" />
-            </Button>
-          </div>
-        </div>
-
-        <!-- Action Configuration Summary -->
-        <div
-          v-if="summaryOf(action).length"
-          class="text-xs text-text-muted pl-7 space-y-1"
-        >
-          <div
-            v-for="line in summaryOf(action)"
-            :key="line"
+        <component
+          :is="row.icon"
+          class="mt-0.5 size-4 shrink-0 text-fg-muted"
+          aria-hidden="true"
+        />
+        <div class="min-w-0 flex-1 text-sm">
+          <p class="text-fg">
+            {{ row.title }}
+          </p>
+          <p
+            v-if="row.detail"
+            class="mt-0.5 line-clamp-3 break-words text-fg-muted"
+            :class="row.mono && 'font-mono text-xs tracking-mono'"
           >
-            {{ line }}
-          </div>
+            {{ row.detail }}
+          </p>
+          <p
+            v-if="row.needs"
+            class="mt-0.5 text-fg-muted"
+          >
+            {{ row.needs }}
+          </p>
         </div>
-      </div>
+        <div class="-my-1 flex shrink-0 items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            :aria-label="`Change action ${index + 1}`"
+            @click="editAction(index)"
+          >
+            Change
+          </Button>
+          <IconButton
+            :icon="X"
+            :aria-label="`Remove action ${index + 1}`"
+            @click="removeAction(index)"
+          />
+        </div>
+      </li>
+    </ol>
 
-      <!-- Add Action Button -->
-      <Button
-        size="sm"
-        variant="outline"
-        class="w-full"
-        @click="showActionSelector = true"
-      >
-        <Plus class="h-3.5 w-3.5 mr-1.5" />
-        Add Action
-      </Button>
-    </div>
+    <Button
+      variant="ghost"
+      size="sm"
+      class="-ml-2.5"
+      :class="actions.length ? 'mt-2' : ''"
+      @click="showActionSelector = true"
+    >
+      <Plus />
+      Add an action
+    </Button>
 
-    <!-- Action Type Selector Dialog -->
+    <!-- Which kind of action: the catalog's actions, each with what it does. -->
     <Dialog
       :open="showActionSelector"
       @update:open="showActionSelector = $event"
     >
-      <DialogContent class="max-w-lg">
+      <DialogContent class="max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Action</DialogTitle>
+          <DialogTitle>Add an action</DialogTitle>
           <DialogDescription>
-            Choose what to do when this workflow triggers
+            It runs each time the workflow matches an event, after the actions above it.
           </DialogDescription>
         </DialogHeader>
 
         <div
           v-if="actionTypes.length"
-          class="grid grid-cols-2 gap-3"
+          class="-mx-2 space-y-0.5"
         >
           <button
             v-for="actionType in actionTypes"
             :key="actionType.type"
-            class="p-4 rounded-lg border border-border-subtle hover:border-primary hover:bg-background-hover transition-colors text-left"
+            type="button"
+            class="flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors duration-fast hover:bg-hover"
             @click="selectActionType(actionType.type)"
           >
             <component
               :is="getActionIcon(actionType.type)"
-              class="h-6 w-6 text-primary mb-2"
+              class="mt-0.5 size-4 shrink-0 text-fg-muted"
+              aria-hidden="true"
             />
-            <div class="text-sm font-medium text-text-primary mb-1">
-              {{ actionType.label }}
-            </div>
-            <div class="text-xs text-text-muted">
-              {{ actionType.description }}
-            </div>
+            <span class="min-w-0 text-sm">
+              <span class="block font-medium text-fg">{{ labelWords(actionType.label) }}</span>
+              <span class="block text-fg-muted">{{ actionType.description }}</span>
+            </span>
           </button>
         </div>
-        <div
+        <p
           v-else
-          class="text-sm text-text-muted"
+          class="text-sm text-fg-muted"
         >
-          No actions available. Configure action metadata on the backend.
-        </div>
+          Kanchi has not loaded its actions. Reload the page to try again.
+        </p>
       </DialogContent>
     </Dialog>
 
@@ -146,6 +112,7 @@
       :key="editingAction"
       :action="actions[editingAction]!"
       :open="editingAction !== null"
+      :adding="addingAction"
       :trigger-type="triggerType"
       @update:action="updateAction(editingAction, $event)"
       @close="handleConfigClose"
@@ -154,9 +121,15 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * The workflow's actions, in the order they run, each in words: "Slack #payments" and the
+ * message it posts, "Retry after 30 s". Change opens the action's parameters; a new action opens
+ * them at once and is dropped again when closed without its required ones.
+ */
 import { ref, nextTick, computed, onMounted } from 'vue'
-import { Plus, X, Settings, Zap, MessageSquare, RotateCw } from 'lucide-vue-next'
+import { Plus, X, Zap, MessageSquare, RotateCw } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
+import IconButton from '~/components/common/IconButton.vue'
 import {
   Dialog,
   DialogContent,
@@ -167,6 +140,7 @@ import {
 import WorkflowActionConfigDialog from './WorkflowActionConfigDialog.vue'
 import type { ActionConfig } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
+import { actionDetail, labelWords } from '~/utils/workflowRules'
 import { isParamMissing } from './actionParams'
 
 const props = defineProps<{
@@ -181,13 +155,35 @@ const emit = defineEmits<{
 
 const showActionSelector = ref(false)
 const editingAction = ref<number | null>(null)
+const addingAction = ref(false)
 const workflowStore = useWorkflowsStore()
 
 const actionTypes = computed(() => workflowStore.actionCatalog)
-const ACTION_ICONS: Record<string, any> = {
+const ACTION_ICONS: Record<string, typeof Zap> = {
   'slack.notify': MessageSquare,
   'task.retry': RotateCw,
 }
+
+/** The required parameters an action still lacks, e.g. a Slack webhook that was deleted. */
+function missingParams(action: ActionConfig): string[] {
+  const spec = actionTypes.value.find(entry => entry.type === action.type)
+  return (spec?.params ?? [])
+    .filter(param => param.required && isParamMissing(action.params?.[param.name]))
+    // "Message" reads as "its message"; a name such as Slack keeps its capital.
+    .map(param => (/^Slack\b/.test(param.label) ? param.label : param.label.charAt(0).toLowerCase() + param.label.slice(1)))
+}
+
+const rows = computed(() => props.actions.map((action) => {
+  const { title, detail, mono } = actionDetail(action, workflowStore.actionConfigs)
+  const missing = missingParams(action)
+  return {
+    icon: getActionIcon(action.type),
+    title,
+    detail,
+    mono,
+    needs: missing.length ? `Not set up yet: it needs its ${missing.join(' and ')}.` : null,
+  }
+}))
 
 async function selectActionType(type: string) {
   const newAction: ActionConfig = {
@@ -201,10 +197,12 @@ async function selectActionType(type: string) {
 
   // Wait for the action to be added to the array before opening config dialog
   await nextTick()
+  addingAction.value = true
   editingAction.value = props.actions.length - 1
 }
 
 function editAction(index: number) {
+  addingAction.value = false
   editingAction.value = index
 }
 
@@ -218,61 +216,24 @@ function updateAction(index: number, action: ActionConfig) {
   updated[index] = action
   emit('update:actions', updated)
   editingAction.value = null
+  addingAction.value = false
 }
 
 function handleConfigClose() {
-  // A newly added action closed without its required parameters is removed again.
-  if (editingAction.value !== null) {
+  // A newly added action closed without its required parameters is removed again. One that
+  // was already there stays, and says what it lacks.
+  if (editingAction.value !== null && addingAction.value) {
     const action = props.actions[editingAction.value]
-    const spec = actionTypes.value.find(entry => entry.type === action?.type)
-    const incomplete = (spec?.params ?? []).some(
-      param => param.required && isParamMissing(action?.params[param.name]),
-    )
-    if (action && incomplete) {
+    if (action && missingParams(action).length) {
       removeAction(editingAction.value)
     }
   }
   editingAction.value = null
-}
-
-/** "Label: value" lines for the basic parameters that are set. */
-function summaryOf(action: ActionConfig): string[] {
-  const spec = actionTypes.value.find(entry => entry.type === action.type)
-  const lines: string[] = []
-  for (const param of spec?.params ?? []) {
-    const value = action.params?.[param.name]
-    if (param.advanced || isParamMissing(value)) continue
-    let shown: string
-    if (param.kind === 'config') {
-      shown = workflowStore.actionConfigs.find(config => config.id === value)?.name ?? String(value)
-    } else if (param.kind === 'boolean') {
-      shown = value ? 'yes' : 'no'
-    } else if (param.kind === 'select') {
-      shown = param.options?.find(option => option.value === value)?.label ?? String(value)
-    } else {
-      shown = truncate(String(value), 60)
-    }
-    lines.push(`${param.label}: ${shown}`)
-  }
-  return lines
+  addingAction.value = false
 }
 
 function getActionIcon(type: string) {
   return ACTION_ICONS[type] || Zap
-}
-
-function getActionLabel(type: string): string {
-  const catalog = actionTypes.value.find(a => a.type === type)
-  return catalog?.label || type
-}
-
-function getActionDescription(type: string): string {
-  const catalog = actionTypes.value.find(a => a.type === type)
-  return catalog?.description || ''
-}
-
-function truncate(text: string, length: number): string {
-  return text.length > length ? text.substring(0, length) + '...' : text
 }
 
 onMounted(async () => {

@@ -4,15 +4,15 @@
       :open="open"
       @update:open="(value) => { if (!value) $emit('close') }"
     >
-      <DialogContent class="max-w-2xl">
+      <DialogContent class="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Configure {{ spec?.label || action.type }}</DialogTitle>
+          <DialogTitle>{{ spec ? labelWords(spec.label) : action.type }}</DialogTitle>
           <DialogDescription>
-            {{ spec?.description || 'Set the parameters of this action' }}
+            {{ spec?.description || 'Set the parameters of this action.' }}
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4 py-4">
+        <div class="space-y-4">
           <WorkflowActionParamField
             v-for="param in basicParams"
             :key="param.name"
@@ -24,20 +24,28 @@
             @manage="managedConfigType = param.config_type || null"
           />
 
-          <details class="border border-border-subtle rounded-lg">
-            <summary class="p-3 cursor-pointer text-xs font-medium text-text-primary hover:bg-background-hover-subtle">
-              Advanced Options
+          <details class="group">
+            <summary class="flex cursor-pointer list-none items-center gap-1.5 text-sm text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                class="size-4 transition-transform duration-base group-open:rotate-90"
+                aria-hidden="true"
+              />
+              More options
             </summary>
-            <div class="p-3 border-t border-border-subtle space-y-3">
-              <div class="flex items-center justify-between">
+            <div class="mt-3 space-y-4 pl-[22px]">
+              <div class="flex items-start justify-between gap-3">
                 <div>
-                  <label class="text-xs font-medium text-text-primary">Continue on Failure</label>
-                  <p class="text-xs text-text-muted">
-                    Run the next action even if this one fails
+                  <label
+                    for="action-continue-on-failure"
+                    class="text-sm text-fg"
+                  >Run the next action if this one fails</label>
+                  <p class="text-xs text-fg-subtle">
+                    Off: a failure here stops the actions after it.
                   </p>
                 </div>
                 <Switch
-                  aria-label="Continue on Failure"
+                  id="action-continue-on-failure"
+                  aria-label="Run the next action if this one fails"
                   :model-value="localAction.continue_on_failure ?? true"
                   @update:model-value="localAction.continue_on_failure = $event"
                 />
@@ -55,29 +63,28 @@
             </div>
           </details>
 
+          <!-- Try it on one: send this action once, before the workflow sends it for real (rule 13). -->
           <div
             v-if="spec?.testable"
-            class="rounded-lg border border-border-subtle bg-background-base p-3 space-y-2"
+            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-sunken px-3.5 py-3"
           >
-            <div class="flex items-center justify-between gap-3">
-              <p class="text-xs text-text-muted">
-                Send this action once with a sample {{ triggerType || 'task.failed' }} event.
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                :disabled="!isValid || testing"
-                @click="sendTest"
-              >
-                <Send class="h-3.5 w-3.5 mr-1.5" />
-                {{ testing ? 'Sending...' : 'Send test' }}
-              </Button>
-            </div>
+            <p class="min-w-0 flex-1 text-sm text-fg-muted">
+              Send it once with a sample “{{ eventWords }}” event.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              :disabled="!isValid || testing"
+              @click="sendTest"
+            >
+              <Send />
+              {{ testing ? 'Sending…' : 'Send test' }}
+            </Button>
             <p
               v-if="testResult"
               role="status"
-              class="text-xs"
-              :class="testResult.ok ? 'text-status-success' : 'text-status-error'"
+              class="w-full text-sm"
+              :class="testResult.ok ? 'text-fg' : 'text-danger'"
             >
               {{ testResult.message }}
             </p>
@@ -86,16 +93,17 @@
 
         <DialogFooter>
           <Button
-            variant="outline"
+            variant="ghost"
             @click="$emit('close')"
           >
             Cancel
           </Button>
           <Button
+            variant="primary"
             :disabled="!isValid"
             @click="save"
           >
-            Save
+            {{ adding ? 'Add action' : 'Done' }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -113,7 +121,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Send } from 'lucide-vue-next'
+import { ChevronRight, Send } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
 import {
@@ -129,10 +137,13 @@ import WorkflowSlackConfigManager from '~/components/workflows/WorkflowSlackConf
 import type { ActionConfig, ActionParamMetadata } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
 import { isParamMissing, withDefaults } from '~/components/workflows/actionParams'
+import { labelWords, triggerWords } from '~/utils/workflowRules'
 
 const props = defineProps<{
   action: ActionConfig
   open: boolean
+  /** A new action: its button adds it; an existing one's says Done. */
+  adding?: boolean
   triggerType?: string
 }>()
 
@@ -143,6 +154,7 @@ const emit = defineEmits<{
 
 const workflowStore = useWorkflowsStore()
 const spec = computed(() => workflowStore.actionCatalog.find(entry => entry.type === props.action.type))
+const eventWords = computed(() => triggerWords(props.triggerType || 'task.failed', workflowStore.triggerCatalog))
 const params = computed<ActionParamMetadata[]>(() => spec.value?.params ?? [])
 const basicParams = computed(() => params.value.filter(param => !param.advanced))
 const advancedParams = computed(() => params.value.filter(param => param.advanced))
@@ -192,7 +204,7 @@ async function sendTest() {
     const status = result.result?.status_code ? ` (HTTP ${result.result.status_code})` : ''
     testResult.value = result.status === 'success'
       ? { ok: true, message: `Delivered${status}` }
-      : { ok: false, message: result.error_message || 'The test was not delivered' }
+      : { ok: false, message: result.error_message || 'It was not delivered.' }
   } catch (err) {
     testResult.value = { ok: false, message: err instanceof Error ? err.message : 'The test failed' }
   } finally {

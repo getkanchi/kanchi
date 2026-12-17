@@ -7,11 +7,11 @@
       <div>
         <label
           :for="inputId"
-          class="text-xs font-medium text-text-primary"
+          class="text-sm text-fg"
         >{{ param.label }}</label>
         <p
           v-if="param.help"
-          class="text-xs text-text-muted"
+          class="text-xs text-fg-subtle"
         >
           {{ param.help }}
         </p>
@@ -27,9 +27,12 @@
     <template v-else>
       <label
         :for="inputId"
-        class="text-xs font-medium text-text-secondary mb-1.5 block"
+        class="mb-1.5 block text-sm text-fg"
       >
-        {{ param.label }}{{ param.required ? ' *' : '' }}
+        {{ param.label }}<span
+          v-if="!param.required"
+          class="text-fg-subtle"
+        > (optional)</span>
       </label>
 
       <div
@@ -39,14 +42,14 @@
         <Select
           :id="inputId"
           :model-value="text"
-          class="w-full h-9 text-sm"
+          class="w-full"
           @update:model-value="emit('update:modelValue', String($event))"
         >
           <option
             disabled
             value=""
           >
-            Select configuration
+            {{ configs.length ? 'Choose one' : 'None yet: add one with Manage' }}
           </option>
           <option
             v-for="config in configs"
@@ -58,8 +61,6 @@
         </Select>
         <Button
           variant="outline"
-          size="xs"
-          class="h-9"
           @click="emit('manage')"
         >
           Manage
@@ -72,7 +73,7 @@
         :model-value="text"
         :placeholder="param.placeholder"
         :rows="4"
-        class="w-full font-mono text-xs"
+        class="w-full font-mono text-xs tracking-mono"
         @update:model-value="emit('update:modelValue', $event)"
       />
 
@@ -80,8 +81,7 @@
         v-else-if="param.kind === 'select'"
         :id="inputId"
         :model-value="text"
-        class="w-full h-8 text-xs"
-        size="sm"
+        class="w-full"
         @update:model-value="emit('update:modelValue', String($event))"
       >
         <option
@@ -117,7 +117,7 @@
 
       <p
         v-if="param.help"
-        class="text-xs text-text-muted mt-1"
+        class="mt-1 text-xs text-fg-subtle"
       >
         {{ param.help }}
       </p>

@@ -5,6 +5,7 @@ import {
   actionOutcomes,
   flowChips,
   limitsWords,
+  missingWords,
   namesWords,
   onWords,
   runMarks,
@@ -129,8 +130,37 @@ describe('one workflow', () => {
     }))).toEqual([
       'At most 6 runs an hour.',
       'Waits 5 min after a run before it runs again.',
-      'At most 1 run per 10 min for each root ID.',
+      'At most 1 run per 10 min for each task chain.',
       'Priority 200: workflows with a higher priority run first.',
     ])
+  })
+
+  it('counts runs per worker for a worker event when the breaker names no field, as the backend does', () => {
+    expect(limitsWords(workflow({
+      trigger: { type: 'worker.offline' },
+      circuit_breaker: { enabled: true, max_executions: 2, window_seconds: 3600 },
+    }))).toEqual(['At most 2 runs per 1 h for each worker.'])
+  })
+})
+
+describe('missingWords', () => {
+  const draft = { name: '', enabled: true, trigger: { type: '' }, conditions: null, actions: [] }
+
+  it('lists what a new workflow still needs, in the order of the form', () => {
+    expect(missingWords(draft)).toEqual(['A name', 'The event that sets it off', 'An action'])
+  })
+
+  it('counts conditions without a value, which would never match', () => {
+    expect(missingWords({
+      ...draft,
+      name: 'Alert',
+      trigger: { type: 'task.failed' },
+      conditions: { operator: 'AND', conditions: [
+        { field: 'task_name', operator: 'equals', value: ' ' },
+        { field: 'queue', operator: 'in', value: [] },
+        { field: 'exception_type', operator: 'equals', value: 'TimeoutError' },
+      ] },
+      actions: [{ type: 'task.retry', params: {} }],
+    })).toEqual(['Values for 2 conditions'])
   })
 })

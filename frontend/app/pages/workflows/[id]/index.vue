@@ -20,13 +20,11 @@ import {
 import StatusIcon from '~/components/StatusIcon.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import WorkflowRuns from '~/components/workflows/WorkflowRuns.vue'
+import WorkflowDefinitionList from '~/components/workflows/WorkflowDefinitionList.vue'
 import type { WorkflowExecutionRecord } from '~/types/workflow'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
-import { formatFullTime, formatShortTime } from '~/utils/taskFormat'
+import { formatShortTime } from '~/utils/taskFormat'
 import {
-  actionDetail,
-  conditionFullWords,
-  limitsWords,
   triggerWords,
   workflowState,
 } from '~/utils/workflowRules'
@@ -88,11 +86,6 @@ useIntervalFn(() => {
 
 const openRun = computed(() => Number(route.query.run) || null)
 
-/** Long dotted or snake_case names wrap after a dot or an underscore, never inside a word. */
-function breakable(text: string) {
-  return text.split(/(?<=[._])/)
-}
-
 const state = computed(() => (workflow.value ? workflowState(workflow.value, runs.value) : null))
 const latest = computed(() => runs.value[0] ?? null)
 
@@ -119,21 +112,6 @@ const line = computed(() => {
     return { tone: 'quiet' as const, title: 'Its last run was skipped', why: `${latest.value!.status === 'rate_limited' ? 'It had reached its hourly limit' : 'Its circuit breaker was open'} at ${formatShortTime(s.at)}. It has run ${times}.` }
   }
   return { tone: 'calm' as const, title: 'Its last run went through', proof: `It ran at ${formatShortTime(s.at)}, and has run ${times}.` }
-})
-
-const definition = computed(() => {
-  const w = workflow.value
-  if (!w) return null
-  const conditions = w.conditions?.conditions ?? []
-  return {
-    when: triggerWords(w.trigger.type, store.triggerCatalog),
-    joiner: w.conditions?.operator === 'OR' ? 'Any of these' : 'All of these',
-    conditions: conditions.map(conditionFullWords),
-    actions: w.actions.map(action => actionDetail(action, store.actionConfigs)),
-    limits: limitsWords(w),
-    created: w.created_at ? formatFullTime(w.created_at) : null,
-    changed: w.updated_at && w.updated_at !== w.created_at ? formatFullTime(w.updated_at) : null,
-  }
 })
 
 async function toggle() {
@@ -322,7 +300,6 @@ async function remove() {
       <div class="mt-2 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <!-- What it does, in words: the definition a developer checks against what happened. -->
         <section
-          v-if="definition"
           aria-labelledby="workflow-definition"
           class="lg:order-2"
         >
@@ -332,90 +309,7 @@ async function remove() {
           >
             What it does
           </h2>
-          <dl class="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-3 text-sm">
-            <dt class="text-fg-subtle">
-              When
-            </dt>
-            <dd class="text-fg">
-              {{ definition.when }}
-            </dd>
-            <template v-if="definition.conditions.length">
-              <dt class="text-fg-subtle">
-                If
-              </dt>
-              <dd class="min-w-0">
-                <span
-                  v-if="definition.conditions.length > 1"
-                  class="mb-1 block text-fg-subtle"
-                >{{ definition.joiner }}:</span>
-                <ul class="space-y-1">
-                  <li
-                    v-for="(condition, i) in definition.conditions"
-                    :key="i"
-                    class="break-words text-fg-muted"
-                  >
-                    <template
-                      v-for="(part, j) in breakable(condition)"
-                      :key="j"
-                    >
-                      {{ part }}<wbr>
-                    </template>
-                  </li>
-                </ul>
-              </dd>
-            </template>
-            <dt class="text-fg-subtle">
-              Then
-            </dt>
-            <dd class="min-w-0">
-              <ol class="space-y-2">
-                <li
-                  v-for="(action, i) in definition.actions"
-                  :key="i"
-                >
-                  <span class="text-fg">{{ action.title }}</span>
-                  <span
-                    v-if="action.detail"
-                    class="mt-0.5 block break-words text-fg-muted"
-                    :class="action.mono && 'font-mono text-xs tracking-mono'"
-                  >{{ action.detail }}</span>
-                </li>
-              </ol>
-            </dd>
-            <dt class="text-fg-subtle">
-              Limits
-            </dt>
-            <dd class="min-w-0 text-fg-muted">
-              <ul
-                v-if="definition.limits.length"
-                class="space-y-1"
-              >
-                <li
-                  v-for="(limit, i) in definition.limits"
-                  :key="i"
-                >
-                  {{ limit }}
-                </li>
-              </ul>
-              <span v-else>None: it runs on every matching event.</span>
-            </dd>
-            <template v-if="definition.created">
-              <dt class="text-fg-subtle">
-                Made
-              </dt>
-              <dd class="tabular-nums text-fg-muted">
-                {{ definition.created }}
-              </dd>
-            </template>
-            <template v-if="definition.changed">
-              <dt class="text-fg-subtle">
-                Changed
-              </dt>
-              <dd class="tabular-nums text-fg-muted">
-                {{ definition.changed }}
-              </dd>
-            </template>
-          </dl>
+          <WorkflowDefinitionList :workflow="workflow" />
         </section>
 
         <section

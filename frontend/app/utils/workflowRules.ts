@@ -9,11 +9,15 @@ import { splitModule } from '~/utils/taskFormat'
 
 // ==================== The flow: trigger → conditions → actions ====================
 
-/** "task.failed" → "Task failed": the catalog's label in sentence case, or the type spelled out. */
-export function triggerWords(type: string, catalog: TriggerMetadata[] = []): string {
-  const label = catalog.find(t => t.type === type)?.label ?? type.replace(/[._]/g, ' ')
+/** "Task Failed" → "Task failed", "Slack Notification" → "Slack notification". */
+export function labelWords(label: string): string {
   const lower = label.toLowerCase()
   return lower.charAt(0).toUpperCase() + lower.slice(1)
+}
+
+/** "task.failed" → "Task failed": the catalog's label in sentence case, or the type spelled out. */
+export function triggerWords(type: string, catalog: TriggerMetadata[] = []): string {
+  return labelWords(catalog.find(t => t.type === type)?.label ?? type.replace(/[._]/g, ' '))
 }
 
 const FIELD_WORDS: Record<string, string> = {
@@ -237,7 +241,8 @@ export function conditionFullWords(condition: Condition): string {
   const field = FIELD_WORDS[condition.field] ?? condition.field.replace(/_/g, ' ')
   const operator = OPERATOR_WORDS[condition.operator] ?? condition.operator.replace(/_/g, ' ')
   const value = Array.isArray(condition.value) ? condition.value.join(', ') : String(condition.value ?? '')
-  return `${field} ${operator} ${value}`
+  // While a condition is being written its value may still be empty.
+  return `${field} ${operator} ${value.trim() === '' ? '…' : value}`
 }
 
 /** What an action does, and the detail a developer checks: the message it posts, the retry's bound. */
@@ -254,18 +259,75 @@ export function actionDetail(
   return { title, detail: null, mono: false }
 }
 
+/** What the circuit breaker counts runs for, in words. */
+export const BREAKER_WORDS: Record<string, string> = {
+  root_id: 'task chain',
+  task_id: 'task',
+  task_name: 'task name',
+  hostname: 'worker',
+  worker_name: 'worker',
+  queue: 'queue',
+  routing_key: 'routing key',
+}
+
+/**
+ * The field the circuit breaker counts by. Unset, the backend uses the task chain (root_id) for
+ * task events and the worker (hostname) for worker events (WorkflowService._circuit_candidate_fields).
+ */
+export function breakerField(contextField: string | null | undefined, triggerType: string | undefined): string {
+  if (contextField) return contextField
+  return triggerType?.startsWith('worker.') ? 'hostname' : 'root_id'
+}
+
+/** The parts of a workflow its limits are read from: a saved one or one being written. */
+export type LimitsLike = Pick<WorkflowDefinition, 'max_executions_per_hour' | 'circuit_breaker'>
+  & { cooldown_seconds?: number, priority?: number, trigger?: { type: string } }
+
 /** The limits a developer set, in words; none set says so. The default priority (100) is not a limit. */
-export function limitsWords(workflow: WorkflowDefinition): string[] {
+export function limitsWords(workflow: LimitsLike): string[] {
   const words: string[] = []
   if (workflow.max_executions_per_hour) words.push(`At most ${workflow.max_executions_per_hour} ${workflow.max_executions_per_hour === 1 ? 'run' : 'runs'} an hour.`)
   if (workflow.cooldown_seconds) words.push(`Waits ${seconds(workflow.cooldown_seconds)} after a run before it runs again.`)
   const breaker = workflow.circuit_breaker
   if (breaker?.enabled) {
-    const per = FIELD_WORDS[breaker.context_field || 'root_id'] ?? breaker.context_field
+    const field = breakerField(breaker.context_field, workflow.trigger?.type)
+    const per = BREAKER_WORDS[field] ?? field.replace(/_/g, ' ')
     words.push(`At most ${breaker.max_executions} ${breaker.max_executions === 1 ? 'run' : 'runs'} per ${seconds(breaker.window_seconds)} for each ${per}.`)
   }
-  if (workflow.priority !== 100) words.push(`Priority ${workflow.priority}: workflows with a higher priority run first.`)
+  if (workflow.priority !== undefined && workflow.priority !== 100) words.push(`Priority ${workflow.priority}: workflows with a higher priority run first.`)
   return words
+}
+
+/** A workflow being written: what the editor holds before it is saved. */
+export interface WorkflowDraft {
+  name: string
+  description?: string
+  enabled: boolean
+  trigger: { type: string, config?: Record<string, unknown> }
+  conditions?: WorkflowDefinition['conditions']
+  actions: WorkflowDefinition['actions']
+  priority?: number
+  max_executions_per_hour?: number
+  cooldown_seconds?: number
+  circuit_breaker?: WorkflowDefinition['circuit_breaker']
+}
+
+/**
+ * What a draft still needs before Kanchi can save it, in words, in the order of the form. A
+ * condition without a value is listed too: "name is (nothing)" never matches, so the workflow
+ * would never run.
+ */
+export function missingWords(draft: WorkflowDraft): string[] {
+  const missing: string[] = []
+  if (!draft.name.trim()) missing.push('A name')
+  if (!draft.trigger.type) missing.push('The event that sets it off')
+  const empty = (draft.conditions?.conditions ?? []).filter((c) => {
+    const value = Array.isArray(c.value) ? c.value.join('') : String(c.value ?? '')
+    return value.trim() === ''
+  }).length
+  if (empty) missing.push(empty === 1 ? 'A value for its condition' : `Values for ${empty} conditions`)
+  if (!draft.actions.length) missing.push('An action')
+  return missing
 }
 
 const EVENT_WORDS: Record<string, string> = {

@@ -24,9 +24,9 @@ for (const action of [
     const original = isRetry ? '10' : '#original'
     const changed = isRetry ? '50' : '#changed'
     async function open() {
-      await page.getByRole('button', { name: 'Configure action 1', exact: true }).click()
-      // The Slack channel is an advanced option.
-      if (!isRetry) await dialog.getByText('Advanced Options', { exact: true }).click()
+      await page.getByRole('button', { name: 'Change action 1', exact: true }).click()
+      // The Slack channel is one of the more options.
+      if (!isRetry) await dialog.getByText('More options', { exact: true }).click()
     }
 
     await open()
@@ -35,13 +35,13 @@ for (const action of [
     await open()
     await expect(field).toHaveValue(original)
     await field.fill(changed)
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click()
     await open()
     await expect(field).toHaveValue(changed)
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
 
     const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/workflows/test'))
-    await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
     // Saving also fills the declared defaults of parameters that were not set.
     expect((await saved).postDataJSON().actions[0].params).toEqual(isRetry
       ? { delay_seconds: 50, max_retries: 10 }
