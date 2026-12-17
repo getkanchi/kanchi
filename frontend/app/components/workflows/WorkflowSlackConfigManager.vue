@@ -5,15 +5,15 @@
   >
     <SheetContent
       side="right"
-      class="w-[640px] max-w-[95vw] border-l border-border-subtle bg-background-base p-0"
+      class="w-[560px] max-w-[95vw] bg-surface p-0"
     >
       <div class="flex h-full flex-col">
-        <SheetHeader class="border-b border-border-subtle px-6 py-5 bg-background-surface">
+        <SheetHeader class="border-b border-line-subtle px-5 py-4">
           <div class="flex items-start justify-between gap-3">
             <div class="space-y-1">
-              <SheetTitle>Slack Webhooks</SheetTitle>
+              <SheetTitle>Slack webhooks</SheetTitle>
               <SheetDescription>
-                Manage reusable Slack webhook destinations for your workflows.
+                {{ enableSelection ? 'Use picks one for this action. Changes here apply to every workflow that posts through it.' : 'Changes here apply to every workflow that posts through it.' }}
               </SheetDescription>
             </div>
             <SheetClose as-child>
@@ -21,14 +21,14 @@
                 variant="ghost"
                 size="icon"
               >
-                <X class="h-4 w-4" />
+                <X />
                 <span class="sr-only">Close</span>
               </Button>
             </SheetClose>
           </div>
         </SheetHeader>
 
-        <div class="flex-1 overflow-y-auto px-6 py-6">
+        <div class="flex-1 overflow-y-auto px-5 py-5">
           <WorkflowSlackConfigPanel
             :active="open"
             :enable-selection="enableSelection"
