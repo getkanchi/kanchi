@@ -593,6 +593,10 @@ class TaskRegistryStats(BaseModel):
     pending: int = 0
     retried: int = 0
     avg_runtime: float | None = None
+    # The 95th percentile runtime of the runs that succeeded in the window (nearest rank), and
+    # how many such runs there were: the run page's "Usual runtime".
+    runtime_p95: float | None = None
+    runtime_runs: int = 0
     last_execution: datetime | None = None
 
     class Config:

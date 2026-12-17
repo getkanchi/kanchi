@@ -49,9 +49,13 @@ test('a row opens its run beside the list; Escape closes it', async ({ page, bas
   await page.getByRole('cell', { name: 'billing.tasks.charge', exact: true }).click()
   const panel = page.getByTestId('task-run-panel')
   await expect(panel.getByRole('heading', { name: 'charge' })).toBeVisible()
-  await expect(panel).toContainText('GatewayTimeout: upstream took 30 s')
+  await expect(panel.getByTestId('run-error')).toContainText('GatewayTimeout')
+  await expect(panel.getByTestId('run-error')).toContainText('upstream took 30 s')
   await expect(panel.getByRole('button', { name: 'Rerun' })).toBeVisible()
-  await expect(panel.getByRole('link', { name: 'Open run page' })).toHaveAttribute('href', /\/tasks\/t-1$/)
+  // The design's run panel: no tabs, no Details list, no link out.
+  await expect(panel.getByRole('tab')).toHaveCount(0)
+  await expect(panel.getByText('Details', { exact: true })).toHaveCount(0)
+  await expect(panel.getByText('Every run of this task')).toBeVisible()
 
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
@@ -70,4 +74,30 @@ test('the status buttons filter the list and keep the filter in the URL', async 
   await expect(status.getByRole('button', { name: 'Failed' })).toHaveAttribute('aria-pressed', 'true')
   await status.getByRole('button', { name: 'All' }).click()
   await expect(page).not.toHaveURL(/filters=/)
+})
+
+test('a failed run is resolved from its panel, and says who resolved it', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const calls: string[] = []
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': {
+      data: [taskEvent('t-1', { task_name: 'billing.tasks.charge', event_type: 'task-failed', exception: 'GatewayTimeout()' })],
+      pagination: { page: 0, limit: 10, total: 1, total_pages: 1, has_next: false, has_prev: false },
+    },
+    '/api/tasks/t-1/resolve': async (route) => {
+      calls.push(route.request().method())
+      const resolved = route.request().method() === 'POST'
+      await route.fulfill({ json: { task_id: 't-1', resolved, resolved_by: resolved ? 'ops' : null, resolved_at: resolved ? new Date().toISOString() : null } })
+    },
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/`)
+  await socket.connected()
+
+  await page.getByRole('cell', { name: 'billing.tasks.charge', exact: true }).click()
+  const panel = page.getByTestId('task-run-panel')
+  await panel.getByRole('button', { name: 'Resolve' }).click()
+  await expect(panel.getByTestId('run-history')).toContainText(/Resolved by ops at \d\d:\d\d:\d\d\./)
+  await expect(panel.getByRole('button', { name: 'Resolve' })).toHaveCount(0)
+  expect(calls).toEqual(['POST'])
 })

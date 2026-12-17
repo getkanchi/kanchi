@@ -30,7 +30,7 @@ test('a network failure is not called "Task not found"', async ({ page, baseURL 
 
   api.set(`/api/events/${ID}`, [taskEvent(ID, { task_name: 'billing.capture' })])
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('heading', { name: 'billing.capture' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'capture' })).toBeVisible()
 })
 
 test('a rejected request says so', async ({ page, baseURL }) => {
@@ -52,15 +52,17 @@ test('the page follows live events for its task', async ({ page, baseURL }) => {
   const socket = await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
   await socket.connected()
-  await expect(page.getByRole('heading', { name: 'billing.capture' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'capture' })).toBeVisible()
   await expect(page.getByText('Running').first()).toBeVisible()
 
   socket.send(taskEvent('someone-else', { event_type: 'task-failed' }))
   socket.send(taskEvent(ID, { task_name: 'billing.capture', event_type: 'task-failed', timestamp: new Date().toISOString(), exception: 'GatewayTimeout()' }))
   await expect(page.getByText('Failed').first()).toBeVisible()
-  const events = page.getByRole('region', { name: 'Events' })
-  await expect(events.getByText('Failed', { exact: true })).toBeVisible()
-  await expect(events.getByText('Started', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('run-error')).toContainText('GatewayTimeout')
+  // Its timeline is drawn from the events it has now: started, then failed.
+  const timeline = page.getByTestId('run-timeline')
+  await expect(timeline).toContainText('Run')
+  await expect(timeline).toContainText('1.20 s')
 })
 
 test('a failed task without progress events shows no Progress card', async ({ page, baseURL }) => {
@@ -70,7 +72,7 @@ test('a failed task without progress events shows no Progress card', async ({ pa
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
-  await expect(page.getByRole('heading', { name: 'Details' })).toBeVisible()
+  await expect(page.getByText('Every run of this task')).toBeVisible()
   await expect(page.getByTestId('task-progress')).toHaveCount(0)
   await expect(page.getByText('Awaiting first progress update')).toHaveCount(0)
 })
@@ -91,7 +93,7 @@ test('a task that reports progress shows the Progress card', async ({ page, base
   await expect(page.getByTestId('task-progress')).toContainText('Importing rows')
 })
 
-test('typed arguments read as values, and a rerun with an unknown queue says what will route it', async ({ page, baseURL }) => {
+test('typed arguments read as the Python that builds them, and a rerun with an unknown queue says what will route it', async ({ page, baseURL }) => {
   const args = [
     { __type__: 'datetime', __value__: '2024-01-02T03:04:05+00:00' },
     { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'unreadable', original: '<Order object at 0x10>', message: 'Kanchi could not rebuild this value.' },
@@ -115,10 +117,9 @@ test('typed arguments read as values, and a rerun with an unknown queue says wha
   await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
 
-  await expect(page.getByText('2024-01-02T03:04:05+00:00').first()).toBeVisible()
-  await expect(page.getByTestId('typed-value-type').first()).toHaveText('datetime')
-  await expect(page.getByTestId('payload-placeholder').first()).toHaveText('not readable')
-  const argsCard = page.getByRole('region', { name: 'Arguments' })
+  const argsCard = page.getByTestId('run-arguments')
+  await expect(argsCard).toContainText('[0] datetime.datetime.fromisoformat(\'2024-01-02T03:04:05+00:00\')')
+  await expect(argsCard).toContainText('[1] <Order object at 0x10>')
   await expect(argsCard).not.toContainText('__type__')
 
   await page.getByRole('button', { name: 'Rerun' }).first().click()

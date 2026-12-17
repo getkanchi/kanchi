@@ -1415,6 +1415,13 @@ export interface TaskRegistryStats {
   retried: number;
   /** Avg Runtime */
   avg_runtime: number | null;
+  /** Runtime P95 */
+  runtime_p95: number | null;
+  /**
+   * Runtime Runs
+   * @default 0
+   */
+  runtime_runs: number;
   /** Last Execution */
   last_execution: string | null;
 }

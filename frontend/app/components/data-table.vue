@@ -22,7 +22,7 @@ import { Select } from '~/components/common'
 import SearchInput from '~/components/SearchInput.vue'
 import TimeRangeFilter from '~/components/TimeRangeFilter.vue'
 import TaskStatus from '~/components/TaskStatus.vue'
-import TaskRunPanel from '~/components/tasks/TaskRunPanel.vue'
+import RunDetail from '~/components/tasks/RunDetail.vue'
 import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vue'
 import TaskActionActivityButton from '~/components/tasks/TaskActionActivityButton.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
@@ -684,13 +684,14 @@ const nf = (n: number) => n.toLocaleString('en-US')
       <!-- The run, beside the list on wide screens. -->
       <aside
         v-if="split && selected"
-        class="sticky top-0 max-h-[calc(100dvh-16px)] min-w-0 self-start overflow-y-auto border-l border-line-subtle"
+        class="sticky top-0 h-[calc(100dvh-16px)] min-w-0 self-start overflow-hidden border-l border-line-subtle"
         aria-label="Task detail"
       >
-        <TaskRunPanel
+        <RunDetail
           :task="selected"
           @close="selectedId = null"
           @rerun="openSingleRerun"
+          @open="id => selectedId = id"
         />
       </aside>
     </div>
@@ -698,15 +699,16 @@ const nf = (n: number) => n.toLocaleString('en-US')
 
   <!-- On narrower screens the run slides over the page. -->
   <Sheet v-model:open="sheetOpen">
-    <SheetContent class="w-full max-w-[452px] overflow-y-auto p-0 [&>button.absolute]:hidden">
+    <SheetContent class="flex w-full max-w-[452px] flex-col overflow-hidden p-0 [&>button.absolute]:hidden">
       <SheetTitle class="sr-only">
         Task run
       </SheetTitle>
-      <TaskRunPanel
+      <RunDetail
         v-if="selected"
         :task="selected"
         @close="selectedId = null"
         @rerun="openSingleRerun"
+        @open="id => selectedId = id"
       />
     </SheetContent>
   </Sheet>

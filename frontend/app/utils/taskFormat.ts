@@ -48,11 +48,13 @@ export function splitModule(name: string | null | undefined): { module: string, 
   return { module: full.slice(0, cut), short: full.slice(cut + 1) }
 }
 
-/** "340 ms", "3.04 s", "2 min 5 s", "1 h 4 min"; empty when not known. */
+/** The design's durations: "340 ms", "3.04 s", "2m 05s", "1h 04m"; empty when not known. */
 export function formatRuntime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return ''
   if (seconds < 1) return `${Math.round(seconds * 1000)} ms`
   if (seconds < 60) return `${seconds.toFixed(2)} s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`
-  return `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`
+  const whole = Math.round(seconds)
+  if (whole < 3600) return `${Math.floor(whole / 60)}m ${pad(whole % 60)}s`
+  const minutes = Math.round(seconds / 60)
+  return `${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`
 }
