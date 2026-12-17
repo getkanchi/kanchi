@@ -947,7 +947,7 @@ class FailingTaskOverview(BaseModel):
     latest_task_id: str
     exception: str | None = None
     buckets: list[int]
-    # Failures only, with history: when the latest stretch of buckets holding more failures
+    # Failures beyond their record only: when the latest stretch of buckets holding more failures
     # than around this time on any earlier day began, and how many failed since then.
     unusual_since: datetime | None = None
     count_since: int | None = None

@@ -199,9 +199,11 @@ class TestFailingTasks(OverviewTestCase):
                     state="task-failed",
                     name="tasks.rare",
                 )
+        # usual fails twice now, at another minute than on earlier days: that minute alone is
+        # beyond its record, the hour is not, so the task is usual and has no "since".
         for n in range(2):
             self.run_task(
-                f"u-now-{n}", NOW - timedelta(minutes=20), state="task-failed", name="tasks.usual"
+                f"u-now-{n}", NOW - timedelta(minutes=50), state="task-failed", name="tasks.usual"
             )
         for n in range(5):
             self.run_task(

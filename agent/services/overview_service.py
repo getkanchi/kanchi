@@ -529,7 +529,8 @@ class OverviewService:
         result: list[FailingTaskOverview] = []
         for _, _, kind, name, runs, record in candidates[:FAILING_TASK_LIMIT]:
             since: tuple[datetime, int] | None = None
-            if record is not None and runs.buckets is not None:
+            # Only a task beyond its record is unusual; a usual one has no "since".
+            if record is not None and runs.count > record and runs.buckets is not None:
                 days = history.get(name, [[0] * buckets for _ in earlier])
                 since = _unusual_since(runs.buckets, days, current.start, bucket_seconds)
             latest = self._latest(name, current, orphaned=kind == "orphaned")
