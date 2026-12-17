@@ -4,6 +4,7 @@
  * types where the backend models are shared.
  */
 import type { StepDefinition, TaskActionDetail, TaskEvent, TaskProgressEvent } from '~/services/apiClient'
+import type { WorkflowExecutionRecord } from '~/types/workflow'
 
 /** A worker event as the backend broadcasts it (agent/models.py WorkerEvent). */
 export interface WorkerEvent {
@@ -31,6 +32,9 @@ export interface TaskStepsEvent {
 /** A task action's full current state (TaskActionWebSocketEvent). */
 export type TaskActionEvent = TaskActionDetail & { event_type: 'kanchi-task-action' }
 
+/** A workflow run's full current state (WorkflowRunWebSocketEvent). */
+export type WorkflowRunEvent = WorkflowExecutionRecord & { event_type: 'kanchi-workflow-run' }
+
 /** The event messages, recognised by `event_type`. */
 export type LiveEvent
   = | { kind: 'task', event: TaskEvent }
@@ -38,6 +42,7 @@ export type LiveEvent
     | { kind: 'progress', event: TaskProgressEvent }
     | { kind: 'steps', event: TaskStepsEvent }
     | { kind: 'action', event: TaskActionEvent }
+    | { kind: 'workflowRun', event: WorkflowRunEvent }
 
 /** The environment the server filters by (null: no filtering). */
 export interface LiveEnvironment {
@@ -55,5 +60,6 @@ export function classifyEvent(message: unknown): LiveEvent | null {
   if (eventType === 'kanchi-task-progress') return { kind: 'progress', event: message as TaskProgressEvent }
   if (eventType === 'kanchi-task-steps') return { kind: 'steps', event: message as TaskStepsEvent }
   if (eventType === 'kanchi-task-action') return { kind: 'action', event: message as TaskActionEvent }
+  if (eventType === 'kanchi-workflow-run') return { kind: 'workflowRun', event: message as WorkflowRunEvent }
   return null
 }

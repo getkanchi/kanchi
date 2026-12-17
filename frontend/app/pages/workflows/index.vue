@@ -4,8 +4,7 @@
  * latest runs went. The switch turns one on or off; the row opens it, where it is edited or
  * deleted. Opens with one sentence on whether the workflows ran as they should (rule 20).
  */
-import { computed, onMounted, ref } from 'vue'
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
@@ -19,12 +18,10 @@ import { failedLastRun, flowChips, lastRunAt, runLink, runMarks } from '~/utils/
 
 /** From this many workflows on, a list no longer fits a screen and a filter earns its place. */
 const SEARCH_FROM = 10
-/** Runs happen in the background; the list catches up this often while the tab is visible. */
-const REFRESH_MS = 30_000
 
 const store = useWorkflowsStore()
 const notifications = useNotificationsStore()
-const visibility = useDocumentVisibility()
+const wsStore = useWebSocketStore()
 
 const loaded = ref(false)
 const loadError = ref<RequestErrorInfo | null>(null)
@@ -50,9 +47,12 @@ onMounted(() => {
   store.fetchWorkflowMetadata().catch(() => {})
   store.fetchActionConfigs().catch(() => {})
 })
-useIntervalFn(() => {
-  if (visibility.value === 'visible' && loaded.value) load()
-}, REFRESH_MS)
+// Runs arrive on the WebSocket as they are recorded (the store merges them into each workflow's
+// marks). After a reconnect or a resync some may have been missed, so the list is fetched again.
+const stopLoad = wsStore.onLoad(() => {
+  if (loaded.value) return load()
+})
+onUnmounted(stopLoad)
 
 const workflows = computed(() => store.workflows)
 

@@ -3,11 +3,14 @@ import type { WorkflowDefinition } from '~/types/workflow'
 import type { WorkflowRunMark } from '~/services/apiClient'
 import {
   actionOutcomes,
+  failedCountWords,
+  failedLastRun,
   flowChips,
   limitsWords,
   missingWords,
   namesWords,
   onWords,
+  runLink,
   runMarks,
   triggeredWords,
   workflowHeadline,
@@ -104,6 +107,18 @@ describe('one workflow', () => {
     expect(workflowState(workflow(), [run(3, 'failed'), run(2, 'completed'), run(1, 'failed')]))
       .toMatchObject({ kind: 'failed', failed: 2, of: 3, run: { id: 3 } })
     expect(workflowState(workflow({ execution_count: 7 }), [run(3, 'completed')])).toMatchObject({ kind: 'ok', count: 7 })
+  })
+
+  it('reads the latest finished run: a run still going has no outcome yet', () => {
+    const going = [run(4, 'running'), run(3, 'failed'), run(2, 'completed')]
+    expect(workflowState(workflow(), going)).toMatchObject({ kind: 'failed', failed: 1, of: 2, run: { id: 3 } })
+    expect(workflowState(workflow({ execution_count: 2 }), [run(4, 'running'), run(3, 'completed')])).toMatchObject({ kind: 'ok', count: 2 })
+    // On the list too: a failing workflow stays red, and Show the run opens the failed one.
+    const failing = workflow({ recent_runs: going })
+    expect(failedLastRun(failing)).toBe(true)
+    expect(runLink(failing)).toEqual({ path: '/workflows/w1', query: { run: '3' } })
+    expect(failedCountWords(failing)).toBe('It failed 1 of its last 2 runs.')
+    expect(failedLastRun(workflow({ recent_runs: [run(5, 'completed'), ...going] }))).toBe(false)
   })
 
   it('reads a run: what set it off and what each action did', () => {

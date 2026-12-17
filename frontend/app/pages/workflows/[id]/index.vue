@@ -4,8 +4,7 @@
  * if, then, limits), and its runs. `?run=<id>` opens that run, which is where "Show the run" on
  * the list lands. On, off, Edit and Delete are here; the list only switches.
  */
-import { computed, onMounted, ref, watch } from 'vue'
-import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronLeft } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
@@ -25,19 +24,20 @@ import type { WorkflowExecutionRecord } from '~/types/workflow'
 import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import { formatShortTime } from '~/utils/taskFormat'
 import {
+  finishedRuns,
   triggerWords,
   workflowState,
 } from '~/utils/workflowRules'
+import { mergeRuns, runIsFinished } from '~/utils/workflowRuns'
 
 /** Runs shown; older ones are in the database until retention removes them. */
 const RUNS_SHOWN = 50
-const REFRESH_MS = 30_000
 
 const route = useRoute()
 const router = useRouter()
 const store = useWorkflowsStore()
 const notifications = useNotificationsStore()
-const visibility = useDocumentVisibility()
+const wsStore = useWebSocketStore()
 
 const id = computed(() => String(route.params.id))
 const workflow = computed(() => (store.currentWorkflow?.id === id.value ? store.currentWorkflow : null))
@@ -51,11 +51,16 @@ const toggling = ref(false)
 const askDelete = ref(false)
 const deleting = ref(false)
 
+// Runs that arrive while the page fetches go on top of the answer, which may predate them.
+let arrivedDuringLoad: WorkflowExecutionRecord[] | null = null
+
 async function load() {
+  const arrived: WorkflowExecutionRecord[] = []
+  arrivedDuringLoad = arrived
   try {
     await store.fetchWorkflow(id.value)
     await store.fetchWorkflowExecutions(id.value, { limit: RUNS_SHOWN })
-    runs.value = store.executions
+    runs.value = mergeRuns(store.executions, arrived.filter(run => run.workflow_id === id.value), RUNS_SHOWN)
     runsLoaded.value = true
     loadError.value = null
     notFound.value = false
@@ -65,6 +70,7 @@ async function load() {
     notFound.value = info.status === 404
     loadError.value = notFound.value ? null : info
   } finally {
+    if (arrivedDuringLoad === arrived) arrivedDuringLoad = null
     loaded.value = true
   }
 }
@@ -80,14 +86,35 @@ watch(id, () => {
   runs.value = []
   load()
 })
-useIntervalFn(() => {
-  if (visibility.value === 'visible' && loaded.value && !notFound.value) load()
-}, REFRESH_MS)
+// Runs arrive on the WebSocket as they are recorded. A finished run changes the workflow's
+// counts ("It has run 12 times"), so the workflow is read again, at most once a second. After a
+// reconnect or a resync some runs may have been missed, so everything is fetched again.
+let countsRefresh: ReturnType<typeof setTimeout> | null = null
+const stopRuns = store.onRuns((incoming) => {
+  const mine = incoming.filter(run => run.workflow_id === id.value)
+  if (!mine.length) return
+  arrivedDuringLoad?.push(...mine)
+  runs.value = mergeRuns(runs.value, mine, RUNS_SHOWN)
+  if (countsRefresh === null && mine.some(runIsFinished)) {
+    countsRefresh = setTimeout(() => {
+      countsRefresh = null
+      store.fetchWorkflow(id.value).catch(() => {})
+    }, 1_000)
+  }
+})
+const stopLoad = wsStore.onLoad(() => {
+  if (loaded.value && !notFound.value) return load()
+})
+onUnmounted(() => {
+  stopRuns()
+  stopLoad()
+  if (countsRefresh !== null) clearTimeout(countsRefresh)
+})
 
 const openRun = computed(() => Number(route.query.run) || null)
 
 const state = computed(() => (workflow.value ? workflowState(workflow.value, runs.value) : null))
-const latest = computed(() => runs.value[0] ?? null)
+const latest = computed(() => finishedRuns(runs.value)[0] ?? null)
 
 const line = computed(() => {
   const s = state.value

@@ -11,6 +11,7 @@ import type { WorkflowDefinition, WorkflowExecutionRecord } from '~/types/workfl
 import type { TaskStatusKey } from '~/composables/useTaskStatus'
 import { splitModule } from '~/utils/taskFormat'
 import { actionOutcomes, triggeredWords } from '~/utils/workflowRules'
+import { runIsFinished } from '~/utils/workflowRuns'
 
 const props = defineProps<{
   workflow: WorkflowDefinition
@@ -65,9 +66,13 @@ const rows = computed(() => props.runs.map((run) => {
   const defined = (run.workflow_snapshot?.actions as WorkflowDefinition['actions'] | undefined) ?? props.workflow.actions
   const outcomes = actionOutcomes(run.actions_executed, defined, store.actionConfigs)
   const event = run.trigger_event ?? {}
-  const skipped = run.status === 'rate_limited'
+  // A run still going has done nothing yet that Kanchi knows of: its actions are recorded
+  // when it ends, and the run arrives again then.
+  const plain = run.status === 'rate_limited'
     ? 'Skipped: it reached its hourly limit.'
-    : run.status === 'circuit_open' ? 'Skipped: its circuit breaker was open.' : null
+    : run.status === 'circuit_open'
+      ? 'Skipped: its circuit breaker was open.'
+      : runIsFinished(run) ? null : 'Running its actions now.'
   const facts: Array<{ label: string, value: string, to?: string, mono?: boolean, parts?: string[] }> = []
   if (typeof event.task_id === 'string' && event.task_id) {
     const name = typeof event.task_name === 'string' ? splitModule(event.task_name).short : event.task_id
@@ -82,7 +87,7 @@ const rows = computed(() => props.runs.map((run) => {
     icon: ICONS[run.status] ?? ('pending' as TaskStatusKey),
     time: when(run.triggered_at),
     triggered: triggeredWords(run.trigger_type, event),
-    summary: skipped ?? (outcomes.length ? outcomes.map(o => `${o.title}: ${o.words}`).join(' · ') : 'No action ran.'),
+    summary: plain ?? (outcomes.length ? outcomes.map(o => `${o.title}: ${o.words}`).join(' · ') : 'No action ran.'),
     failed: run.status === 'failed',
     // A failed action already says its error under "What it did"; the box is for the rest.
     showError: Boolean(run.error_message) && !outcomes.some(o => o.ok === false),

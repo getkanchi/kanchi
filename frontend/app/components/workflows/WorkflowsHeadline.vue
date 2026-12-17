@@ -10,6 +10,7 @@ import type { WorkflowDefinition } from '~/types/workflow'
 import { formatShortTime } from '~/utils/taskFormat'
 import {
   failedCountWords,
+  finishedRuns,
   lastRunAt,
   namesWords,
   onWords,
@@ -32,7 +33,7 @@ const said = computed<{ icon: 'failed' | 'calm' | 'quiet', parts: Part[], why?: 
     const names = l.failing.map(w => `“${w.name}”`)
     const one = l.failing.length === 1 ? l.failing[0]! : null
     if (one) {
-      const why = one.recent_runs?.[0]?.error_message ?? null
+      const why = finishedRuns(one.recent_runs)[0]?.error_message ?? null
       return { icon: 'failed', parts: [{ b: names[0]! }, ' failed on its last run.', ` ${failedCountWords(one)}`], why, to: runLink(one) }
     }
     if (names.length === 2) return { icon: 'failed', parts: [{ b: names[0]! }, ' and ', { b: names[1]! }, ' failed on their last runs.'] }

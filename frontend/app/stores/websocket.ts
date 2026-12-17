@@ -6,13 +6,14 @@ import { useWorkersStore } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
+import { useWorkflowsStore } from './workflows'
 import { useEnvironmentStore } from './environment'
 import { useBackendUrls } from '~/composables/useBackendUrls'
 import { matchesEnvironment } from '~/composables/useEnvironmentMatcher'
 import { DEFAULT_LIVENESS, LiveConnection, type ConnectionStatus, type SocketLike } from '~/utils/liveConnection'
 import { LiveSession, toLiveEnvironment, type ApplyContext, type LivePhase, type LoadReason } from '~/utils/liveSession'
 import type { TaskEvent, TaskProgressEvent } from '~/services/apiClient'
-import type { LiveEvent, TaskActionEvent, TaskStepsEvent, WorkerEvent } from '~/types/live'
+import type { LiveEvent, TaskActionEvent, TaskStepsEvent, WorkerEvent, WorkflowRunEvent } from '~/types/live'
 
 export interface ConnectionInfo {
   status: string
@@ -59,6 +60,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const orphanTasksStore = useOrphanTasksStore()
   const failedTasksStore = useFailedTasksStore()
   const taskActionsStore = useTaskActionsStore()
+  const workflowsStore = useWorkflowsStore()
   const environmentStore = useEnvironmentStore()
 
   const status = ref<ConnectionStatus>('idle')
@@ -112,6 +114,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const workers: WorkerEvent[] = []
     const progress: Array<TaskProgressEvent | TaskStepsEvent> = []
     const actions: TaskActionEvent[] = []
+    const runs: WorkflowRunEvent[] = []
 
     for (const item of events) {
       switch (item.kind) {
@@ -130,6 +133,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
         case 'action':
           actions.push(item.event)
           break
+        case 'workflowRun': {
+          // A run belongs where the event that set it off belongs (the server's rule).
+          const trigger = item.event.trigger_event ?? {}
+          const target = item.event.trigger_type.startsWith('worker')
+            ? { hostname: trigger.hostname ?? null }
+            : { routing_key: trigger.routing_key ?? null, queue: trigger.queue ?? null, hostname: trigger.hostname ?? null }
+          if (filterLocally && !matchesEnvironment(target, environment)) break
+          runs.push(item.event)
+          break
+        }
       }
     }
 
@@ -152,6 +165,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       failedTasksStore.applyTaskActions(actions)
     }
     if (workers.length) workersStore.applyLiveEvents(workers)
+    if (runs.length) workflowsStore.applyLiveRuns(runs)
   }
 
   const connection = new LiveConnection({

@@ -6,6 +6,7 @@
 import type { WorkflowRunMark } from '~/services/apiClient'
 import type { ActionConfigDefinition, Condition, TriggerMetadata, WorkflowDefinition } from '~/types/workflow'
 import { splitModule } from '~/utils/taskFormat'
+import { runIsFinished } from '~/utils/workflowRuns'
 
 // ==================== The flow: trigger → conditions → actions ====================
 
@@ -171,9 +172,18 @@ export function lastRunAt(workflow: WorkflowDefinition): string | null {
   return workflow.recent_runs?.[0]?.triggered_at ?? workflow.last_executed_at ?? null
 }
 
-/** On, and its latest run failed: the red rows, and what the opening sentence names. */
+/**
+ * The runs that have an outcome, newest first. A run that is still going (live runs arrive as
+ * they start) has none yet, so every verdict reads the latest finished run: a failing workflow
+ * stays red while its next run is going, and turns calm only once that run went through.
+ */
+export function finishedRuns<T extends { status: string }>(runs: T[] | null | undefined): T[] {
+  return (runs ?? []).filter(runIsFinished)
+}
+
+/** On, and its latest finished run failed: the red rows, and what the opening sentence names. */
 export function failedLastRun(workflow: WorkflowDefinition): boolean {
-  return workflow.enabled && workflow.recent_runs?.[0]?.status === 'failed'
+  return workflow.enabled && finishedRuns(workflow.recent_runs)[0]?.status === 'failed'
 }
 
 // ==================== The opening sentence ====================
@@ -222,7 +232,7 @@ export function onWords(on: number, total: number): string {
 
 /** "It failed 11 of its last 11 runs." */
 export function failedCountWords(workflow: WorkflowDefinition): string {
-  const runs = workflow.recent_runs ?? []
+  const runs = finishedRuns(workflow.recent_runs)
   const failed = runs.filter(run => run.status === 'failed').length
   if (runs.length === 1) return 'It has run once.'
   return `It failed ${failed} of its last ${runs.length} runs.`
@@ -230,7 +240,7 @@ export function failedCountWords(workflow: WorkflowDefinition): string {
 
 /** Where a failed run is dealt with: the workflow's page, with that run open. */
 export function runLink(workflow: WorkflowDefinition): { path: string, query?: Record<string, string> } {
-  const run = workflow.recent_runs?.[0]
+  const run = finishedRuns(workflow.recent_runs)[0]
   return { path: `/workflows/${workflow.id}`, query: run ? { run: String(run.id) } : undefined }
 }
 
@@ -400,19 +410,21 @@ export type WorkflowState
     | { kind: 'off' }
 
 /**
- * The workflow page's opening sentence: off (someone decided; nothing runs), its latest run
- * failed (red, with the error and how many of its latest runs failed), it never ran, or its
- * latest run went through, with when (rule 9: calm says what proves it).
+ * The workflow page's opening sentence, from its latest finished run: off (someone decided;
+ * nothing runs), its latest run failed (red, with the error and how many of its latest runs
+ * failed), it never ran, or its latest run went through, with when (rule 9: calm says what
+ * proves it).
  */
 export function workflowState(
   workflow: WorkflowDefinition,
   runs: RunLike[],
 ): WorkflowState {
   if (!workflow.enabled) return { kind: 'off' }
-  const latest = runs[0]
+  const finished = finishedRuns(runs)
+  const latest = finished[0]
   if (!latest) return workflow.last_executed_at ? { kind: 'ok', at: workflow.last_executed_at, count: workflow.execution_count } : { kind: 'never' }
   if (latest.status === 'failed') {
-    const recent = runs.slice(0, 16)
+    const recent = finished.slice(0, 16)
     return { kind: 'failed', run: latest, failed: recent.filter(r => r.status === 'failed').length, of: recent.length }
   }
   return { kind: 'ok', at: latest.triggered_at, count: workflow.execution_count }

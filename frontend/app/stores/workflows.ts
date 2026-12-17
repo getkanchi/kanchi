@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { mergeRunMarks } from '../utils/workflowRuns'
 import type {
   WorkflowDefinition,
   WorkflowCreateRequest,
@@ -46,6 +47,10 @@ export const useWorkflowsStore = defineStore('workflows', () => {
   const isLoading = ref(false)
   const error = ref<string | null>(null)
 
+  // Pages that follow live runs, and the runs that arrived during each list fetch in flight.
+  const runHandlers = new Set<(runs: WorkflowExecutionRecord[]) => void>()
+  const runsDuringFetch = new Set<WorkflowExecutionRecord[]>()
+
   const enabledWorkflows = computed(() =>
     workflows.value.filter(w => w.enabled),
   )
@@ -83,14 +88,19 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     enabled_only?: boolean
     trigger_type?: string
   }) {
+    // Runs that arrive while the list is fetched go on top of the answer, which may predate them.
+    const arrived: WorkflowExecutionRecord[] = []
+    runsDuringFetch.add(arrived)
     try {
       isLoading.value = true
       error.value = null
-      workflows.value = await apiService.getWorkflows(params)
+      const fetched = await apiService.getWorkflows(params)
+      workflows.value = arrived.length ? withRuns(fetched, arrived) : fetched
     } catch (err) {
       error.value = errorMessage(err, 'Failed to fetch workflows')
       throw err
     } finally {
+      runsDuringFetch.delete(arrived)
       isLoading.value = false
     }
   }
@@ -303,6 +313,39 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     }
   }
 
+  // ==================== Live runs ====================
+
+  /** Run `handler` with each batch of live runs (a page that shows one workflow listens here). */
+  function onRuns(handler: (runs: WorkflowExecutionRecord[]) => void) {
+    runHandlers.add(handler)
+    return () => {
+      runHandlers.delete(handler)
+    }
+  }
+
+  /** Each workflow with its runs among `runs` merged into its run marks. */
+  function withRuns(list: WorkflowDefinition[], runs: WorkflowExecutionRecord[]): WorkflowDefinition[] {
+    const byWorkflow = new Map<string, WorkflowExecutionRecord[]>()
+    for (const run of runs) byWorkflow.set(run.workflow_id, [...(byWorkflow.get(run.workflow_id) ?? []), run])
+    return list.map((workflow) => {
+      const mine = workflow.id ? byWorkflow.get(workflow.id) : undefined
+      return mine ? { ...workflow, recent_runs: mergeRunMarks(workflow.recent_runs ?? [], mine) } : workflow
+    })
+  }
+
+  /** Live runs from the WebSocket: each the run's full current state, merged by id. */
+  function applyLiveRuns(runs: WorkflowExecutionRecord[]) {
+    for (const arrived of runsDuringFetch) arrived.push(...runs)
+    if (workflows.value.length) workflows.value = withRuns(workflows.value, runs)
+    for (const handler of runHandlers) {
+      try {
+        handler(runs)
+      } catch (err) {
+        console.error('[Workflows] run handler failed:', err)
+      }
+    }
+  }
+
   function clearError() {
     error.value = null
   }
@@ -335,6 +378,8 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     toggleWorkflow,
     fetchWorkflowExecutions,
     fetchRecentExecutions,
+    applyLiveRuns,
+    onRuns,
     testWorkflow,
     testAction,
     conditionFieldsFor,
