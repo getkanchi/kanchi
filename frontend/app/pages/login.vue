@@ -1,194 +1,142 @@
 <template>
-  <div class="flex min-h-[calc(100dvh-5.5rem-1px)] bg-background-base">
-    <!-- The bar above (3rem and a 1px border) and the layout's padding (2.5rem) take part of the screen. -->
-    <div class="mx-auto grid min-h-[calc(100dvh-5.5rem-1px)] w-full max-w-6xl gap-16 px-6 py-12 content-center lg:grid-cols-[1fr_minmax(0,420px)] lg:items-center lg:py-20">
-      <div class="hidden w-full max-w-lg flex-col gap-6 lg:flex">
-        <Badge
-          variant="outline"
-          class="w-fit border-primary-border text-primary"
-        >
-          Kanchi
-        </Badge>
-        <h1 class="text-4xl font-semibold leading-tight text-text-primary">
-          Real-time clarity for every Celery task.
-        </h1>
-        <p class="text-base text-text-secondary">
-          Stream task events, stay ahead of failures, and keep your queues healthy without hopping across dashboards.
-        </p>
-        <div class="space-y-4 rounded-2xl border border-border-subtle bg-background-surface p-6 shadow-sm">
-          <div class="flex items-center gap-3">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-bg text-primary">
-              <Sparkles class="h-5 w-5" />
-            </div>
-            <div class="space-y-1">
-              <p class="text-sm font-medium text-text-primary">
-                Unified visibility
-              </p>
-              <p class="text-xs text-text-secondary">
-                One surface for queues, workers, workflows, and historical context.
-              </p>
-            </div>
-          </div>
-          <div class="flex items-center gap-3">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-background-raised text-text-secondary">
-              <Activity class="h-5 w-5" />
-            </div>
-            <div class="space-y-1">
-              <p class="text-sm font-medium text-text-primary">
-                Instant insight
-              </p>
-              <p class="text-xs text-text-secondary">
-                Jump from alert to root cause with task timelines and worker state.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+  <div class="flex min-h-[calc(100dvh-3rem)] items-center justify-center">
+    <!-- The page alone, without the sidebar: a column in the middle of the screen. -->
+    <div class="w-full max-w-[360px]">
+      <KanchiMark
+        :size="28"
+        class="text-fg"
+      />
 
-      <div class="w-full max-w-md justify-self-center">
-        <Card class="shadow-xl">
-          <CardHeader class="space-y-2 pb-4">
-            <CardTitle class="text-2xl font-semibold text-text-primary">
-              Sign in to Kanchi
-            </CardTitle>
-            <CardDescription
-              v-if="authEnabled"
-              class="text-sm text-text-secondary"
-            >
-              Choose your preferred sign-in method. Sessions persist until you sign out.
-            </CardDescription>
-            <CardDescription
-              v-else
-              class="text-sm text-text-secondary"
-            >
-              Authentication is disabled for this workspace.
-            </CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-5">
-            <form
-              v-if="authEnabled && config?.basic_enabled"
-              class="space-y-4"
-              @submit.prevent="submitBasic"
-            >
-              <AuthTextField
+      <template v-if="authEnabled">
+        <h1 class="mt-5 text-xl font-semibold tracking-heading text-fg sm:text-2xl">
+          Sign in to Kanchi
+        </h1>
+
+        <div class="mt-5 rounded-2xl bg-raised p-5 shadow-raised">
+          <form
+            v-if="config?.basic_enabled"
+            class="space-y-3"
+            @submit.prevent="submitBasic"
+          >
+            <div class="space-y-1.5">
+              <Label
+                for="username"
+                class="text-sm font-normal text-fg"
+              >Username</Label>
+              <Input
                 id="username"
                 v-model="username"
-                label="Username"
                 type="text"
                 autocomplete="username"
-                placeholder="your.name"
+                class="h-control-lg"
                 required
               />
-              <AuthTextField
+            </div>
+            <div class="space-y-1.5">
+              <Label
+                for="password"
+                class="text-sm font-normal text-fg"
+              >Password</Label>
+              <Input
                 id="password"
                 v-model="password"
-                label="Password"
                 type="password"
                 autocomplete="current-password"
-                placeholder="••••••••"
+                class="h-control-lg"
                 required
               />
-              <Button
-                type="submit"
-                variant="primary"
-                class="flex h-11 w-full items-center justify-center rounded-md text-sm font-medium transition-all duration-200 shadow-none hover:shadow-glow-sm"
-                :disabled="submitting || Boolean(oauthInProgress)"
-              >
-                {{ submitting ? 'Signing in…' : 'Sign in' }}
-              </Button>
-            </form>
-
-            <div
-              v-if="authEnabled && hasOAuthAndBasic"
-              class="relative"
-            >
-              <div class="absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center">
-                <span class="bg-background-surface px-2 text-[11px] uppercase tracking-[0.2em] text-text-muted">
-                  or
-                </span>
-              </div>
-              <div class="border-t border-border-subtle" />
             </div>
-
-            <div
-              v-if="authEnabled && providerOptions.length"
-              :class="[
-                'grid gap-3',
-                providerOptions.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1',
-              ]"
-            >
-              <Button
-                v-for="provider in providerOptions"
-                :key="provider.id"
-                type="button"
-                variant="outline"
-                :class="[
-                  'flex w-full items-center gap-3 rounded-md border border-border-subtle bg-background-surface text-sm text-text-primary transition-colors duration-200 group cursor-pointer',
-                  providerOptions.length === 1
-                    ? 'h-11 justify-center font-medium hover:border-primary-border hover:bg-background-base'
-                    : 'h-10 justify-start hover:border-primary-border hover:bg-background-base',
-                ]"
-                :disabled="Boolean(oauthInProgress) || submitting"
-                @click="startOAuth(provider.id)"
-              >
-                <component
-                  :is="provider.icon"
-                  :class="[
-                    providerOptions.length === 1 ? 'h-5 w-5' : 'h-4 w-4',
-                  ]"
-                />
-                <span>{{ `Continue with ${provider.label}` }}</span>
-                <Loader2
-                  v-if="oauthInProgress === provider.id"
-                  :class="[
-                    'animate-spin',
-                    providerOptions.length === 1 ? 'ml-3 h-4 w-4' : 'ml-auto h-4 w-4',
-                  ]"
-                />
-              </Button>
-            </div>
-
             <Button
-              v-if="oauthInProgress"
-              variant="ghost"
+              type="submit"
+              variant="primary"
+              size="lg"
+              class="!mt-4 w-full"
+              :disabled="submitting || Boolean(oauthInProgress)"
+            >
+              {{ submitting ? 'Signing in…' : 'Sign in' }}
+            </Button>
+          </form>
+
+          <div
+            v-if="hasOAuthAndBasic"
+            class="my-4 flex items-center gap-3 text-xs text-fg-subtle"
+          >
+            <span class="h-px flex-1 bg-line-subtle" />
+            or
+            <span class="h-px flex-1 bg-line-subtle" />
+          </div>
+
+          <div
+            v-if="providerOptions.length"
+            class="space-y-2"
+          >
+            <Button
+              v-for="provider in providerOptions"
+              :key="provider.id"
+              type="button"
+              :variant="onlyWayIn ? 'primary' : 'outline'"
+              size="lg"
               class="w-full"
+              :disabled="Boolean(oauthInProgress) || submitting"
+              @click="startOAuth(provider.id)"
+            >
+              <component :is="provider.icon" />
+              Continue with {{ provider.label }}
+            </Button>
+            <p
+              v-if="accounts"
+              class="pt-1 text-xs text-fg-muted"
+            >
+              {{ accounts }}
+            </p>
+          </div>
+
+          <!-- Signing in happens in the provider's window; nothing spins here, the words say it. -->
+          <div
+            v-if="oauthInProgress"
+            class="mt-4 flex items-center justify-between gap-3 border-t border-line-subtle pt-4"
+            role="status"
+          >
+            <p class="text-sm text-fg-muted">
+              Finish signing in with {{ providerMeta[oauthInProgress].label }} in the window that opened.
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               @click="cancelOAuth"
             >
               Cancel sign-in
             </Button>
+          </div>
 
-            <div
-              v-if="authEnabled && error"
-              class="rounded-lg border border-status-error-border bg-status-error-bg px-3 py-2 text-sm text-status-error"
-            >
-              {{ error }}
-            </div>
+          <p
+            v-if="error"
+            role="alert"
+            class="mt-4 flex items-start gap-2 border-t border-line-subtle pt-4 text-sm text-fg"
+          >
+            <span class="mt-0.5"><StatusIcon status="failed" /></span>
+            <span class="min-w-0 break-words">{{ error }}</span>
+          </p>
+        </div>
+      </template>
 
-            <div
-              v-if="!authEnabled"
-              class="space-y-3"
-            >
-              <p class="text-sm text-text-secondary">
-                Anyone with the link can explore the dashboard. Return to the main view when you're ready.
-              </p>
-              <Button
-                as="NuxtLink"
-                to="/"
-                variant="secondary"
-                class="w-full"
-              >
-                Go to dashboard
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-        <p
-          v-if="authEnabled"
-          class="mt-6 text-center text-xs text-text-muted"
-        >
-          Single sign-on honours your workspace policies. Sessions can be revoked from Workspace settings.
+      <template v-else>
+        <h1 class="mt-5 text-xl font-semibold tracking-heading text-fg sm:text-2xl">
+          Sign-in is off
+        </h1>
+        <p class="mt-1.5 text-sm text-fg-muted">
+          Anyone who can open this Kanchi can use it.
         </p>
-      </div>
+        <Button
+          as-child
+          variant="primary"
+          size="lg"
+          class="mt-5"
+        >
+          <NuxtLink to="/">Open the dashboard</NuxtLink>
+        </Button>
+      </template>
     </div>
   </div>
 </template>
@@ -201,19 +149,15 @@ import { useAuthStore } from '~/stores/auth'
 import { useSessionStore } from '~/stores/session'
 import { useApiService } from '~/services/apiClient'
 import type { AuthProvider, LoginResponse } from '~/services/apiClient'
-import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
-import AuthTextField from '~/components/ui/text-field/AuthTextField.vue'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '~/components/ui/card'
+import { Input } from '~/components/ui/input'
+import { Label } from '~/components/ui/label'
+import KanchiMark from '~/components/KanchiMark.vue'
+import StatusIcon from '~/components/StatusIcon.vue'
 import IconBrandGoogle from '~/components/icons/IconBrandGoogle.vue'
-import { Activity, Github, Loader2, Sparkles } from 'lucide-vue-next'
+import { Github } from 'lucide-vue-next'
 import { useBackendUrls } from '~/composables/useBackendUrls'
+import { accountWords } from '~/utils/loginRules'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -277,6 +221,21 @@ const hasOAuthAndBasic = computed(() =>
   Boolean(config.value?.basic_enabled && providerOptions.value.length),
 )
 
+// One solid button per view: a provider button is solid only when it is the only way in.
+const onlyWayIn = computed(() => !config.value?.basic_enabled && providerOptions.value.length === 1)
+
+const accounts = computed(() => accountWords(
+  providerOptions.value.map(provider => provider.label),
+  config.value?.allowed_email_patterns ?? [],
+))
+
+/** The API's own reason ("Invalid username or password"), not the HTTP client's status line. */
+function reason(err: unknown, fallback: string): string {
+  const failure = err as { message?: string, response?: { data?: { detail?: unknown } } } | null
+  const detail = failure?.response?.data?.detail
+  return typeof detail === 'string' ? detail : failure?.message || fallback
+}
+
 function isAbsoluteUrl(url: string): boolean {
   return /^[a-z][a-z\d+\-.]*:\/\//i.test(url)
 }
@@ -330,9 +289,9 @@ async function completeOAuth(data: { type: string, payload?: unknown }) {
     try {
       await authStore.handleOAuthLogin(payload as LoginResponse)
       await router.push('/')
-    } catch (err: any) {
+    } catch (err) {
       console.error('[Auth] Failed to process OAuth payload:', err)
-      error.value = err?.message || 'OAuth login failed'
+      error.value = reason(err, 'Sign-in failed.')
     }
   }
 }
@@ -363,8 +322,8 @@ async function submitBasic() {
   try {
     await authStore.loginWithBasic(username.value, password.value)
     router.push('/')
-  } catch (err: any) {
-    error.value = err?.message || 'Login failed'
+  } catch (err) {
+    error.value = reason(err, 'Sign-in failed.')
   } finally {
     submitting.value = false
   }
@@ -385,7 +344,7 @@ async function startOAuth(provider: AuthProvider) {
     }
     oauthPopup = popup
     oauthTimeout = setTimeout(() => {
-      error.value = 'Login timed out or the popup was closed. Please try again.'
+      error.value = 'Sign-in did not finish within 5 minutes. Try again.'
       cancelOAuth()
     }, 5 * 60 * 1000)
 
@@ -404,12 +363,11 @@ async function startOAuth(provider: AuthProvider) {
       oauthChannel.onmessage = event => completeOAuth(event.data)
     }
     popup.location.href = authUrl.authorization_url
-  } catch (err: any) {
+  } catch (err) {
     if (popup && oauthPopup !== popup) return
     oauthPopup?.close()
     cleanupOAuth()
-    const detail = err?.response?.data?.detail
-    error.value = typeof detail === 'string' ? detail : err?.message || 'Unable to start OAuth flow'
+    error.value = reason(err, 'Kanchi could not start the sign-in.')
   }
 }
 
