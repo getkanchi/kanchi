@@ -105,6 +105,18 @@ class TestWorkflowExecutor(DatabaseTestCase):
         assert (workflow_db.execution_count, workflow_db.success_count) == (1, 1)
         assert workflow_db.last_executed_at is not None
 
+    def test_a_run_is_counted_but_is_not_a_change_to_the_workflow(self):
+        workflow = self.workflow({"params": {"name": "a", "fail": True}})
+        changed = self.session.get(WorkflowDB, workflow.id).updated_at
+        self.execute(workflow)
+        self.execute(workflow)
+        workflow_db = self.session.get(WorkflowDB, workflow.id)
+        counts = (workflow_db.execution_count, workflow_db.success_count, workflow_db.failure_count)
+        assert counts == (2, 0, 2)
+        assert workflow_db.last_executed_at is not None
+        # "Changed" on the workflow's page is when someone edited it, not when it last ran.
+        assert workflow_db.updated_at == changed
+
     def test_failure_stops_unless_continue_on_failure(self):
         row = self.execute(
             self.workflow(

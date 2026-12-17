@@ -518,9 +518,11 @@ class WorkflowService:
         )
 
         self.session.add(execution_db)
-        # The cooldown runs from the start of an execution.
+        # The cooldown runs from the start of an execution. A run is not a change to the
+        # workflow, so `updated_at` keeps its value instead of taking its onupdate default.
         self.session.query(WorkflowDB).filter_by(id=workflow_id).update(
-            {WorkflowDB.last_executed_at: now}, synchronize_session=False
+            {WorkflowDB.last_executed_at: now, WorkflowDB.updated_at: WorkflowDB.updated_at},
+            synchronize_session=False,
         )
         self.session.commit()
         self._announce(execution_db)
@@ -564,19 +566,17 @@ class WorkflowService:
         self._announce(execution_db)
 
     def update_workflow_stats(self, workflow_id: str, success: bool):
-        """Update workflow execution statistics."""
-        workflow_db = self.session.query(WorkflowDB).filter_by(id=workflow_id).first()
-
-        if not workflow_db:
-            return
-
-        workflow_db.execution_count += 1
-
-        if success:
-            workflow_db.success_count += 1
-        else:
-            workflow_db.failure_count += 1
-
+        """Count a finished run. Counting is not a change to the workflow: `updated_at` keeps
+        its value, and the increments happen in the database."""
+        outcome = WorkflowDB.success_count if success else WorkflowDB.failure_count
+        self.session.query(WorkflowDB).filter_by(id=workflow_id).update(
+            {
+                WorkflowDB.execution_count: WorkflowDB.execution_count + 1,
+                outcome: outcome + 1,
+                WorkflowDB.updated_at: WorkflowDB.updated_at,
+            },
+            synchronize_session=False,
+        )
         self.session.commit()
 
     def mark_executions_interrupted(
