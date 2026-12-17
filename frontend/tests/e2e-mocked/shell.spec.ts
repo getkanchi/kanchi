@@ -3,7 +3,7 @@ import { healthy, mockKanchi, mockSocket } from './support/kanchi'
 
 test('from 1024 px the sidebar holds the pages, search and the live line', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await mockKanchi(page, baseURL!, { '/api/health': healthy(), '/api/workflows': [] })
+  await mockKanchi(page, baseURL!, { '/api/health': healthy(), '/api/workflows': [], '/api/registry/tasks': [], '/api/registry/tags': [] })
   const socket = await mockSocket(page)
   await page.goto(`${baseURL}/`)
   await socket.connected()
@@ -18,9 +18,15 @@ test('from 1024 px the sidebar holds the pages, search and the live line', async
   await nav.getByRole('button', { name: 'Search' }).click()
   const palette = page.getByTestId('command-palette')
   await expect(palette).toBeVisible()
-  await palette.getByRole('option', { name: 'Tasks' }).click()
-  await expect(page).toHaveURL(/\/tasks$/)
+  await palette.getByRole('option', { name: 'Tasks', exact: true }).click()
+  await expect(page).toHaveURL(/\/runs(\?|$)/)
   await expect(palette).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page')
+
+  // Task types, main's task registry, keeps its address and counts as Tasks in the navigation.
+  await page.getByRole('navigation', { name: 'Tasks' }).getByRole('link', { name: 'Task types' }).click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page')
 
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'ok')
   await expect(page.getByTestId('connection-status')).toContainText('Live')

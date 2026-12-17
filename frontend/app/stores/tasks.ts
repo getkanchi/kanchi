@@ -48,6 +48,9 @@ export function latestPerTask(events: TaskEvent[]): TaskEvent[] {
   return [...latest.values()]
 }
 
+/** Rows per page when the address names none: enough to fill a screen, as the design's list does. */
+export const DEFAULT_PAGE_SIZE = 50
+
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
 
@@ -55,7 +58,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const progressSnapshots = ref<Record<string, TaskProgressSnapshot>>({})
   const pagination = ref<PaginationInfo>({
     page: 0,
-    limit: 10,
+    limit: DEFAULT_PAGE_SIZE,
     total: 0,
     total_pages: 0,
     has_next: false,
@@ -85,7 +88,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const filters = ref<TaskFilters>({})
   const paginationParams = ref<PaginationParams>({
     page: 0,
-    limit: 10,
+    limit: DEFAULT_PAGE_SIZE,
     sort_order: 'desc',
   })
 

@@ -1,8 +1,8 @@
 <template>
   <div>
     <DataFreshnessBanner
-      :errors="[tasksStore.listError, failedTasksStore.fetchError, workersStore.fetchError]"
-      :loaded-at="tasksStore.loadedAt"
+      :errors="[recent.error.value, failedTasksStore.fetchError, workersStore.fetchError]"
+      :loaded-at="recent.loadedAt.value"
       @retry="refreshAll"
     />
 
@@ -188,27 +188,12 @@
       </TaskIssueSummary>
     </div>
 
-    <div class="mb-6">
-      <DataTable
-        :data="tasksStore.paginatedEvents"
-        :is-live-mode="tasksStore.isLiveMode"
-        :page-index="tasksStore.currentPage"
-        :page-size="tasksStore.paginationParams.limit"
-        :pagination="tasksStore.pagination"
-        :is-loading="tasksStore.isLoading"
-        :sorting="currentSorting"
-        :search-query="tasksStore.filters.search || ''"
-        :filters="currentFilters"
-        :time-range="timeRange"
-        @toggle-live-mode="handleToggleLiveMode"
-        @set-page-index="tasksStore.setPage"
-        @set-page-size="tasksStore.setPageSize"
-        @set-sorting="handleSetSorting"
-        @set-search-query="tasksStore.setSearchQuery"
-        @set-filters="handleSetFilters"
-        @set-time-range="handleSetTimeRange"
-      />
-    </div>
+    <RecentTasks
+      :rows="recent.rows.value"
+      :loaded="Boolean(recent.loadedAt.value)"
+      :failed="Boolean(recent.error.value)"
+      class="mb-6"
+    />
 
     <RerunReviewDrawer
       v-model:open="rerunDialogOpen"
@@ -229,7 +214,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { formatLookbackLabel, normalizeLookback } from '~/utils/taskIssueLookback'
-import DataTable from '~/components/data-table.vue'
+import RecentTasks from '~/components/dashboard/RecentTasks.vue'
 import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
@@ -239,16 +224,13 @@ import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import { Button } from '~/components/ui/button'
 import { Badge } from '~/components/ui/badge'
 import TimeDisplay from '~/components/TimeDisplay.vue'
-import { useFilterParser } from '~/composables/useFilterParser'
-import type { ParsedFilter } from '~/composables/useFilterParser'
-import type { TimeRange } from '~/components/TimeRangeFilter.vue'
-import { useUrlQuerySync } from '~/composables/useUrlQuerySync'
-import type { UrlQueryState } from '~/composables/useUrlQuerySync'
 import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
 import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
 import { describeRequestError } from '~/utils/requestError'
 
-const tasksStore = useTasksStore()
+definePageMeta({ middleware: ['task-list-links'] })
+
+const recent = useRecentTasks(8)
 const notifications = useNotificationsStore()
 
 function notifyFailure(title: string, error: unknown) {
@@ -260,19 +242,7 @@ const orphanTasksStore = useOrphanTasksStore()
 const failedTasksStore = useFailedTasksStore()
 const configStore = useConfigStore()
 const wsStore = useWebSocketStore()
-const environmentStore = useEnvironmentStore()
 const taskActionsStore = useTaskActionsStore()
-
-const timeRange = computed<TimeRange>(() => ({
-  start: tasksStore.filters.start_time ? new Date(tasksStore.filters.start_time) : null,
-  end: tasksStore.filters.end_time ? new Date(tasksStore.filters.end_time) : null,
-}))
-const { queryStringToFilters, filtersToQueryString } = useFilterParser()
-
-// URL query sync
-const urlQuerySync = useUrlQuerySync()
-const route = useRoute()
-const dashboardPath = route.path
 
 // Track if we're initializing from URL to avoid duplicate fetches
 const isInitializing = ref(true)
@@ -305,14 +275,12 @@ const uniqueOrphanedTasks = computed<TaskEvent[]>(() => {
 })
 
 /**
- * No task has ever been recorded: the table loaded with nothing in it and no
- * filter narrowing it, and no failure is known either.
+ * No task has ever been recorded: the latest tasks loaded with nothing in them, and no failure
+ * is known either.
  */
 const isFirstRun = computed(() => {
-  const f = tasksStore.filters
-  const narrowed = Boolean(f.search || f.filters || f.start_time || f.end_time)
-  return Boolean(tasksStore.loadedAt) && !tasksStore.listError && !narrowed
-    && (tasksStore.pagination.total ?? 0) === 0 && tasksStore.events.length === 0
+  return Boolean(recent.loadedAt.value) && !recent.error.value
+    && (recent.total.value ?? 0) === 0 && recent.rows.value.length === 0
     && Boolean(failedTasksStore.lastFetchedAt) && failedTasksStore.failedTasks.length === 0
     && uniqueOrphanedTasks.value.length === 0
 })
@@ -355,63 +323,12 @@ function setResolutionLoading(taskId: string, isLoading: boolean) {
   }
 }
 
-const currentSorting = computed(() => {
-  const { sort_by, sort_order } = tasksStore.paginationParams
-  if (!sort_by) return []
-  return [{ id: sort_by, desc: sort_order === 'desc' }]
-})
-
-const currentFilters = computed((): ParsedFilter[] => {
-  const filters = tasksStore.filters
-
-  if (filters.filters) {
-    return queryStringToFilters(filters.filters)
-  }
-
-  // Otherwise return empty array (legacy filters handled by backend)
-  return []
-})
-
-// Table columns
-
-function handleToggleLiveMode() {
-  // Only the table stops following live events; the socket stays live so worker
-  // status and the failed and orphaned panels keep updating.
-  tasksStore.toggleLiveMode()
-}
-
 function handleLookbackChange(hours: number) {
   const normalized = normalizeLookback(hours)
   failedTasksStore.setLookbackHours(normalized)
   failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
     // Recorded in failedTasksStore.fetchError and shown on the panel.
   })
-}
-
-function handleSetSorting(sorting: { id: string, desc: boolean }[]) {
-  if (sorting.length > 0) {
-    const sort = sorting[0]
-    if (sort) {
-      tasksStore.setSorting(sort.id, sort.desc ? 'desc' : 'asc')
-    }
-  } else {
-    tasksStore.setSorting(null)
-  }
-}
-
-function handleSetFilters(filters: ParsedFilter[]) {
-  // Convert ParsedFilter[] to query string format
-  const filterQueryString = filtersToQueryString(filters)
-
-  tasksStore.setFilters({
-    filters: filterQueryString || null,
-  })
-}
-
-function handleSetTimeRange(range: TimeRange) {
-  const startTime = range.start ? range.start.toISOString() : null
-  const endTime = range.end ? range.end.toISOString() : null
-  tasksStore.setTimeRange(startTime, endTime)
 }
 
 function openRetryDialog(task: TaskEvent, type: 'failed' | 'orphan') {
@@ -469,39 +386,6 @@ async function handleResolveAction(task: TaskEvent, source: 'failed' | 'orphan')
   }
 }
 
-// Mouse glow effect
-const handleMouseMove = (e: MouseEvent) => {
-  const glowElements = document.querySelectorAll('.glow-border')
-  glowElements.forEach((element) => {
-    const rect = element.getBoundingClientRect()
-
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
-
-    ;(element as HTMLElement).style.setProperty('--mouse-x', `${x}px`)
-    ;(element as HTMLElement).style.setProperty('--mouse-y', `${y}px`)
-  })
-}
-
-const getCurrentState = computed((): UrlQueryState => ({
-  search: tasksStore.filters.search || null,
-  filters: tasksStore.filters.filters || null,
-  sortBy: tasksStore.paginationParams.sort_by || null,
-  sortOrder: tasksStore.paginationParams.sort_order === 'desc' ? 'desc' : 'asc',
-  page: tasksStore.paginationParams.page > 0 ? tasksStore.paginationParams.page : undefined,
-  pageSize: tasksStore.paginationParams.limit,
-  startTime: tasksStore.filters.start_time || null,
-  endTime: tasksStore.filters.end_time || null,
-  environment: environmentStore.activeEnvironment?.id || null,
-}))
-
-let isRestoringFromUrl = false
-
-/** A link to a later page or a fixed time range opens with the table paused. */
-function opensPausedView(state: UrlQueryState) {
-  return (state.page ?? 0) > 0 || Boolean(state.startTime) || Boolean(state.endTime)
-}
-
 /**
  * Refetch the panels around the table. Each store records its own error, so
  * one failing request neither hides the others nor stops the caller.
@@ -518,58 +402,8 @@ function refreshSupportingData() {
 
 /** Everything the dashboard shows, fetched quietly (no loading flicker). */
 function refreshAll() {
-  return Promise.allSettled([tasksStore.fetchRecentEvents(true), refreshSupportingData()])
+  return Promise.allSettled([recent.load(), refreshSupportingData()])
 }
-
-async function applyStateFromUrl(state: UrlQueryState) {
-  isRestoringFromUrl = true
-  const environmentChanged = Boolean(
-    state.environment && state.environment !== environmentStore.activeEnvironment?.id,
-  )
-
-  try {
-    if (environmentChanged) {
-      try {
-        await environmentStore.activateEnvironment(state.environment!)
-      } catch {
-        // Unknown or inaccessible environment in the URL: keep the active one.
-      }
-    }
-
-    if (opensPausedView(state)) {
-      tasksStore.setLiveMode(false)
-    }
-
-    const request = tasksStore.restoreView({
-      search: state.search || null,
-      filters: state.filters || null,
-      start_time: state.startTime || null,
-      end_time: state.endTime || null,
-    }, {
-      page: state.page ?? 0,
-      limit: state.pageSize ?? 10,
-      sort_by: state.sortBy || null,
-      sort_order: state.sortOrder || 'desc',
-    })
-
-    // A changed environment also makes the live stream refetch everything (onLoad below).
-    void urlQuerySync.updateQueryParams(getCurrentState.value)
-    return request
-  } finally {
-    isRestoringFromUrl = false
-  }
-}
-
-watch(getCurrentState, (state) => {
-  if (isInitializing.value || isRestoringFromUrl) return
-  void urlQuerySync.updateQueryParams(state)
-}, { deep: true, flush: 'post' })
-
-watch(() => route.query, () => {
-  if (route.path !== dashboardPath || isInitializing.value) return
-  if (urlQuerySync.matchesQueryParams(getCurrentState.value)) return
-  void applyStateFromUrl(urlQuerySync.parseQueryParams())
-})
 
 watch(() => configStore.taskIssueLookbackHours, (hours) => {
   const normalized = normalizeLookback(hours)
@@ -591,7 +425,7 @@ const stopLoad = wsStore.onLoad(({ reason }) => {
   if (isInitializing.value) return initialLoad
   if (reason === 'environment') {
     // Different data: show loading instead of the old environment's rows.
-    return Promise.allSettled([tasksStore.fetchRecentEvents().catch(() => {}), refreshSupportingData()])
+    return Promise.allSettled([recent.load(), refreshSupportingData()])
   }
   return refreshAll()
 })
@@ -601,8 +435,6 @@ let failedTasksInterval: ReturnType<typeof setInterval> | null = null
 let workerInterval: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
-  document.addEventListener('mousemove', handleMouseMove)
-
   // Polling starts first, so a backend that is down at load still gets retried.
   orphanTasksInterval = setInterval(() => {
     orphanTasksStore.fetchOrphanedTasks().catch(() => {
@@ -627,18 +459,9 @@ onMounted(async () => {
   })
   failedTasksStore.setLookbackHours(normalizeLookback(configStore.taskIssueLookbackHours))
 
-  const initialState = urlQuerySync.parseQueryParams()
-  const initialEnvironmentId = initialState.environment || environmentStore.activeEnvironment?.id
-  initialLoad = Promise.allSettled([applyStateFromUrl(initialState), refreshSupportingData()])
+  initialLoad = Promise.allSettled([recent.load(), refreshSupportingData()])
   await initialLoad
-
-  tasksStore.setLiveMode(!opensPausedView(initialState))
-
   isInitializing.value = false
-  void urlQuerySync.updateQueryParams(getCurrentState.value)
-  if (environmentStore.activeEnvironment?.id !== initialEnvironmentId) {
-    await refreshAll()
-  }
 })
 
 onUnmounted(() => {
@@ -646,8 +469,5 @@ onUnmounted(() => {
   if (orphanTasksInterval) clearInterval(orphanTasksInterval)
   if (failedTasksInterval) clearInterval(failedTasksInterval)
   if (workerInterval) clearInterval(workerInterval)
-
-  // Clean up event listeners
-  document.removeEventListener('mousemove', handleMouseMove)
 })
 </script>

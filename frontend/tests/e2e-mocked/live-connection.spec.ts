@@ -9,7 +9,7 @@ const page1 = (ids: string[]) => ({
 test('after the socket drops it reconnects, refetches the gap and delivers each event once', async ({ page, baseURL }) => {
   const api = await mockKanchi(page, baseURL!, { '/api/events/recent': page1(['first']) })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected(1)
   await expect(page.getByRole('cell', { name: 'jobs.first', exact: true })).toBeVisible()
 
@@ -33,7 +33,7 @@ test('a server without protocol 2 still gets live updates over protocol 1, filte
     '/api/environments': [{ id: 'prod', name: 'Production', queue_patterns: ['prod-*'], worker_patterns: [], is_active: true, is_default: false, created_at: NOW, updated_at: NOW }],
   })
   const socket = await mockSocket(page, { protocol: 1 })
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.negotiated(1)
   await expect(page.getByRole('cell', { name: 'jobs.first', exact: true })).toBeVisible()
   // The active environment arrives on its own and reloads the table from REST, which
@@ -59,7 +59,7 @@ test('it keeps retrying while the backend stays away and recovers when it return
   await mockKanchi(page, baseURL!)
   const socket = await mockSocket(page, { accept: false })
   await page.clock.install()
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await expect(page.locator('main').first()).toBeVisible()
   await expect.poll(() => socket.attempts()).toBeGreaterThan(0)
   // Well past the old limit of five attempts in about 31 seconds.

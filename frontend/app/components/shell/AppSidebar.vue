@@ -41,8 +41,8 @@ const shortcut = paletteShortcut()
       :key="item.path"
       :to="item.path"
       class="mb-px flex h-control-md w-full items-center gap-2 rounded-lg px-2 font-medium transition-colors duration-fast"
-      :class="isActivePath(route.path, item.path) ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover'"
-      :aria-current="isActivePath(route.path, item.path) ? 'page' : undefined"
+      :class="isActivePath(route.path, item) ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover'"
+      :aria-current="isActivePath(route.path, item) ? 'page' : undefined"
     >
       <KIcon :name="item.icon" />
       {{ item.label }}

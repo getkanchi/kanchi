@@ -8,7 +8,7 @@
       <!-- Filter badges -->
       <div
         v-if="activeFilters.length > 0 || currentFilter.field"
-        class="flex items-center gap-1 flex-shrink-0 flex-wrap py-1"
+        class="flex min-w-0 flex-wrap items-center gap-1 py-1"
       >
         <!-- Completed filters -->
         <FilterBadge
@@ -96,7 +96,7 @@
       <input
         ref="inputRef"
         type="text"
-        :placeholder="activeFilters.length > 0 || currentFilter.field ? '' : 'Filter by name, worker, ID or state'"
+        :placeholder="activeFilters.length > 0 || currentFilter.field ? '' : 'Filter by name, worker or ID'"
         class="h-8 min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-fg outline-0 placeholder:text-fg-subtle"
         :value="currentFilter.field ? currentFilter.partial : currentInput"
         @input="handleInput"

@@ -26,7 +26,7 @@ test('a new install shows the first-run checklist instead of a green zero', asyn
   // The first task arrives live and the dashboard takes over.
   await socket.connected()
   socket.send(taskEvent('first', { task_name: 'jobs.first', event_type: 'task-received' }))
-  await expect(page.getByRole('cell', { name: 'jobs.first', exact: true })).toBeVisible()
+  await expect(page.getByTestId('recent-tasks').getByRole('link', { name: /first/ })).toHaveAttribute('href', /\/tasks\/first$/)
   await expect(checklist).toHaveCount(0)
 })
 

@@ -1,10 +1,13 @@
 <template>
   <div>
-    <header class="mb-5">
-      <h1 class="text-2xl font-semibold tracking-heading text-fg">
-        Task types
-      </h1>
-      <p class="mt-1 text-sm text-fg-muted">
+    <header class="mb-3 min-h-[52px] first:-mt-6">
+      <div class="flex min-h-[52px] flex-wrap items-center justify-between gap-3">
+        <h1 class="text-base font-semibold tracking-title text-fg">
+          Tasks
+        </h1>
+        <TasksNav />
+      </div>
+      <p class="mt-3 text-sm text-fg-muted">
         {{ headline }}
       </p>
     </header>
@@ -188,6 +191,7 @@ import { ChevronDown, Check } from 'lucide-vue-next'
 import { useResizeObserver } from '@vueuse/core'
 import TaskTypeRow from '~/components/tasks/TaskTypeRow.vue'
 import TaskDetailSheet from '~/components/tasks/TaskDetailSheet.vue'
+import TasksNav from '~/components/tasks/TasksNav.vue'
 import Tag from '~/components/common/Tag.vue'
 import SearchField from '~/components/common/SearchField.vue'
 import { Button } from '~/components/ui/button'

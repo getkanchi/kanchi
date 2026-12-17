@@ -8,7 +8,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDown, ArrowUp, Pause, Play, RefreshCw } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowDown, ArrowUp, RefreshCw } from 'lucide-vue-next'
 import { formatClock } from '~/composables/useDateTimeFormatters'
 import { useStillList } from '~/composables/useStillList'
 import { useFilterParser, type ParsedFilter } from '~/composables/useFilterParser'
@@ -41,7 +41,12 @@ const props = defineProps<{
   searchQuery?: string
   filters?: ParsedFilter[]
   timeRange?: TimeRange
+  /** The open run when it is not among the rows (a link to a run on another page). */
+  pinnedRun?: TaskEvent | null
 }>()
+
+/** The run open in the panel, by task id; the page keeps it in the URL as `task`. */
+const selectedId = defineModel<string | null>('selected', { default: null })
 
 const emit = defineEmits<{
   toggleLiveMode: []
@@ -54,7 +59,6 @@ const emit = defineEmits<{
 }>()
 
 const tasksStore = useTasksStore()
-const wsStore = useWebSocketStore()
 const taskActionsStore = useTaskActionsStore()
 const { filtersToQueryString } = useFilterParser()
 
@@ -114,17 +118,6 @@ const tableState = computed<'loading' | 'error' | 'ready'>(() => {
 const hasNarrowingFilters = computed(() =>
   Boolean(props.searchQuery) || (props.filters?.length ?? 0) > 0
   || Boolean(props.timeRange?.start) || Boolean(props.timeRange?.end))
-
-/** live: following events; interrupted: wants to follow but the socket is down; off: paused by the user. */
-const liveState = computed(() => {
-  if (!props.isLiveMode) return 'off'
-  return wsStore.isConnected ? 'live' : 'interrupted'
-})
-const liveTitle = computed(() => ({
-  live: 'The list follows new events. Pause it to read without new rows coming in.',
-  interrupted: 'The live connection is down; reconnecting. Rows may be out of date. Click to pause the list.',
-  off: 'The list is paused. Resume to follow new events from the newest page.',
-})[liveState.value])
 
 /* ---------- the rows keep still while someone reads them ---------- */
 
@@ -197,12 +190,11 @@ const ariaSort = (id: string) => (sortState.value?.id === id ? (sortState.value.
 
 /* ---------- the run panel ---------- */
 
-const selectedId = ref<string | null>(null)
 const selected = computed(() => {
   if (!selectedId.value) return null
   return rows.value.find(row => row.task_id === selectedId.value)
     ?? props.data.find(row => row.task_id === selectedId.value)
-    ?? null
+    ?? (props.pinnedRun?.task_id === selectedId.value ? props.pinnedRun : null)
 })
 const sheetOpen = computed({
   get: () => !split.value && Boolean(selected.value),
@@ -331,7 +323,7 @@ const nf = (n: number) => n.toLocaleString('en-US')
       <SearchInput
         :model-value="searchInput"
         :filters="filters || []"
-        class="min-w-[200px] flex-[1_1_320px]"
+        class="min-w-[200px] flex-[1_1_320px] sm:max-w-[340px]"
         @update:model-value="handleSearch"
         @update:filters="emit('setFilters', $event)"
       />
@@ -368,27 +360,6 @@ const nf = (n: number) => n.toLocaleString('en-US')
           {{ tasksStore.pendingNewCount }} new, refresh
         </Button>
         <TaskActionActivityButton />
-        <!-- The list follows events only while the socket is really open. -->
-        <Button
-          variant="ghost"
-          data-testid="live-toggle"
-          :data-state="liveState"
-          :title="liveTitle"
-          :class="liveState === 'interrupted' ? 'text-fg' : ''"
-          @click="emit('toggleLiveMode')"
-        >
-          <template v-if="liveState === 'live'">
-            <Pause />
-            Pause
-          </template>
-          <template v-else-if="liveState === 'interrupted'">
-            Live paused: reconnecting
-          </template>
-          <template v-else>
-            <Play />
-            Resume
-          </template>
-        </Button>
       </div>
     </div>
 

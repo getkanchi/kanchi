@@ -25,8 +25,8 @@ const palette = useCommandPalette()
         :key="item.path"
         :to="item.path"
         class="flex h-control-md min-w-control-md items-center justify-center gap-2 rounded-lg px-2 font-medium transition-colors duration-fast md:justify-start"
-        :class="isActivePath(route.path, item.path) ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover'"
-        :aria-current="isActivePath(route.path, item.path) ? 'page' : undefined"
+        :class="isActivePath(route.path, item) ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover'"
+        :aria-current="isActivePath(route.path, item) ? 'page' : undefined"
         :aria-label="item.label"
       >
         <KIcon :name="item.icon" />

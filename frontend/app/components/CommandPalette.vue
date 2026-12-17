@@ -12,7 +12,7 @@ import {
 } from '~/components/ui/command'
 import TaskStatus from '~/components/TaskStatus.vue'
 import KIcon from '~/components/icons/KIcon.vue'
-import { navItems } from '~/components/shell/navigation'
+import { paletteItems } from '~/components/shell/navigation'
 import { useTheme } from '~/composables/useTheme'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import { useApiService, type RerunPreflightResponse, type TaskEvent } from '~/services/apiClient'
@@ -236,7 +236,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
               </CommandGroup>
               <CommandGroup heading="Go to">
                 <CommandItem
-                  v-for="item in navItems"
+                  v-for="item in paletteItems"
                   :key="item.path"
                   :value="`go-${item.label}`"
                   @select="goTo(item.path)"

@@ -4,7 +4,7 @@ import { healthy, mockKanchi, mockSocket } from './support/kanchi'
 test('with the socket down the page never shows a green Live', async ({ page, baseURL }) => {
   await mockKanchi(page, baseURL!, { '/api/health': healthy() })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected()
   await expect(page.getByTestId('live-toggle')).toHaveAttribute('data-state', 'live')
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'ok')

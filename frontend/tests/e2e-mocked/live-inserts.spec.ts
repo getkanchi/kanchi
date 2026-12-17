@@ -9,7 +9,7 @@ const rows = (ids: string[], total = ids.length) => ({
 test('with a custom sort, new tasks are counted and offered as a refresh instead of inserted', async ({ page, baseURL }) => {
   const api = await mockKanchi(page, baseURL!, { '/api/events/recent': rows(['a', 'b']) })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/?sortBy=task_name&sortOrder=asc`)
+  await page.goto(`${baseURL}/runs?sortBy=task_name&sortOrder=asc`)
   await socket.connected()
   await expect(page.getByRole('cell', { name: 'jobs.a', exact: true })).toBeVisible()
 

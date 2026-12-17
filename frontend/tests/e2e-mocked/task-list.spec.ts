@@ -10,7 +10,7 @@ test('while the pointer is on the rows, a new task waits above them and comes in
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockKanchi(page, baseURL!, { '/api/events/recent': page1(['b', 'a']) })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected()
   const first = page.getByRole('cell', { name: 'jobs.b', exact: true })
   await expect(first).toBeVisible()
@@ -33,6 +33,18 @@ test('while the pointer is on the rows, a new task waits above them and comes in
   await expect(page.getByRole('cell', { name: 'jobs.c', exact: true })).toBeVisible()
   await expect(waiting).toHaveCount(0)
 })
+test('the list asks for 50 rows unless the address names another page size', async ({ page, baseURL }) => {
+  await mockKanchi(page, baseURL!, { '/api/events/recent': page1(['a']) })
+  await mockSocket(page)
+  const fifty = page.waitForRequest(request => /\/api\/events\/recent\?.*limit=50\b/.test(request.url()))
+  await page.goto(`${baseURL}/runs`)
+  await fifty
+  await expect(page).toHaveURL(/pageSize=50/)
+
+  const twenty = page.waitForRequest(request => /\/api\/events\/recent\?.*limit=20\b/.test(request.url()))
+  await page.goto(`${baseURL}/runs?pageSize=20`)
+  await twenty
+})
 
 test('a row opens its run beside the list; Escape closes it', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -43,7 +55,7 @@ test('a row opens its run beside the list; Escape closes it', async ({ page, bas
     },
   })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected()
 
   await page.getByRole('cell', { name: 'billing.tasks.charge', exact: true }).click()
@@ -57,14 +69,17 @@ test('a row opens its run beside the list; Escape closes it', async ({ page, bas
   await expect(panel.getByText('Details', { exact: true })).toHaveCount(0)
   await expect(panel.getByText('Every run of this task')).toBeVisible()
 
+  await expect(page).toHaveURL(/[?&]task=t-1(&|$)/)
+
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
+  await expect(page).not.toHaveURL(/task=/)
 })
 
 test('the status buttons filter the list and keep the filter in the URL', async ({ page, baseURL }) => {
   await mockKanchi(page, baseURL!, { '/api/events/recent': page1(['a']) })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected()
 
   const status = page.getByRole('group', { name: 'Status' })
@@ -91,7 +106,7 @@ test('a failed run is resolved from its panel, and says who resolved it', async 
     },
   })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await socket.connected()
 
   await page.getByRole('cell', { name: 'billing.tasks.charge', exact: true }).click()
