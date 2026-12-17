@@ -134,7 +134,8 @@ export const useWorkflowsStore = defineStore('workflows', () => {
 
       const index = workflows.value.findIndex(w => w.id === workflowId)
       if (index !== -1) {
-        workflows.value[index] = updated
+        // A single workflow comes back without its latest runs; keep the ones the list has.
+        workflows.value[index] = { ...workflows.value[index], ...updated }
       }
 
       if (currentWorkflow.value?.id === workflowId) {

@@ -94,6 +94,8 @@ export type {
   UsualRange,
   UserSessionUpdate,
   WorkerInfo,
+  WorkflowListItem,
+  WorkflowRunMark,
 } from '../src/types/api'
 
 export type AuthProvider = 'google' | 'github'

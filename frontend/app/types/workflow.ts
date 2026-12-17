@@ -2,6 +2,7 @@
  * Workflow automation types
  * Based on backend Pydantic models from WORKFLOW_SYSTEM_PLAN.md
  */
+import type { WorkflowRunMark } from '../src/types/api'
 
 // ==================== Condition Types ====================
 
@@ -84,6 +85,8 @@ export interface WorkflowDefinition {
   last_executed_at?: string
   success_count: number
   failure_count: number
+  /** Only in the list (GET /api/workflows): the latest runs, newest first, at most 16. */
+  recent_runs?: WorkflowRunMark[]
 }
 
 export interface WorkflowCreateRequest {

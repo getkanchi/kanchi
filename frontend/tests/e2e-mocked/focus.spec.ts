@@ -7,7 +7,8 @@ test('buttons show a focus ring when reached with the keyboard', async ({ page, 
   await mockKanchi(page, baseURL!, { '/api/workflows': [] })
   await mockSocket(page)
   await page.goto(`${baseURL}/workflows`)
-  const button = page.getByRole('button', { name: 'Create Workflow' }).first()
+  // The empty workflow list's one action: a link drawn as a button, with the button's ring.
+  const button = page.getByRole('link', { name: 'New workflow' }).first()
   await expect(button).toBeVisible()
   const ring = (el: Element) => {
     const s = getComputedStyle(el)

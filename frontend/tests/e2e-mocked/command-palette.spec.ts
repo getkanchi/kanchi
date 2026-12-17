@@ -36,7 +36,7 @@ test('it works on every page and finds a task through the API client by its ID',
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/workflows`)
-  await expect(page.getByRole('button', { name: 'Create Workflow' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'New workflow' }).first()).toBeVisible()
 
   await page.keyboard.press('ControlOrMeta+k')
   const palette = page.getByTestId('command-palette')

@@ -158,6 +158,7 @@ export async function mockKanchi(page: Page, baseURL: string, overrides: Record<
     '/api/task-actions': { data: [], max_selection_size: 100 },
     '/api/health': healthy({ last_event_at: null, workers_online: 0 }),
     '/api/logs/frontend': {},
+    '/api/action-configs': [],
     ...overrides,
   }))
   const counts = new Map<string, number>()
