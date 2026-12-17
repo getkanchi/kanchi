@@ -14,6 +14,7 @@ from models import (
     WorkflowCreateRequest,
     WorkflowDefinition,
     WorkflowExecutionRecord,
+    WorkflowListItem,
     WorkflowUpdateRequest,
 )
 from security.dependencies import get_auth_dependency
@@ -164,7 +165,7 @@ def create_router(app_state) -> APIRouter:
         refresh_engine_triggers()
         return workflow
 
-    @router.get("", response_model=list[WorkflowDefinition])
+    @router.get("", response_model=list[WorkflowListItem])
     def list_workflows(
         enabled_only: bool = False,
         trigger_type: str | None = None,
@@ -180,7 +181,11 @@ def create_router(app_state) -> APIRouter:
             limit=cap_limit(limit),
             offset=offset,
         )
-        return workflows
+        runs = workflow_service.recent_runs([w.id for w in workflows if w.id])
+        return [
+            WorkflowListItem(**w.model_dump(), recent_runs=runs.get(w.id or "", []))
+            for w in workflows
+        ]
 
     @router.get("/{workflow_id}", response_model=WorkflowDefinition)
     def get_workflow(workflow_id: str, session: Session = Depends(get_db)):

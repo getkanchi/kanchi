@@ -1867,6 +1867,91 @@ export interface WorkflowExecutionRecord {
 }
 
 /**
+ * WorkflowListItem
+ * A workflow in the list, with its latest runs (newest first, at most 16).
+ */
+export interface WorkflowListItem {
+  /** Id */
+  id: string | null;
+  /** Name */
+  name: string;
+  /** Description */
+  description: string | null;
+  /**
+   * Enabled
+   * @default true
+   */
+  enabled: boolean;
+  /** Base trigger configuration. */
+  trigger: TriggerConfig;
+  conditions: ConditionGroup | null;
+  /** Actions */
+  actions: ActionConfig[];
+  /**
+   * Priority
+   * @default 100
+   */
+  priority: number;
+  /** Max Executions Per Hour */
+  max_executions_per_hour: number | null;
+  /**
+   * Cooldown Seconds
+   * @default 0
+   */
+  cooldown_seconds: number;
+  circuit_breaker: CircuitBreakerConfig | null;
+  /** Created At */
+  created_at: string | null;
+  /** Updated At */
+  updated_at: string | null;
+  /** Created By */
+  created_by: string | null;
+  /**
+   * Execution Count
+   * @default 0
+   */
+  execution_count: number;
+  /** Last Executed At */
+  last_executed_at: string | null;
+  /**
+   * Success Count
+   * @default 0
+   */
+  success_count: number;
+  /**
+   * Failure Count
+   * @default 0
+   */
+  failure_count: number;
+  /** Recent Runs */
+  recent_runs: WorkflowRunMark[];
+}
+
+/**
+ * WorkflowRunMark
+ * One of a workflow's latest runs, as the workflow list draws it.
+ */
+export interface WorkflowRunMark {
+  /** Id */
+  id: number;
+  /** Status */
+  status:
+    | "pending"
+    | "running"
+    | "completed"
+    | "failed"
+    | "rate_limited"
+    | "circuit_open";
+  /**
+   * Triggered At
+   * @format date-time
+   */
+  triggered_at: string;
+  /** Error Message */
+  error_message: string | null;
+}
+
+/**
  * WorkflowUpdateRequest
  * Request model for updating a workflow.
  */
@@ -3130,7 +3215,7 @@ export class Api<
       },
       params: RequestParams = {},
     ) =>
-      this.request<WorkflowDefinition[], HTTPValidationError>({
+      this.request<WorkflowListItem[], HTTPValidationError>({
         path: `/api/workflows`,
         method: "GET",
         query: query,

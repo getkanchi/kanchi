@@ -1147,6 +1147,22 @@ class WorkflowDefinition(BaseModel):
         from_attributes = True
 
 
+class WorkflowRunMark(BaseModel):
+    """One of a workflow's latest runs, as the workflow list draws it."""
+
+    id: int
+    status: Literal["pending", "running", "completed", "failed", "rate_limited", "circuit_open"]
+    triggered_at: datetime
+    # The first 300 characters of the error, for a run that failed.
+    error_message: str | None = None
+
+
+class WorkflowListItem(WorkflowDefinition):
+    """A workflow in the list, with its latest runs (newest first, at most 16)."""
+
+    recent_runs: list[WorkflowRunMark] = Field(default_factory=list)
+
+
 class WorkflowCreateRequest(BaseModel):
     """Request model for creating a workflow."""
 

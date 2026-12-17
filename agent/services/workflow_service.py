@@ -20,6 +20,7 @@ from models import (
     WorkflowCreateRequest,
     WorkflowDefinition,
     WorkflowExecutionRecord,
+    WorkflowRunMark,
     WorkflowUpdateRequest,
 )
 from services.actions.registry import validate_action
@@ -613,6 +614,37 @@ class WorkflowService:
 
         executions_db = query.all()
         return [self._db_to_execution(e) for e in executions_db]
+
+    def recent_runs(
+        self, workflow_ids: list[str], per_workflow: int = 16
+    ) -> dict[str, list[WorkflowRunMark]]:
+        """Each workflow's latest runs, newest first: one query per workflow, each answered by
+        the (workflow_id, triggered_at) index, so a busy history costs no more than an idle one.
+        """
+        runs: dict[str, list[WorkflowRunMark]] = {}
+        for workflow_id in workflow_ids:
+            rows = (
+                self.session.query(
+                    WorkflowExecutionDB.id,
+                    WorkflowExecutionDB.status,
+                    WorkflowExecutionDB.triggered_at,
+                    WorkflowExecutionDB.error_message,
+                )
+                .filter(WorkflowExecutionDB.workflow_id == workflow_id)
+                .order_by(WorkflowExecutionDB.triggered_at.desc(), WorkflowExecutionDB.id.desc())
+                .limit(per_workflow)
+                .all()
+            )
+            runs[workflow_id] = [
+                WorkflowRunMark(
+                    id=row.id,
+                    status=row.status,
+                    triggered_at=row.triggered_at,
+                    error_message=(row.error_message or "")[:300] or None,
+                )
+                for row in rows
+            ]
+        return runs
 
     # ==================== Helper Methods ====================
 
