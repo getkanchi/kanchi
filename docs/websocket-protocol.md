@@ -1,6 +1,7 @@
 # Kanchi WebSocket protocol
 
-Kanchi pushes Celery task and worker events to the browser over one WebSocket at `/ws`. This
+Kanchi pushes Celery task and worker events, and the runs of its workflows, to the browser over
+one WebSocket at `/ws`. This
 document is the contract between the backend (`agent/api/websocket_routes.py`,
 `agent/connection_manager.py`, `agent/ws_protocol.py`) and any client.
 
@@ -23,7 +24,7 @@ New clients should speak version 2.
   message. In version 2 each frame after `hello_ok` is a `batch` holding many messages.
 - Control messages have a `type` member. Event messages have no `type`; they have an
   `event_type` member instead (`task-*`, `worker-*`, `kanchi-task-progress`,
-  `kanchi-task-steps`, `kanchi-task-action`). The one exception is the version 1 welcome
+  `kanchi-task-steps`, `kanchi-task-action`, `kanchi-workflow-run`). The one exception is the version 1 welcome
   message, which has neither (see below).
 - Unknown members must be ignored: the server may add members to any message.
 
@@ -62,7 +63,7 @@ From here the connection speaks version 1 until the client sends `hello`.
 
 ## Event messages (both versions)
 
-The same five event messages are sent in both versions; in version 2 they are elements of a
+The same six event messages are sent in both versions; in version 2 they are elements of a
 batch's `messages`. Field lists are those of the backend models named below; the generated
 frontend types for the REST API describe the same objects.
 
@@ -112,6 +113,20 @@ ID is never sent.
 {"id": "action-1", "action_type": "rerun", "status": "completed", "initiated_by_user_id": null, "initiated_by": "admin", "initiated_by_current_session": true, "created_at": "2026-11-30T12:00:07+00:00", "started_at": null, "completed_at": null, "original_task_ids": ["t-1"], "selection_size": 1, "item_total": 0, "item_changed": 0, "item_noop": 0, "item_created": 0, "item_skipped": 0, "item_failed": 0, "summary": {}, "items": [], "rerun_lifecycle_counts": {}, "event_type": "kanchi-task-action"}
 ```
 
+### Workflow run (`WorkflowRunWebSocketEvent`, a `WorkflowExecutionRecord` plus `event_type`)
+
+Sent whenever Kanchi records a run of a workflow or changes one: when a run starts
+(`status: "running"`), when it ends (`completed` or `failed`, with `actions_executed`), when the
+circuit breaker skips one (`circuit_open`), and when a run that a stopped or crashed process left
+running is marked failed. Each message is the run's full current state, as
+`GET /api/workflows/{id}/executions` returns it; a client keeps one run per `id` and replaces it
+with each new message. Hourly-limit and cooldown skips are not recorded as runs, so they send
+nothing.
+
+```json
+{"id": 42, "workflow_id": "wf-1", "triggered_at": "2026-11-30T12:00:08+00:00", "trigger_type": "task.failed", "trigger_event": {"task_id": "t-1", "task_name": "app.tasks.add", "routing_key": "prod-q", "queue": "prod-q", "hostname": "celery@prod-1"}, "status": "completed", "actions_executed": [{"action_type": "task.retry", "status": "success", "result": {}, "error_message": null, "duration_ms": 12}], "error_message": null, "stack_trace": null, "started_at": "2026-11-30T12:00:08+00:00", "completed_at": "2026-11-30T12:00:08+00:00", "duration_ms": 14, "workflow_snapshot": {"name": "Retry timeouts"}, "circuit_breaker_key": null, "event_type": "kanchi-workflow-run"}
+```
+
 ### The resync message (both versions)
 
 ```json
@@ -131,7 +146,7 @@ and ignore it; it is sent to them anyway.
 |---|---|---|
 | `ping` | `{"type": "ping"}` | `{"type": "pong", "timestamp": "2026-12-01T19:10:59.067125Z"}` |
 | `set_mode` | `{"type": "set_mode", "mode": "static"}` | In `static` mode the client receives no event messages at all, until it sends `{"type": "set_mode", "mode": "live"}`. Switching to `static` first sends up to 100 stored task events (one frame each). Answer: `{"type": "mode_changed", "mode": "static", "timestamp": "2026-12-01T19:10:59.067177Z", "events_count": 1}`; `events_count` is `null` for `live`. |
-| `subscribe` | `{"type": "subscribe", "filters": {"event_types": ["task-failed"], "task_names": ["app.add"]}}` | Task, progress and steps messages are then sent only if their `event_type` is in `event_types` and their `task_name` in `task_names` (an empty or missing list allows all). Worker and task-action messages are not filtered. Answer: `{"status": "acknowledged", "filters": {...}, "timestamp": "2026-12-01T19:10:59.067183Z"}`. |
+| `subscribe` | `{"type": "subscribe", "filters": {"event_types": ["task-failed"], "task_names": ["app.add"]}}` | Task, progress and steps messages are then sent only if their `event_type` is in `event_types` and their `task_name` in `task_names` (an empty or missing list allows all). Worker, task-action and workflow-run messages are not filtered. Answer: `{"status": "acknowledged", "filters": {...}, "timestamp": "2026-12-01T19:10:59.067183Z"}`. |
 | `get_stored` | `{"type": "get_stored", "limit": 100}` | Up to `limit` (1–1000, default 1000) recent task events matching the `subscribe` filters, one frame each, then `{"type": "stored_events_sent", "count": 1, "timestamp": "2026-12-01T19:10:59.067189Z"}`. |
 | `hello` | see version 2 | Switches the connection to version 2. |
 
@@ -262,8 +277,8 @@ of strings (missing or `null` means empty; at most 200 patterns per list, each a
 characters). Other members are ignored, so the environment object returned by
 `GET /api/environments` can be sent as it is.
 
-Only task events and worker events are filtered. Progress, steps, task-action and control
-messages are never filtered.
+Task events, worker events and workflow runs are filtered. Progress, steps, task-action and
+control messages are never filtered.
 
 The rule is the one the browser used before (`useEnvironmentMatcher.ts`); server and browser
 give the same answer for every event:
@@ -275,6 +290,11 @@ give the same answer for every event:
 - A value is trimmed too; a missing or blank value matches no pattern.
 - The queue value of a task event is `routing_key`, or `queue` when `routing_key` is `null`.
   The worker value is `hostname`. A worker event has no queue value.
+- A workflow run takes its values from the event that set it off (`trigger_event`): a run of a
+  task trigger (`trigger_type` `task.*`) has that task event's queue and worker values, a run of
+  a worker trigger (`worker.*`) only its worker value. The REST API's workflow history is not
+  filtered by environment, so a page that shows it refetches everything on reconnect and
+  `resync` anyway.
 - With only queue patterns, an event matches if its queue value matches one of them. With only
   worker patterns, if its worker value matches one of them. With both, if either matches.
 
@@ -310,11 +330,12 @@ connection dead, close it and reconnect.
   - task events with the same `task_id`;
   - worker events with the same `hostname`;
   - progress messages with the same `task_id` (steps messages separately, also by `task_id`);
-  - task-action messages with the same `id`.
+  - task-action messages with the same `id`;
+  - workflow-run messages with the same `id`.
 
-  So a client may not see every intermediate state of a task, worker, progress bar or action,
-  but always sees its latest one. Clients must not rely on seeing every event (for example on
-  counting `task-retried` messages); counts come from the REST API.
+  So a client may not see every intermediate state of a task, worker, progress bar, action or
+  workflow run, but always sees its latest one. Clients must not rely on seeing every event
+  (for example on counting `task-retried` messages); counts come from the REST API.
 - **Never coalesced or dropped:** control messages (`pong`, `environment_set`, `hello_ok`,
   `resync`, `error`, and the version 1 replies).
 - **Overflow and resync.** If the queue is still full after coalescing, all queued event
@@ -353,7 +374,8 @@ connection dead, close it and reconnect.
    applying new batches as they arrive. Re-applying a message the fetch already reflected is
    harmless: every event message carries the latest state of its task, worker or action.
 5. **Apply a batch** in one go (one store update per frame, not per message), in order. Merge
-   task events by `task_id`, worker events by `hostname`, task actions by `id`.
+   task events by `task_id`, worker events by `hostname`, task actions and workflow runs by
+   `id`.
 6. **Change environment** with `set_environment`. Start buffering when you send it; when
    `environment_set` arrives, drop what you show for the old environment, refetch for the new
    one, then apply the messages buffered since `environment_set`.

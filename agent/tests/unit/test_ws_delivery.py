@@ -21,6 +21,7 @@ from models import (
     TaskEvent,
     TaskProgressEvent,
     WorkerEvent,
+    WorkflowExecutionRecord,
 )
 from ws_protocol import EnvironmentMatcher
 
@@ -440,6 +441,84 @@ def test_task_action_is_personalised_inside_batches():
     assert mine["initiated_by_current_session"] is True
     assert theirs["initiated_by_current_session"] is False
     assert all("s-1" not in frame for frame in raw)
+
+
+# --- workflow runs -----------------------------------------------------------------------------
+
+
+def workflow_run(run_id, trigger_type="task.failed", status="running", **trigger):
+    # The engine hands over the plain record; the manager adds event_type.
+    return WorkflowExecutionRecord(
+        id=run_id,
+        workflow_id="wf-1",
+        triggered_at=NOW,
+        trigger_type=trigger_type,
+        trigger_event=trigger,
+        status=status,
+    )
+
+
+def test_workflow_runs_reach_both_versions_filtered_like_the_event_that_set_them_off():
+    async def scenario():
+        manager = ConnectionManager(settings())
+        prod, everything, v1 = FakeSocket(), FakeSocket(), FakeSocket()
+        for socket in (prod, everything, v1):
+            manager.register(socket)
+        prod_env = EnvironmentMatcher.from_message(
+            {"queue_patterns": ["prod-*"], "worker_patterns": ["prod-w*"]}
+        )
+        manager.start_protocol(prod, 2, prod_env)
+        manager.start_protocol(everything, 2, None)
+        # Routing key first, then queue, then the worker: as for the task event itself.
+        manager.queue_workflow_run_broadcast(workflow_run(1, routing_key="prod-q", queue="dev-q"))
+        manager.queue_workflow_run_broadcast(workflow_run(2, routing_key=None, queue="prod-q"))
+        manager.queue_workflow_run_broadcast(workflow_run(3, routing_key="dev-q", hostname="dev-w"))
+        manager.queue_workflow_run_broadcast(workflow_run(4, queue="dev-q", hostname="prod-w1"))
+        # A worker event's run belongs to its worker; a run without either value to no pattern.
+        manager.queue_workflow_run_broadcast(
+            workflow_run(5, trigger_type="worker.offline", hostname="prod-w2", queue="dev-q")
+        )
+        manager.queue_workflow_run_broadcast(
+            workflow_run(6, trigger_type="worker.offline", hostname="dev-w", queue="prod-q")
+        )
+        manager.queue_workflow_run_broadcast(workflow_run(7))
+        await wait_until(lambda: len(everything.messages()) == 8 and len(v1.frames) == 7)
+        await asyncio.sleep(0.1)
+        await manager.stop_background_broadcaster()
+        return prod.messages(), everything.messages(), v1.messages()
+
+    prod, everything, v1 = run(scenario())
+
+    assert [m["id"] for m in prod[1:]] == [1, 2, 4, 5]
+    assert [m["id"] for m in everything[1:]] == [1, 2, 3, 4, 5, 6, 7]
+    assert {m["event_type"] for m in everything[1:]} == {"kanchi-workflow-run"}
+    assert [m["id"] for m in v1] == [1, 2, 3, 4, 5, 6, 7]  # version 1: not filtered
+    assert everything[1]["workflow_id"] == "wf-1" and everything[1]["status"] == "running"
+
+
+def test_a_full_queue_keeps_the_newest_state_of_each_workflow_run():
+    async def scenario():
+        gate = asyncio.Event()
+        manager = ConnectionManager(settings(queue_size=4))
+        socket = FakeSocket(gate)
+        manager.register(socket)
+        manager.queue_workflow_run_broadcast(workflow_run(1, status="running"))
+        manager.queue_workflow_run_broadcast(workflow_run(2, status="running"))
+        manager.queue_workflow_run_broadcast(workflow_run(1, status="completed"))
+        manager.queue_workflow_run_broadcast(workflow_run(2, status="failed"))
+        manager.queue_workflow_run_broadcast(workflow_run(3, status="running"))
+        await asyncio.sleep(0.1)
+        gate.set()
+        await wait_until(lambda: any(m.get("id") == 3 for m in socket.messages()))
+        await manager.stop_background_broadcaster()
+        return socket.messages()
+
+    messages = run(scenario())
+
+    runs = [
+        (m["id"], m["status"]) for m in messages if m.get("event_type") == "kanchi-workflow-run"
+    ]
+    assert runs == [(1, "completed"), (2, "failed"), (3, "running")]
 
 
 # --- the hand-off from other threads ---------------------------------------------------------

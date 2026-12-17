@@ -430,6 +430,8 @@ async def initialize_application():
         db_manager=app_state.db_manager,
         monitor_instance=None,  # Will be set after monitor starts
     )
+    # Every run the engine records or changes goes to the browser as it happens.
+    app_state.workflow_engine.on_run = app_state.connection_manager.queue_workflow_run_broadcast
 
     # Pass workflow engine to event handler
     app_state.event_handler = EventHandler(

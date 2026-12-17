@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
@@ -58,8 +59,24 @@ class GuardDecision:
 class WorkflowService:
     """Service for workflow CRUD operations."""
 
-    def __init__(self, session: Session):
+    def __init__(
+        self,
+        session: Session,
+        on_run: Callable[[WorkflowExecutionRecord], None] | None = None,
+    ):
         self.session = session
+        # Told about every run this service records or changes, after it is committed (the
+        # workflow engine passes the WebSocket broadcast).
+        self.on_run = on_run
+
+    def _announce(self, *executions: WorkflowExecutionDB) -> None:
+        if self.on_run is None:
+            return
+        for execution_db in executions:
+            try:
+                self.on_run(self._db_to_execution(execution_db))
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error("Could not announce workflow run %s: %s", execution_db.id, exc)
 
     @staticmethod
     def _circuit_candidate_fields(
@@ -224,6 +241,7 @@ class WorkflowService:
 
         self.session.add(execution_db)
         self.session.commit()
+        self._announce(execution_db)
 
     def _validate_workflow_definition(
         self,
@@ -505,6 +523,7 @@ class WorkflowService:
             {WorkflowDB.last_executed_at: now}, synchronize_session=False
         )
         self.session.commit()
+        self._announce(execution_db)
 
         return execution_db.id
 
@@ -542,6 +561,7 @@ class WorkflowService:
             execution_db.stack_trace = stack_trace
 
         self.session.commit()
+        self._announce(execution_db)
 
     def update_workflow_stats(self, workflow_id: str, success: bool):
         """Update workflow execution statistics."""
@@ -579,6 +599,7 @@ class WorkflowService:
             query = query.filter(WorkflowExecutionDB.id.in_(execution_ids))
         if started_before is not None:
             query = query.filter(WorkflowExecutionDB.started_at < started_before)
+        ids = [row.id for row in query.with_entities(WorkflowExecutionDB.id)] if self.on_run else []
         now = datetime.now(UTC)
         changed = query.update(
             {
@@ -589,6 +610,12 @@ class WorkflowService:
             synchronize_session=False,
         )
         self.session.commit()
+        if ids:
+            self._announce(
+                *self.session.query(WorkflowExecutionDB)
+                .filter(WorkflowExecutionDB.id.in_(ids), WorkflowExecutionDB.status == "failed")
+                .all()
+            )
         return changed
 
     # ==================== Execution History ====================

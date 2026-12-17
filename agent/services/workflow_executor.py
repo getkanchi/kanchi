@@ -3,11 +3,12 @@
 import asyncio
 import logging
 import traceback
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from models import WorkflowDefinition
+from models import WorkflowDefinition, WorkflowExecutionRecord
 from services.action_executor import ACTION_TIMEOUT_SECONDS, ActionExecutor
 from services.workflow_service import INTERRUPTED_MESSAGE, WorkflowService
 
@@ -25,6 +26,7 @@ class WorkflowExecutor:
         *,
         inflight: set[int] | None = None,
         action_timeout: float = ACTION_TIMEOUT_SECONDS,
+        on_run: Callable[[WorkflowExecutionRecord], None] | None = None,
     ):
         self.session = session
         self.db_manager = db_manager
@@ -33,6 +35,7 @@ class WorkflowExecutor:
         # ones it had to cancel.
         self.inflight = inflight if inflight is not None else set()
         self.action_timeout = action_timeout
+        self.on_run = on_run
 
     async def execute_workflow(
         self,
@@ -47,7 +50,7 @@ class WorkflowExecutor:
         ``continue_on_failure``. If the run is cancelled (shutdown), the execution is
         marked failed as interrupted and the cancellation propagates.
         """
-        workflow_service = WorkflowService(self.session)
+        workflow_service = WorkflowService(self.session, on_run=self.on_run)
 
         if circuit_breaker_key is None:
             circuit_breaker_key, _ = workflow_service.resolve_circuit_breaker_key(workflow, context)

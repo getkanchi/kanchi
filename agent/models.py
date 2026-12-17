@@ -1215,6 +1215,16 @@ class WorkflowExecutionRecord(BaseModel):
         from_attributes = True
 
 
+class WorkflowRunWebSocketEvent(WorkflowExecutionRecord):
+    """WebSocket message sent whenever a workflow run is recorded or changes.
+
+    Each message is the run's full current state, as GET /api/workflows/{id}/executions
+    returns it.
+    """
+
+    event_type: Literal["kanchi-workflow-run"] = "kanchi-workflow-run"
+
+
 class ActionConfigDefinition(BaseModel):
     """Reusable action configuration."""
 
