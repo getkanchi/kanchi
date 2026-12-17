@@ -12,6 +12,11 @@ defineProps<{
 }>()
 
 const model = defineModel<T>({ required: true })
+
+defineSlots<{
+  /** The option's content; its label by default. */
+  option?: (props: { option: { value: T, label: string } }) => unknown
+}>()
 </script>
 
 <template>
@@ -29,7 +34,12 @@ const model = defineModel<T>({ required: true })
       :aria-pressed="model === option.value"
       @click="model = option.value"
     >
-      {{ option.label }}
+      <slot
+        name="option"
+        :option="option"
+      >
+        {{ option.label }}
+      </slot>
     </button>
   </div>
 </template>

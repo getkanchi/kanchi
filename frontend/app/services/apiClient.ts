@@ -19,6 +19,8 @@ import type {
   EnvironmentResponse,
   EnvironmentUpdate,
   LoginResponse,
+  QueueDetail,
+  QueueListResponse,
   RerunPreflightResponse,
   RerunSubmitItem,
   RetentionCleanupResponse,
@@ -55,6 +57,12 @@ export type {
   FailingTaskOverview,
   LoginResponse,
   OverviewSeries,
+  QueueAttention,
+  QueueBrokerStatus,
+  QueueDetail,
+  QueueListResponse,
+  QueueSample,
+  QueueSummary,
   RerunInputBaseline,
   RerunInputIssue,
   RerunKind,
@@ -362,6 +370,15 @@ export class ApiService {
 
   async getWorker(hostname: string): Promise<WorkerInfo> {
     return (await this.api.api.getWorkerApiWorkersHostnameGet(segment(hostname))).data
+  }
+
+  // Queues (depth as the ingesting process last read it from the broker)
+  async getQueues(): Promise<QueueListResponse> {
+    return (await this.api.api.listQueuesApiQueuesGet()).data
+  }
+
+  async getQueue(name: string): Promise<QueueDetail> {
+    return (await this.api.api.getQueueApiQueuesNameGet(segment(name))).data
   }
 
   // Health (the backend declares no response model; see stores/health.ts)

@@ -21,7 +21,7 @@
  * the backend's parity test can run it under Node.
  */
 
-interface EnvironmentPatterns {
+export interface EnvironmentPatterns {
   queue_patterns?: string[] | null
   worker_patterns?: string[] | null
 }

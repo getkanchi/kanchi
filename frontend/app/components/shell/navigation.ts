@@ -23,6 +23,7 @@ export const navItems: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: 'dashboard' },
   { label: 'Tasks', path: taskListPath, icon: 'tasks', also: [taskTypesPath] },
   { label: 'Workflows', path: '/workflows', icon: 'workflows' },
+  { label: 'Workers', path: '/workers', icon: 'workers' },
   { label: 'Settings', path: '/settings/workspace', icon: 'settings' },
 ]
 
