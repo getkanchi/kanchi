@@ -24,7 +24,7 @@ test('a worker that goes offline is named without a reload', async ({ page, base
   // A replacement comes up: celery@a's going left nothing to look at.
   api.set('/api/workers', [worker('celery@a', { status: 'offline' }), worker('celery@b')])
   socket.send({ event_type: 'worker-online', hostname: 'celery@b', timestamp: new Date().toISOString() })
-  await expect(headline).toContainText('1 worker is online. The one that went offline left no orphaned run')
+  await expect(headline).toContainText('The only worker is online. One went offline in the last hour without leaving a run behind.')
 
   api.set('/api/workers', [worker('celery@a'), worker('celery@b')])
   socket.send({ event_type: 'worker-online', hostname: 'celery@a', timestamp: new Date().toISOString() })

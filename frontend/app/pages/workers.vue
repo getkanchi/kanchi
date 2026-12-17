@@ -175,7 +175,13 @@ function onRowKeydown(event: KeyboardEvent, row: Row, index: number) {
 /* The note under the list: rules over what the list shows. */
 const note = computed(() => {
   if (view.value === 'offline') {
-    return 'Went silent: its heartbeats stopped and it said nothing. Shut down: it sent a goodbye. Kanchi forgets an offline worker an hour after it last heard from it.'
+    // Only the ways of going that the list shows.
+    const reasons = new Set(offline.value.map(o => o.worker.offline_reason))
+    return [
+      reasons.has('silent') ? 'Went silent: its heartbeats stopped and it said nothing.' : '',
+      reasons.has('shut_down') ? 'Shut down: it sent a goodbye.' : '',
+      'Kanchi forgets an offline worker an hour after it last heard from it.',
+    ].filter(Boolean).join(' ')
   }
   const list = online.value
   if (!list.length) return ''
@@ -211,6 +217,8 @@ const SPLIT_FROM = 1040
 const split = computed(() => width.value >= SPLIT_FROM)
 const listWidth = computed(() => (split.value && selected.value ? width.value - 452 : width.value))
 const showQueues = computed(() => listWidth.value >= 560)
+// Narrow: the name keeps the room. Orphaned runs still show as the row's icon.
+const showLast = computed(() => listWidth.value >= 440)
 const sheetOpen = computed({
   get: () => !split.value && Boolean(selected.value),
   set: (open) => {
@@ -227,8 +235,8 @@ const sheetOpen = computed({
       @retry="load"
     />
 
-    <header class="mb-1 flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-2xl font-semibold tracking-heading text-fg">
+    <header class="flex min-h-[52px] first:-mt-6 flex-wrap items-center justify-between gap-3">
+      <h1 class="text-base font-semibold tracking-title text-fg">
         Workers
       </h1>
     </header>
@@ -244,6 +252,7 @@ const sheetOpen = computed({
       <WorkersHeadline
         :facts="facts"
         :now="now"
+        :view="view"
         @select="selectWorker"
         @show-offline="view = 'offline'"
       />
@@ -292,8 +301,11 @@ const sheetOpen = computed({
                 v-if="showQueues"
                 class="w-[32%]"
               >
-              <col :class="view === 'online' ? 'w-[84px]' : 'w-[168px]'">
-              <col class="w-[96px]">
+              <col :class="view === 'online' ? 'w-[84px]' : (showLast ? 'w-[168px]' : 'w-[148px]')">
+              <col
+                v-if="showLast"
+                class="w-[96px]"
+              >
             </colgroup>
             <thead>
               <tr class="h-row-header border-b border-line-subtle text-left text-xs text-fg-subtle">
@@ -315,7 +327,10 @@ const sheetOpen = computed({
                 >
                   {{ view === 'online' ? 'Running' : 'Went offline' }}
                 </th>
-                <th class="px-2 pr-3 text-right font-normal">
+                <th
+                  v-if="showLast"
+                  class="px-2 pr-3 text-right font-normal"
+                >
                   {{ view === 'online' ? 'Per minute' : 'Orphaned' }}
                 </th>
               </tr>
@@ -377,7 +392,10 @@ const sheetOpen = computed({
                   <td class="px-2 text-right tabular-nums text-fg-muted">
                     {{ row.worker.active_tasks }}
                   </td>
-                  <td class="px-2 pr-3 text-right tabular-nums text-fg-muted">
+                  <td
+                    v-if="showLast"
+                    class="px-2 pr-3 text-right tabular-nums text-fg-muted"
+                  >
                     {{ perMinute(row.worker.tasks_per_minute) }}
                   </td>
                 </template>
@@ -386,6 +404,7 @@ const sheetOpen = computed({
                     {{ wentAtWords(row.worker, now) }}
                   </td>
                   <td
+                    v-if="showLast"
                     class="px-2 pr-3 text-right tabular-nums"
                     :class="row.orphans ? 'text-danger' : 'text-fg-subtle'"
                   >
@@ -395,7 +414,7 @@ const sheetOpen = computed({
               </tr>
               <tr v-if="!rows.length">
                 <td
-                  :colspan="showQueues ? 5 : 4"
+                  :colspan="3 + (showQueues ? 1 : 0) + (showLast ? 1 : 0)"
                   class="px-2.5 py-8 text-center"
                 >
                   <p class="font-medium text-fg">

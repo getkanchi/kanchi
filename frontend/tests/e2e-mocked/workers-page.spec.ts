@@ -6,7 +6,7 @@ import { NOW, mockKanchi, mockSocket, queue, queues, taskEvent, worker } from '.
 
 const minutesAgo = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
 
-test('calm: every worker online says how Kanchi knows, and a worker opens beside the list', async ({ page, baseURL }) => {
+test('calm: every worker online is one sentence, and a worker opens beside the list', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockKanchi(page, baseURL!, {
     '/api/workers': [
@@ -20,8 +20,7 @@ test('calm: every worker online says how Kanchi knows, and a worker opens beside
 
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'calm')
-  await expect(headline).toContainText('All 3 workers are online')
-  await expect(headline).toContainText('Each sent a heartbeat in the last 15 s.')
+  await expect(headline).toHaveText('All 3 workers are online.')
   await expect(headline.locator('.text-danger')).toHaveCount(0)
 
   const list = page.getByTestId('workers-list')
@@ -58,8 +57,7 @@ test('a pod replaced on a deploy is not red: its queues have another consumer', 
 
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'calm')
-  await expect(headline).toContainText('1 worker is online')
-  await expect(headline).toContainText('The one that went offline left no orphaned run, and its queues have other consumers.')
+  await expect(headline).toHaveText('The only worker is online. One went offline in the last hour without leaving a run behind.')
 
   await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /Offline/ }).click()
   const row = page.getByTestId('workers-list').locator('[data-worker="media-worker-6f4d8b-w8j3n@pod"]')
@@ -83,7 +81,7 @@ test('runs a worker left orphaned come first, with the way to them', async ({ pa
 
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'orphaned')
-  await expect(headline).toContainText(/sync-worker-58d7c4-k8p3v@pod went silent at .+ while running a task/)
+  await expect(headline).toContainText(/sync-worker-58d7c4-k8p3v@pod went silent at .+ while running a task, so Kanchi marked that run orphaned\./)
   await expect(headline.getByRole('link', { name: 'Show the run' })).toHaveAttribute('href', /\/tasks\/orphan-1$/)
 
   await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /Offline/ }).click()
@@ -91,7 +89,7 @@ test('runs a worker left orphaned come first, with the way to them', async ({ pa
   await expect(row).toContainText('1 run')
   await row.click()
   const panel = page.getByTestId('worker-panel')
-  await expect(panel.getByTestId('worker-callouts')).toContainText('was running push_order_updates when it went silent')
+  await expect(panel.getByTestId('worker-callouts')).toContainText('It had not finished push_order_updates when it went silent.')
   await expect(panel).toContainText('912')
 })
 
@@ -109,10 +107,12 @@ test('a queue left with waiting messages and no online consumer is red; an empty
 
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'stranded')
-  await expect(headline).toContainText('No online worker takes from sync')
-  await expect(headline).toContainText('186 messages wait in it.')
+  await expect(headline).toContainText(/^186 waiting and no online worker takes from sync\. sync-worker-58d7c4-k8p3v@pod took from it until (\d+ \w+ )?\d\d:\d\d\./)
   await headline.getByRole('button', { name: 'Show sync-worker-58d7c4-k8p3v@pod' }).click()
-  await expect(page.getByTestId('worker-panel').getByTestId('worker-queues')).toContainText('No consumer online')
+  const panel = page.getByTestId('worker-panel')
+  await expect(panel.getByTestId('worker-queues')).toContainText('No consumer online')
+  // One line for the queues it left, not one per queue; an empty one is not among them.
+  await expect(panel.getByTestId('worker-callouts')).toHaveText('No online worker takes from sync now; 186 messages wait in it.')
 
   // A worker on those queues comes up: the next fetch makes it calm again.
   api.set('/api/workers', [
@@ -123,7 +123,7 @@ test('a queue left with waiting messages and no online consumer is red; an empty
   api.set('/api/queues', queues([queue('sync', 186), queue('billing', 0)]))
   await page.clock.runFor(11_000)
   await expect(headline).toHaveAttribute('data-kind', 'calm')
-  await expect(headline).toContainText('2 workers are online')
+  await expect(headline).toContainText('Both workers are online. One went offline in the last hour without leaving a run behind.')
 })
 
 test('no worker online is said, and nothing heard yet is not red', async ({ page, baseURL }) => {
@@ -135,7 +135,7 @@ test('no worker online is said, and nothing heard yet is not red', async ({ page
   await page.goto(`${baseURL}/workers`)
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'none-online')
-  await expect(headline).toContainText('No worker is online')
+  await expect(headline).toHaveText('No worker is online, so nothing is taking tasks. Kanchi sees a worker once it sends a heartbeat.')
 
   api.set('/api/workers', [])
   await page.clock.runFor(11_000)
@@ -154,7 +154,7 @@ test('a late heartbeat is said, not coloured', async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/workers`)
   const headline = page.getByTestId('workers-headline')
   await expect(headline).toHaveAttribute('data-kind', 'late')
-  await expect(headline).toContainText('search-worker-74c6d9-h5v2k@pod is late with its heartbeat')
+  await expect(headline).toHaveText('Both workers are online; search-worker-74c6d9-h5v2k@pod is late with its heartbeat.')
   await expect(headline.locator('.text-danger')).toHaveCount(0)
   await expect(page.getByTestId('workers-list').locator('[data-worker="search-worker-74c6d9-h5v2k@pod"]')).toContainText('heartbeat late')
 })

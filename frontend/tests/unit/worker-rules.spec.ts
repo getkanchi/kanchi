@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueueSummary, TaskEvent, WorkerInfo } from '~/services/apiClient'
 import {
-  calmProofWords,
-  calmTitleWords,
+  calmWorkersWords,
   offlineWorkers,
   usualVersion,
   wentAtWords,
@@ -68,19 +67,7 @@ describe('workersHeadline: going offline is a fact, its consequences need a pers
 
     expect(line.kind).toBe('calm')
     if (line.kind !== 'calm') return
-    expect(calmTitleWords(line)).toBe('1 worker is online')
-    expect(calmProofWords(line)).toBe('It sent a heartbeat in the last 15 s. The one that went offline left no orphaned run, and its queues have other consumers.')
-  })
-
-  it('does not claim other consumers when the replacement has not said its queues', () => {
-    const line = workersHeadline(facts([
-      worker('new', { queues: null }),
-      gone('old', ['media']),
-    ]))
-    expect(line.kind).toBe('calm')
-    if (line.kind !== 'calm') return
-    expect(line.covered).toBe(false)
-    expect(calmProofWords(line)).not.toContain('other consumers')
+    expect(calmWorkersWords(line)).toBe('The only worker is online. One went offline in the last hour without leaving a run behind.')
   })
 
   it('runs left orphaned come first, with how the worker went', () => {
@@ -130,11 +117,10 @@ describe('workersHeadline: going offline is a fact, its consequences need a pers
     expect(line.kind).toBe('late')
   })
 
-  it('calm proves itself with the heartbeat limit', () => {
-    const line = workersHeadline(facts([worker('a'), worker('b', { late_after_seconds: 30 })]))
+  it('calm says who is online', () => {
+    const line = workersHeadline(facts([worker('a'), worker('b')]))
     if (line.kind !== 'calm') throw new Error(line.kind)
-    expect(calmTitleWords(line)).toBe('Both workers are online')
-    expect(calmProofWords(line)).toBe('Each sent a heartbeat in the last 30 s.')
+    expect(calmWorkersWords(line)).toBe('Both workers are online.')
   })
 })
 

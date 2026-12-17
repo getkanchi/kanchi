@@ -66,30 +66,50 @@ const callouts = computed<Callout[]>(() => {
   }
   const o = gone.value
   if (o) {
-    const shown = o.orphans.slice(0, 3)
-    for (const run of shown) {
+    // One line per task name: the worker is this panel's subject, so it is "it".
+    const byName = new Map<string, TaskEvent[]>()
+    for (const run of o.orphans) byName.set(run.task_name ?? '', [...(byName.get(run.task_name ?? '') ?? []), run])
+    const groups = [...byName.entries()]
+    for (const [name, runs] of groups.slice(0, 3)) {
+      const short = splitTaskName(name).short || 'a task'
+      out.push(runs.length === 1
+        ? {
+            icon: 'orphaned',
+            text: `It had not finished ${short} when it ${wentWords(w)}. Kanchi marked that run orphaned.`,
+            link: { label: 'Show the run', to: `/tasks/${runs[0]!.task_id}` },
+          }
+        : {
+            icon: 'orphaned',
+            text: `It had not finished ${runs.length} runs of ${short} when it ${wentWords(w)}. Kanchi marked them orphaned.`,
+            link: { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${w.hostname};task:${name}` } } },
+          })
+    }
+    const rest = groups.slice(3).reduce((sum, [, runs]) => sum + runs.length, 0)
+    if (rest) {
       out.push({
         icon: 'orphaned',
-        text: `${w.hostname} was running ${splitTaskName(run.task_name).short} when it ${wentWords(w)}. Kanchi marked that run orphaned.`,
-        link: { label: 'Show the run', to: `/tasks/${run.task_id}` },
+        text: `And ${plural(rest, 'run')} of other tasks.`,
+        link: { label: 'Show all its orphaned runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${w.hostname}` } } },
       })
     }
-    if (o.orphans.length > shown.length) {
-      out.push({
-        icon: 'orphaned',
-        text: `And ${plural(o.orphans.length - shown.length, 'more run')}.`,
-        link: { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${w.hostname}` } } },
-      })
-    }
-    for (const queue of o.stranded) {
+    if (o.stranded.length) {
+      const names = o.stranded.map(queue => queue.name)
+      const waiting = o.stranded.reduce((sum, queue) => sum + (queue.depth ?? 0), 0)
+      const one = names.length === 1
       out.push({
         icon: 'stranded',
-        text: `No online worker takes from ${queue.name} now, and ${plural(queue.depth ?? 0, 'message')} ${queue.depth === 1 ? 'waits' : 'wait'} in it.`,
+        text: `No online worker takes from ${listWords(names)} now; ${plural(waiting, 'message')} ${waiting === 1 ? 'waits' : 'wait'} in ${one ? 'it' : 'them'}.`,
       })
     }
   }
   return out
 })
+
+/** "a", "a and b", "a, b and c", "a, b, c and 3 more". */
+function listWords(names: string[], shown = 4): string {
+  if (names.length > shown + 1) return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? ''
+}
 
 /* The queues it takes from, with what the broker says about them. */
 const queueRows = computed(() => {

@@ -13,7 +13,7 @@ import { Button } from '~/components/ui/button'
 import { taskListPath } from '~/components/shell/navigation'
 import { exceptionText, formatShortTime, splitModule } from '~/utils/taskFormat'
 import { formatCount, formatSeconds, headline, rangeWords } from '~/utils/overviewRules'
-import { allOnlineWords, calmTitleWords, redWords, twoNames, wentQuietlyWords, type WorkerFacts } from '~/utils/workerRules'
+import { calmWorkersWords, redWords, twoNames, type WorkerFacts } from '~/utils/workerRules'
 
 const props = defineProps<{
   overview: DashboardOverview
@@ -79,7 +79,7 @@ function workersProof(): string {
     case 'empty':
       return 'No worker has reported yet.'
     case 'calm':
-      return [`${w.offline.length ? calmTitleWords(w) : allOnlineWords(w.online)}.`, wentQuietlyWords(w)].filter(Boolean).join(' ')
+      return calmWorkersWords(w)
     case 'late':
       return w.late.length === 1
         ? `${w.late[0]!.hostname} is late with its heartbeat.`

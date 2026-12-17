@@ -208,7 +208,7 @@ describe('headline', () => {
 
   it('does not make a replaced worker red: its queues have another consumer', () => {
     const line = headline(overview({ tasks: [usual] }), facts([worker('new'), worker('old', 'offline')]))
-    expect(line).toMatchObject({ kind: 'calm', workers: { kind: 'calm', online: 1, covered: true } })
+    expect(line).toMatchObject({ kind: 'calm', workers: { kind: 'calm', online: 1 } })
   })
 
   it('is calm otherwise, and calls it usual only with a band', () => {

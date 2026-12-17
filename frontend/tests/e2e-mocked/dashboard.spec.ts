@@ -144,7 +144,7 @@ test('a worker that went offline is red only when its going needs a person', asy
   api.set('/api/workers', [worker('celery@a'), worker('sync-worker-58d7c4-zt6mw@pod', { queues: ['sync'] }), gone])
   api.set('/api/queues', queues([queue('sync', 40)]))
   await page.clock.runFor(31_000)
-  await expect(headline).toContainText('2 workers are online. The one that went offline left no orphaned run, and its queues have other consumers.')
+  await expect(headline).toContainText('Both workers are online. One went offline in the last hour without leaving a run behind.')
 })
 
 test('the range is asked for, kept, and a box chooses the chart', async ({ page, baseURL }) => {

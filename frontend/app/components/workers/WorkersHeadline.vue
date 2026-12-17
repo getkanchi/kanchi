@@ -1,96 +1,43 @@
 <script setup lang="ts">
 /**
- * The Workers page's opening sentence. Which one is said is workerRules.workersHeadline();
- * this says it, and ends a red one with the one thing to do.
+ * The Workers page's one sentence. Which one is said is workerRules.workersHeadline(), and
+ * workersSay() words it; a red one ends with the one thing to do, as a link.
  */
 import { computed } from 'vue'
 import StatusIcon from '~/components/StatusIcon.vue'
 import WorkerIcon from '~/components/workers/WorkerIcon.vue'
-import { Button } from '~/components/ui/button'
-import {
-  calmProofWords,
-  calmTitleWords,
-  redWords,
-  seconds,
-  silentFor,
-  twoNames,
-  workersHeadline,
-  type WorkerFacts,
-} from '~/utils/workerRules'
-import { taskListPath } from '~/components/shell/navigation'
+import { workersHeadline, workersSay, type WorkerFacts } from '~/utils/workerRules'
 
-const props = defineProps<{ facts: WorkerFacts, now: Date }>()
+const props = defineProps<{ facts: WorkerFacts, now: Date, view: 'online' | 'offline' }>()
 const emit = defineEmits<{ select: [hostname: string], showOffline: [] }>()
 
 const line = computed(() => workersHeadline(props.facts))
+const parts = computed(() => workersSay(line.value, props.now))
 
-interface Said {
-  icon: 'orphaned' | 'stranded' | 'late' | 'calm' | 'quiet'
-  title: string
-  detail?: string
-  link?: { label: string, to: string | { path: string, query: Record<string, string> } }
-  button?: { label: string, run: () => void }
-}
+const icon = computed(() => {
+  const kind = line.value.kind
+  if (kind === 'orphaned') return 'orphaned'
+  if (kind === 'none-online' || kind === 'stranded') return 'stranded'
+  if (kind === 'late') return 'late'
+  if (kind === 'calm') return 'calm'
+  return 'quiet'
+})
 
-const said = computed<Said>(() => {
+type Action = { label: string, to: string } | { label: string, run: () => void }
+
+const action = computed<Action | null>(() => {
   const l = line.value
-  switch (l.kind) {
-    case 'orphaned': {
-      const words = redWords(l, props.now)
-      if (l.offline.length === 1) {
-        const hostname = l.offline[0]!.worker.hostname
-        return {
-          icon: 'orphaned',
-          ...words,
-          link: l.runs.length === 1
-            ? { label: 'Show the run', to: `/tasks/${l.runs[0]!.task_id}` }
-            : { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${hostname}` } } },
-        }
-      }
-      return { icon: 'orphaned', ...words, button: { label: 'Show offline workers', run: () => emit('showOffline') } }
-    }
-    case 'none-online':
-      return { icon: 'stranded', ...redWords(l, props.now), button: { label: 'Show offline workers', run: () => emit('showOffline') } }
-    case 'stranded': {
-      const one = l.offline.length === 1 ? l.offline[0]!.worker : null
-      return {
-        icon: 'stranded',
-        ...redWords(l, props.now),
-        button: one ? { label: `Show ${one.hostname}`, run: () => emit('select', one.hostname) } : { label: 'Show offline workers', run: () => emit('showOffline') },
-      }
-    }
-    case 'blind':
-      return {
-        icon: 'quiet',
-        title: 'Kanchi is not receiving events',
-        detail: `So it cannot tell whether the ${l.online === 1 ? 'worker' : `${l.online} workers`} it last heard from ${l.online === 1 ? 'is' : 'are'} still online.`,
-      }
-    case 'late': {
-      if (l.late.length === 1) {
-        const worker = l.late[0]!
-        return {
-          icon: 'late',
-          title: `${worker.hostname} is late with its heartbeat`,
-          detail: `No heartbeat for ${seconds(silentFor(worker, props.now))}. It sends one every ${seconds(worker.heartbeat_interval_seconds ?? 2)}; Kanchi marks a worker offline after ${seconds(worker.offline_after_seconds ?? 30)} without one.`,
-          button: { label: `Show ${worker.hostname}`, run: () => emit('select', worker.hostname) },
-        }
-      }
-      return {
-        icon: 'late',
-        title: `${l.late.length} of ${l.online} workers are late with their heartbeats`,
-        detail: `${twoNames(l.late.map(w => w.hostname), 'worker')}. Kanchi marks a worker offline after ${seconds(l.late[0]!.offline_after_seconds ?? 30)} without one.`,
-      }
-    }
-    case 'calm':
-      return { icon: 'calm', title: calmTitleWords(l), detail: calmProofWords(l) }
-    case 'empty':
-      return {
-        icon: 'quiet',
-        title: 'Kanchi has not heard from a worker yet',
-        detail: 'A worker shows here once it sends an event; Celery workers send a heartbeat every 2 s.',
-      }
+  if (l.kind === 'orphaned') {
+    const one = l.runs.length === 1 ? l.runs[0]! : null
+    if (one) return { label: 'Show the run', to: `/tasks/${one.task_id}` }
+    return props.view === 'offline' ? null : { label: 'Show offline workers', run: () => emit('showOffline') }
   }
-  return { icon: 'quiet', title: '' }
+  if (l.kind === 'stranded') {
+    const gone = l.offline.map(o => o.worker)
+    if (gone.length === 1) return { label: `Show ${gone[0]!.hostname}`, run: () => emit('select', gone[0]!.hostname) }
+    return props.view === 'offline' ? null : { label: 'Show the offline workers', run: () => emit('showOffline') }
+  }
+  return null
 })
 </script>
 
@@ -99,19 +46,19 @@ const said = computed<Said>(() => {
     aria-label="Current state"
     data-testid="workers-headline"
     :data-kind="line.kind"
-    class="grid grid-cols-[22px_minmax(0,1fr)] items-start gap-x-3 pb-5 pt-3 sm:grid-cols-[22px_minmax(0,1fr)_auto]"
+    class="flex items-start gap-2 pb-3.5 text-base leading-5 text-fg"
   >
-    <span class="mt-[3px] [&_svg]:size-[22px]">
+    <span class="mt-[2px] flex shrink-0 [&_svg]:size-4">
       <StatusIcon
-        v-if="said.icon === 'orphaned'"
+        v-if="icon === 'orphaned'"
         status="orphaned"
       />
       <WorkerIcon
-        v-else-if="said.icon === 'stranded' || said.icon === 'late'"
-        :name="said.icon"
+        v-else-if="icon === 'stranded' || icon === 'late'"
+        :name="icon"
       />
       <svg
-        v-else-if="said.icon === 'calm'"
+        v-else-if="icon === 'calm'"
         viewBox="0 0 16 16"
         fill="none"
         stroke-width="1.8"
@@ -145,33 +92,32 @@ const said = computed<Said>(() => {
         />
       </svg>
     </span>
-    <div class="min-w-0">
-      <h2 class="text-2xl font-semibold tracking-heading text-fg [overflow-wrap:anywhere]">
-        {{ said.title }}
-      </h2>
-      <p
-        v-if="said.detail"
-        class="mt-1 max-w-[84ch] text-base [overflow-wrap:anywhere]"
-        :class="said.icon === 'calm' || said.icon === 'quiet' ? 'text-fg-subtle' : 'text-fg-muted'"
+    <p class="min-w-0 [overflow-wrap:anywhere]">
+      <template
+        v-for="(part, i) in parts"
+        :key="i"
       >
-        {{ said.detail }}
-      </p>
-    </div>
-    <Button
-      v-if="said.link"
-      as-child
-      :variant="said.icon === 'orphaned' || said.icon === 'stranded' ? 'primary' : 'default'"
-      class="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:mt-0"
-    >
-      <NuxtLink :to="said.link.to">{{ said.link.label }}</NuxtLink>
-    </Button>
-    <Button
-      v-else-if="said.button"
-      :variant="said.icon === 'orphaned' || said.icon === 'stranded' ? 'primary' : 'default'"
-      class="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:mt-0"
-      @click="said.button.run"
-    >
-      {{ said.button.label }}
-    </Button>
+        <b
+          v-if="typeof part !== 'string'"
+          class="font-medium"
+        >{{ part.b }}</b><span v-else>{{ part }}</span>
+      </template>
+      <template v-if="action">
+        {{ ' ' }}
+        <NuxtLink
+          v-if="'to' in action"
+          :to="action.to"
+          class="ml-0.5 whitespace-nowrap underline decoration-line underline-offset-[3px] hover:decoration-fg-subtle"
+        >{{ action.label }}</NuxtLink>
+        <button
+          v-else
+          type="button"
+          class="ml-0.5 whitespace-nowrap underline decoration-line underline-offset-[3px] hover:decoration-fg-subtle"
+          @click="action.run"
+        >
+          {{ action.label }}
+        </button>
+      </template>
+    </p>
   </section>
 </template>

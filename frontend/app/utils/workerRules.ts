@@ -144,7 +144,7 @@ export type WorkersHeadline
     | { kind: 'stranded', offline: OfflineWorker[], queues: QueueSummary[] }
     | { kind: 'blind', online: number }
     | { kind: 'late', late: WorkerInfo[], online: number }
-    | { kind: 'calm', online: number, within: number, offline: OfflineWorker[], covered: boolean }
+    | { kind: 'calm', online: number, offline: OfflineWorker[] }
     | { kind: 'empty' }
 
 /**
@@ -155,8 +155,7 @@ export type WorkersHeadline
  * 4. Kanchi receives no events, so whether the workers are still there is not known;
  * 5. online workers whose heartbeat is late (not red: they may still answer);
  * 6. calm: every worker it lists is online, each heard within its late limit. Workers that
- *    went offline without a consequence are said, not coloured; "their queues have other
- *    consumers" only when every one of their queues has an online worker taking from it.
+ *    went offline without a consequence are said, not coloured.
  * 7. nothing heard yet.
  */
 export function workersHeadline(facts: WorkerFacts): WorkersHeadline {
@@ -183,10 +182,7 @@ export function workersHeadline(facts: WorkerFacts): WorkersHeadline {
   const late = online.filter(worker => worker.heartbeat_late === true)
   if (late.length) return { kind: 'late', late, online: online.length }
 
-  const covered = offline.length > 0 && offline.every(o =>
-    o.worker.queues?.length && o.worker.queues.every(queue => consumersOf(queue, facts.workers).length > 0))
-  const within = Math.max(...online.map(worker => worker.late_after_seconds ?? 15))
-  return { kind: 'calm', online: online.length, within, offline, covered: Boolean(covered) }
+  return { kind: 'calm', online: online.length, offline }
 }
 
 export type RedHeadline = Extract<WorkersHeadline, { kind: 'orphaned' | 'none-online' | 'stranded' }>
@@ -205,13 +201,13 @@ export function redWords(line: RedHeadline, now = new Date()): { title: string, 
       const runs = line.runs.length
       const when = at(worker.offline_since)
       return {
-        title: `${worker.hostname} ${wentWords(worker)}${when ? ` at ${when}` : ''} while running ${runs === 1 ? 'a task' : `${runs} tasks`}`,
+        title: `${worker.hostname} ${wentWords(worker)}${when ? ` at ${when}` : ''} with ${runs === 1 ? 'a run' : `${runs} runs`} unfinished`,
         detail: `Kanchi marked ${runs === 1 ? 'that run' : 'those runs'} orphaned.`,
       }
     }
     return {
       title: `${plural(line.runs.length, 'run')} were orphaned when ${line.offline.length} workers went offline`,
-      detail: `${twoNames(line.offline.map(o => o.worker.hostname), 'worker')} were running them.`,
+      detail: `${twoNames(line.offline.map(o => o.worker.hostname), 'worker')} had not finished them.`,
     }
   }
   if (line.kind === 'none-online') {
@@ -236,15 +232,6 @@ export function redWords(line: RedHeadline, now = new Date()): { title: string, 
   }
 }
 
-/** The words that say how the offline workers of a calm line went: nothing left to look at. */
-export function wentQuietlyWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
-  const n = line.offline.length
-  if (!n) return ''
-  const went = n === 1 ? 'The one that went offline left' : `The ${n} that went offline left`
-  const queues = line.covered ? `, and ${n === 1 ? 'its' : 'their'} queues have other consumers` : ''
-  return `${went} no orphaned run${queues}.`
-}
-
 /** "All 4 workers are online", "Both workers are online", "The only worker is online". */
 export function allOnlineWords(count: number): string {
   if (count === 1) return 'The only worker is online'
@@ -252,14 +239,69 @@ export function allOnlineWords(count: number): string {
   return `All ${count} workers are online`
 }
 
-/** The calm line's title: "all" only when no worker Kanchi lists is offline. */
-export function calmTitleWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
-  if (!line.offline.length) return allOnlineWords(line.online)
-  return `${plural(line.online, 'worker')} ${line.online === 1 ? 'is' : 'are'} online`
+/**
+ * The calm line, the same on the Workers page and the dashboard: who is online, and the
+ * workers that went offline in the last hour (Kanchi forgets one after an hour) without a
+ * consequence. A run they left that someone resolved is not one any more.
+ */
+export function calmWorkersWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
+  const n = line.offline.length
+  const off = n ? ` ${n === 1 ? 'One' : n} went offline in the last hour without leaving a run behind.` : ''
+  return `${allOnlineWords(line.online)}.${off}`
 }
 
-/** The calm line's second sentence: what proves it, and what went without consequence. */
-export function calmProofWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
-  const heard = `${line.online === 1 ? 'It' : 'Each'} sent a heartbeat in the last ${seconds(line.within)}.`
-  return [heard, wentQuietlyWords(line)].filter(Boolean).join(' ')
+/** A sentence in parts: names in bold, the rest plain. */
+export type SayPart = string | { b: string }
+
+/** Two names in bold ("a and b"), or a count ("3 workers"). */
+export function twoBold(names: string[], noun: string): SayPart[] {
+  if (names.length > 2) return [`${names.length} ${noun}s`]
+  return names.flatMap((name, i): SayPart[] => (i ? [' and ', { b: name }] : [{ b: name }]))
+}
+
+/** The Workers page's one sentence for each line. */
+export function workersSay(line: WorkersHeadline, now = new Date()): SayPart[] {
+  const at = (iso: string | null | undefined) => formatShortTime(iso, now)
+  switch (line.kind) {
+    case 'orphaned': {
+      const runs = line.runs.length
+      if (line.offline.length === 1) {
+        const { worker } = line.offline[0]!
+        const when = at(worker.offline_since)
+        return [
+          { b: worker.hostname },
+          ` ${wentWords(worker)}${when ? ` at ${when}` : ''} while running ${runs === 1 ? 'a task' : `${runs.toLocaleString('en-US')} tasks`}, so Kanchi marked ${runs === 1 ? 'that run' : 'those runs'} orphaned.`,
+        ]
+      }
+      return [`${plural(runs, 'run')} were orphaned when ${line.offline.length} workers went offline in the last hour.`]
+    }
+    case 'none-online':
+      return ['No worker is online, so nothing is taking tasks. Kanchi sees a worker once it sends a heartbeat.']
+    case 'stranded': {
+      const waiting = line.queues.reduce((sum, queue) => sum + (queue.depth ?? 0), 0)
+      const gone = line.offline.map(o => o.worker)
+      const one = gone.length === 1 ? gone[0]! : null
+      const when = one ? at(one.offline_since) : ''
+      const it = line.queues.length === 1 ? 'it' : 'them'
+      return [
+        `${waiting.toLocaleString('en-US')} waiting and no online worker takes from `,
+        ...twoBold(line.queues.map(queue => queue.name), 'queue'),
+        '.',
+        ...(one ? [' ', { b: one.hostname }, ` took from ${it} until ${when ? when : `it ${wentWords(one)}`}.`] : []),
+      ]
+    }
+    case 'blind':
+      return [`Kanchi is not receiving events, so it cannot tell whether the ${line.online === 1 ? 'worker' : `${line.online} workers`} it last heard from ${line.online === 1 ? 'is' : 'are'} still online.`]
+    case 'late':
+      return [
+        `${allOnlineWords(line.online)}; `,
+        ...twoBold(line.late.map(worker => worker.hostname), 'worker'),
+        line.late.length > 1 ? ' are late with their heartbeats.' : ' is late with its heartbeat.',
+      ]
+    case 'calm':
+      return [calmWorkersWords(line)]
+    case 'empty':
+      return ['Kanchi has not heard from a worker yet. It sees a worker once it sends a heartbeat.']
+  }
+  return []
 }
