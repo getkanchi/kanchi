@@ -356,6 +356,60 @@ export interface ConditionGroup {
 }
 
 /**
+ * DashboardOverview
+ * The dashboard's measurements for one time range.
+ */
+export interface DashboardOverview {
+  /** Range */
+  range: "1h" | "6h" | "24h" | "7d" | "30d";
+  /**
+   * Start
+   * @format date-time
+   */
+  start: string;
+  /**
+   * End
+   * @format date-time
+   */
+  end: string;
+  /** Bucket Minutes */
+  bucket_minutes: number;
+  /** Timezone */
+  timezone: string;
+  /** Bucket Dates */
+  bucket_dates: string[] | null;
+  /** Min History Days */
+  min_history_days: number;
+  /** Succeeded */
+  succeeded: number[];
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  failed: OverviewSeries;
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  processed: OverviewSeries;
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  runtime_p95: OverviewSeries;
+  /** Tasks */
+  tasks: FailingTaskOverview[];
+  /** Tasks Total */
+  tasks_total: number;
+}
+
+/**
  * DataRetentionConfig
  * Retention policy for stored operational data.
  */
@@ -478,6 +532,43 @@ export interface EnvironmentUpdate {
   is_default?: boolean | null;
 }
 
+/**
+ * FailingTaskOverview
+ * A task with failed or orphaned runs in the window.
+ */
+export interface FailingTaskOverview {
+  /** Task Name */
+  task_name: string;
+  /** Kind */
+  kind: "failed" | "orphaned";
+  /** Count */
+  count: number;
+  /** Unresolved */
+  unresolved: number;
+  /** Record */
+  record: number | null;
+  /**
+   * First At
+   * @format date-time
+   */
+  first_at: string;
+  /**
+   * Last At
+   * @format date-time
+   */
+  last_at: string;
+  /** Latest Task Id */
+  latest_task_id: string;
+  /** Exception */
+  exception: string | null;
+  /** Buckets */
+  buckets: number[];
+  /** Unusual Since */
+  unusual_since: string | null;
+  /** Count Since */
+  count_since: number | null;
+}
+
 /** HTTPValidationError */
 export interface HTTPValidationError {
   /** Detail */
@@ -545,6 +636,25 @@ export interface LoginResponse {
 export interface LogoutRequest {
   /** Session Id */
   session_id?: string | null;
+}
+
+/**
+ * OverviewSeries
+ * One measurement over the window, bucket by bucket, beside its usual range.
+ *
+ * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+ * service asks for; a bucket's band is null when no earlier day had a value there.
+ */
+export interface OverviewSeries {
+  /** Values */
+  values: (number | null)[];
+  /** Total */
+  total: number | null;
+  /** History Days */
+  history_days: number;
+  /** Band */
+  band: (UsualRange | null)[] | null;
+  usual: UsualRange | null;
 }
 
 /**
@@ -1556,6 +1666,19 @@ export interface UserSessionUpdate {
   preferences?: Record<string, any> | null;
 }
 
+/**
+ * UsualRange
+ * Where a measurement was in the same window on each earlier day Kanchi has.
+ */
+export interface UsualRange {
+  /** Low */
+  low: number;
+  /** High */
+  high: number;
+  /** Median */
+  median: number;
+}
+
 /** ValidationError */
 export interface ValidationError {
   /** Location */
@@ -2086,6 +2209,38 @@ export class Api<
       this.request<TaskEvent[], HTTPValidationError>({
         path: `/api/tasks/orphaned`,
         method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Runs that succeeded and failed, runtime p95 and failing tasks, bucket by bucket, each beside where it was in the same window on the last 7 days.
+     *
+     * @tags tasks
+     * @name GetTaskOverviewApiTasksOverviewGet
+     * @summary Get Task Overview
+     * @request GET:/api/tasks/overview
+     */
+    getTaskOverviewApiTasksOverviewGet: (
+      query?: {
+        /**
+         * Range
+         * Time range: 1h, 6h, 24h, 7d or 30d (in days)
+         * @default "24h"
+         */
+        range?: "1h" | "6h" | "24h" | "7d" | "30d";
+        /**
+         * Tz
+         * IANA time zone whose clock the buckets follow, e.g. Europe/Berlin; UTC when missing or unknown
+         */
+        tz?: string | null;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<DashboardOverview, HTTPValidationError>({
+        path: `/api/tasks/overview`,
+        method: "GET",
+        query: query,
         format: "json",
         ...params,
       }),

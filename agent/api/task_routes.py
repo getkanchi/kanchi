@@ -11,7 +11,9 @@ from config import Config
 from database import TaskEventDB, ensure_utc_isoformat
 from models import (
     TASK_ISSUE_LOOKBACK_MAX_HOURS,
+    DashboardOverview,
     LegacyTaskRetryResponse,
+    OverviewRange,
     RerunUnavailableReason,
     TaskActionItemOutcome,
     TaskActionType,
@@ -28,6 +30,7 @@ from services import (
     SessionService,
     TaskService,
 )
+from services.overview_service import OverviewService
 from services.task_action_service import TaskActionService, TaskActionValidationError
 from services.task_dispatcher import get_task_dispatcher
 from services.task_service import SORTABLE_TASK_COLUMNS
@@ -175,6 +178,24 @@ def create_router(app_state) -> APIRouter:
         """Get tasks that have been marked as orphaned and NOT yet retried."""
         task_service = TaskService(session, active_env=active_env)
         return task_service.get_unretried_orphaned_tasks()
+
+    @router.get("/tasks/overview", response_model=DashboardOverview)
+    def get_task_overview(
+        range: OverviewRange = Query(
+            default="24h", description="Time range: 1h, 6h, 24h, 7d or 30d (in days)"
+        ),
+        tz: str | None = Query(
+            default=None,
+            max_length=64,
+            description="IANA time zone whose clock the buckets follow, e.g. Europe/Berlin; "
+            "UTC when missing or unknown",
+        ),
+        session: Session = Depends(get_db),
+        active_env=Depends(get_active_env),
+    ):
+        """Runs that succeeded and failed, runtime p95 and failing tasks, bucket by bucket,
+        each beside where it was in the same window on the last 7 days."""
+        return OverviewService(session, active_env=active_env).overview(range, tz=tz)
 
     @router.get("/tasks/failed/recent", response_model=list[TaskEvent])
     def get_recent_failed_tasks(

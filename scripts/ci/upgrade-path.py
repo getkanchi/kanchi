@@ -13,7 +13,8 @@
    case-insensitive unique index refused them).
 2. Upgrades one migration at a time to head and prints how long each took.
 3. Checks that every table kept its rows and every timestamp its instant, read back
-   through a session in a time zone far from UTC, and that the task list answers. Before
+   through a session in a time zone far from UTC, and that the task list and the dashboard
+   overview answer (the overview prints its time per range). Before
    the upgrade, PostgreSQL's columns without a time zone hold wall-clock time in the
    database's default zone, so that is how they are read (as migration 2f2c708b40e6
    converts them). Each name or host that differs only in case or accent must find
@@ -432,6 +433,25 @@ def list_tasks(url: str, expected_tasks: int) -> None:
     print(f"== task list: {total} tasks, newest {page['data'][0].timestamp.isoformat()}")
 
 
+def overview(url: str) -> None:
+    """The dashboard's overview answers for every range; prints how long each took."""
+    from services.overview_service import RANGES, OverviewService
+
+    manager = DatabaseManager(url)
+    try:
+        timings = []
+        for range_key in RANGES:
+            with manager.get_session() as session:
+                start = time.perf_counter()
+                result = OverviewService(session).overview(range_key, now=NOW)  # type: ignore[arg-type]
+                timings.append(f"{range_key} {time.perf_counter() - start:.2f} s")
+            if result.processed.total is None or len(result.succeeded) != RANGES[range_key][0]:
+                raise SystemExit(f"overview {range_key}: unexpected {result.processed}")
+    finally:
+        manager.engine.dispose()
+    print("== dashboard overview: " + ", ".join(timings))
+
+
 def timed(action, *args) -> float:
     start = time.perf_counter()
     action(*args)
@@ -484,6 +504,7 @@ def main() -> None:
     compare("upgrade", before_counts, before_instants, url, engine)
     check_exact_names("upgrade", engine, expected)
     list_tasks(url, before_counts["task_latest"])
+    overview(url)
 
     for revision in reversed([options.from_revision, *steps[:-1]]):
         seconds = timed(command.downgrade, config, revision)

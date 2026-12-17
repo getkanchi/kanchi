@@ -22,7 +22,7 @@ from models import (
     TaskTimelineResponse,
     TimelineBucket,
 )
-from services.utils import EnvironmentFilter
+from services.utils import EnvironmentFilter, seconds_since
 
 logger = logging.getLogger(__name__)
 
@@ -352,28 +352,10 @@ class TaskRegistryService:
 
         base_query = EnvironmentFilter.apply(base_query, self.active_env)
 
-        from sqlalchemy import ColumnElement, Integer, cast, literal, literal_column
-        from sqlalchemy.types import DateTime as SADateTime
+        from sqlalchemy import Integer, cast
 
         dialect_name = getattr(getattr(self.session.bind, "dialect", None), "name", "sqlite")
-        start_time_literal = literal(start_time, type_=SADateTime(timezone=True))
-
-        # Whole seconds since the window start, rounded down: CAST rounds on PostgreSQL
-        # and MySQL (SQLite truncates), and MySQL has no julianday().
-        seconds_from_start_expr: ColumnElement[float]
-        if dialect_name == "postgresql":
-            seconds_from_start_expr = func.floor(
-                func.extract("epoch", TaskEventDB.timestamp)
-                - func.extract("epoch", start_time_literal)
-            )
-        elif dialect_name in ("mysql", "mariadb"):
-            seconds_from_start_expr = func.timestampdiff(
-                literal_column("SECOND"), start_time_literal, TaskEventDB.timestamp
-            )
-        else:
-            seconds_from_start_expr = (
-                func.julianday(TaskEventDB.timestamp) - func.julianday(start_time_literal)
-            ) * 86400
+        seconds_from_start_expr = seconds_since(TaskEventDB.timestamp, start_time, dialect_name)
 
         base_query_cte = base_query.add_columns(
             cast(seconds_from_start_expr, Integer).label("seconds_from_start")

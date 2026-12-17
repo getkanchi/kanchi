@@ -908,6 +908,73 @@ class TaskTimelineResponse(BaseModel):
         }
 
 
+OverviewRange = Literal["1h", "6h", "24h", "7d", "30d"]
+
+
+class UsualRange(BaseModel):
+    """Where a measurement was in the same window on each earlier day Kanchi has."""
+
+    low: float
+    high: float
+    median: float
+
+
+class OverviewSeries(BaseModel):
+    """One measurement over the window, bucket by bucket, beside its usual range.
+
+    ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+    service asks for; a bucket's band is null when no earlier day had a value there.
+    """
+
+    values: list[float | None]
+    total: float | None
+    history_days: int
+    band: list[UsualRange | None] | None = None
+    usual: UsualRange | None = None
+
+
+class FailingTaskOverview(BaseModel):
+    """A task with failed or orphaned runs in the window."""
+
+    task_name: str
+    kind: Literal["failed", "orphaned"]
+    count: int
+    unresolved: int
+    # The most runs of this kind in the same window on any earlier day; null without history.
+    record: int | None = None
+    first_at: datetime
+    last_at: datetime
+    latest_task_id: str
+    exception: str | None = None
+    buckets: list[int]
+    # Failures only, with history: when the latest stretch of buckets holding more failures
+    # than around this time on any earlier day began, and how many failed since then.
+    unusual_since: datetime | None = None
+    count_since: int | None = None
+
+
+class DashboardOverview(BaseModel):
+    """The dashboard's measurements for one time range."""
+
+    range: OverviewRange
+    start: datetime
+    end: datetime
+    # The length of a bucket; on the 30-day range a day, which may be 23 or 25 hours long.
+    bucket_minutes: int
+    # The time zone whose clock the buckets follow (the one asked for, or UTC).
+    timezone: str
+    # Day buckets only: the local date each bucket covers, midnight to midnight.
+    bucket_dates: list[date] | None
+    min_history_days: int
+    succeeded: list[int]
+    failed: OverviewSeries
+    processed: OverviewSeries
+    runtime_p95: OverviewSeries
+    # The first failing tasks, most unusual first; ``tasks_total`` counts all of them.
+    tasks: list[FailingTaskOverview]
+    tasks_total: int
+
+
 class PingMessage(BaseModel):
     """WebSocket ping message"""
 
