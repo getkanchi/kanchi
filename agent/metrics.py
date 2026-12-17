@@ -336,5 +336,52 @@ class IngestMetrics:
             self.events_dropped_total.labels(reason=reason)
 
 
+class QueueMetrics:
+    """Queue depth read from the broker (queue_monitor.py).
+
+    Series are labelled by queue name and capped (KANCHI_QUEUE_METRICS_MAX_SERIES).
+    """
+
+    def __init__(self):
+        self.queue_messages = Gauge(
+            "kanchi_queue_messages",
+            "Messages waiting in the queue on the broker, not yet delivered to a worker "
+            "(Redis: all priority lists; RabbitMQ: ready messages).",
+            ["queue"],
+        )
+        self.queue_unacked_messages = Gauge(
+            "kanchi_queue_unacked_messages",
+            "Redis only: messages of the queue delivered to a worker and not acknowledged "
+            "(prefetched, waiting for their ETA, or running with acks_late).",
+            ["queue"],
+        )
+        self.queue_consumers = Gauge(
+            "kanchi_queue_consumers",
+            "Consumers of the queue (RabbitMQ: the broker's count; Redis: online workers "
+            "that consume it).",
+            ["queue"],
+        )
+        self.queue_oldest_message_age_seconds = Gauge(
+            "kanchi_queue_oldest_message_age_seconds",
+            "Redis only: age of the oldest waiting message, when Kanchi saw it sent.",
+            ["queue"],
+        )
+        self.queue_series_dropped = Gauge(
+            "kanchi_queue_series_dropped",
+            "Known queues without series because KANCHI_QUEUE_METRICS_MAX_SERIES is reached.",
+        )
+        self.queues_needing_attention = Gauge(
+            "kanchi_queues_needing_attention",
+            "Queues that need attention now (services/queue_health.py: messages wait with no "
+            "consumer, a growing backlog, a message older than five minutes, or no such queue "
+            "on the broker).",
+        )
+        self.queue_depth_available = Gauge(
+            "kanchi_queue_depth_available",
+            "1 while this process reads queue depth from the broker.",
+        )
+
+
 metrics_collector = MetricsCollector()
 ingest_metrics = IngestMetrics()
+queue_metrics = QueueMetrics()

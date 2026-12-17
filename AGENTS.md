@@ -81,6 +81,10 @@ agent/                     backend (a flat set of modules, not a package; pytest
   models.py                Pydantic models for the API and events
   monitor.py               CeleryEventMonitor: event receiver thread with reconnects; hands events
                            to the ingest pipeline
+  queue_monitor.py         polls queue depth from the broker and asks workers for their queues
+                           (ingesting process only); services/broker_queues.py says what depth
+                           means on Redis and RabbitMQ, services/queue_health.py when a queue
+                           needs attention
   ingest_pipeline.py       bounded queue and the one writer thread (batches, backpressure, retries)
   ingest_supervisor.py     starts and stops ingest; the leader lock (one ingesting process)
   ingest_rules.py          event time (Celery's clock) and state precedence
@@ -220,6 +224,13 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `KANCHI_EVENT_QUEUE_NAME` | unset | RabbitMQ: name Kanchi's event queue `celeryev.<name>` instead. Only needed when two installations on one broker share a copied database reached by the same URL (they would split the events). |
 | `KANCHI_EVENT_CLOCK_SKEW_SECONDS` | `300` | An event stamped further ahead of Kanchi's clock (or over a day behind) gets Kanchi's receive time instead. |
 | `KANCHI_HEALTH_MAX_LAG_SECONDS` | `60` | `/api/health` reports `degraded` when events wait longer than this to be written. |
+| `KANCHI_QUEUES` | empty | Comma-separated queues to watch even when no worker consumes them and nothing is sent to them. Other queues are found from workers, `task-sent` events and (Redis) the broker. |
+| `KANCHI_QUEUE_POLL_SECONDS` | `10` | How often the ingesting process reads queue depth from the broker. `0` turns queue polling off. Another process (no ingest lock) does not poll and says so. |
+| `KANCHI_QUEUE_INSPECT_SECONDS` | `300` | How often each worker is asked which queues it consumes (also when it comes online); on Redis also how often the broker's queue list is read. |
+| `KANCHI_QUEUE_INSPECT_TIMEOUT_SECONDS` | `2` | How long Kanchi waits for workers to answer a remote-control query. |
+| `KANCHI_QUEUE_MAX` | `200` | Most queues tracked; further queue names are counted (`untracked_queues`) and ignored. `KANCHI_QUEUES` always fit. |
+| `KANCHI_QUEUE_METRICS_MAX_SERIES` | `100` | Most queues with Prometheus series; the rest get none and are counted in `kanchi_queue_series_dropped`. |
+| `KANCHI_QUEUE_HISTORY_MINUTES` | `30` | Depth history kept in memory per queue. |
 
 Frontend build-time variables (`NUXT_APP_BASE_URL`, `NUXT_PUBLIC_KANCHI_VERSION`) and the
 sandbox's `KANCHI_LOCAL_*` variables are described in `frontend/AGENTS.md` and `scripts/local.py`.

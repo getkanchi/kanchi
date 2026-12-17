@@ -97,6 +97,10 @@ class CeleryEventMonitor:
         self.progress_callback: Callable | None = None
         self.steps_callback: Callable | None = None
         self.workers: dict[str, dict[str, Any]] = {}
+        # Fed on this thread with every task event (services/worker_activity.py), and
+        # told when a worker comes online (queue_monitor.py asks it for its queues).
+        self.activity: Any = None
+        self.worker_listeners: list[Callable[[str, str], None]] = []
         self._stop = False
         # Read by /api/health. connected: the event consumer is attached to the broker
         # and consuming. last_event_at: time.time() of the last event received.
@@ -185,6 +189,8 @@ class CeleryEventMonitor:
 
             task_event = TaskEvent.from_celery_event(event, task_name)
             task_event.timestamp = self._event_time(event, received_at)
+            if self.activity is not None:
+                self.activity.observe_task(task_event)
 
             logger.debug(f"Task {event_type}: {task_name}[{task_id}]")
 
@@ -268,6 +274,13 @@ class CeleryEventMonitor:
                     }
                 )
                 logger.debug(f"Worker heartbeat: {hostname} - Active: {event.get('active', 0)}")
+
+            if event_type == EventType.WORKER_ONLINE.value:
+                for listener in self.worker_listeners:
+                    try:
+                        listener(hostname, event_type)
+                    except Exception as exc:  # pylint: disable=broad-except
+                        logger.debug("Worker listener failed: %s", exc)
 
             if self.worker_callback or self.pipeline is not None:
                 worker_event = WorkerEvent.from_celery_event(event)

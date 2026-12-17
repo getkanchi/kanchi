@@ -68,6 +68,8 @@ class ApplicationState:
         self.auth_dependencies = None
         self.retention_scheduler = None
         self.login_limiter = None
+        # Queue depth and the queues each worker consumes (queue_monitor.py).
+        self.queue_monitor = None
 
 
 app_state = ApplicationState()
@@ -86,6 +88,8 @@ async def lifespan(app: FastAPI):
         app_state.health_monitor.stop()
     if app_state.retention_scheduler:
         app_state.retention_scheduler.stop()
+    if app_state.queue_monitor:
+        await asyncio.to_thread(app_state.queue_monitor.stop)
     if app_state.ingest:
         await asyncio.to_thread(app_state.ingest.stop)
     elif app_state.monitor_instance:
@@ -450,6 +454,7 @@ async def initialize_application():
 
     start_health_monitor()
     start_retention_scheduler()
+    start_queue_monitor(config)
 
 
 def start_monitor(config: Config):
@@ -521,6 +526,40 @@ def start_retention_scheduler():
         app_state.db_manager, is_leader=is_leader
     )
     app_state.retention_scheduler.start()
+
+
+def start_queue_monitor(config: Config):
+    """Poll queue depth and ask workers for their queues, on the ingesting process only."""
+    if app_state.queue_monitor:
+        logger.warning("Queue monitor already running")
+        return
+
+    from queue_monitor import QueueMonitor, QueueSettings
+    from services.worker_activity import WorkerActivity
+
+    ingest = app_state.ingest
+    monitor = app_state.monitor_instance
+
+    def is_leader() -> bool:
+        # The ingest leader lock: one process polls the broker, like one process ingests.
+        return ingest is not None and ingest.role == IngestSupervisor.ROLE_LEADER
+
+    queue_monitor = QueueMonitor(
+        QueueSettings.from_env(),
+        broker_url=config.broker_url,
+        monitor=monitor,
+        is_leader=is_leader,
+        db_manager=app_state.db_manager,
+    )
+    activity = WorkerActivity(
+        queue_of_worker=queue_monitor.queue_of_worker, on_queue_seen=queue_monitor.queue_seen
+    )
+    queue_monitor.activity = activity
+    if monitor is not None:
+        monitor.activity = activity
+        monitor.worker_listeners.append(queue_monitor.worker_online)
+    app_state.queue_monitor = queue_monitor
+    queue_monitor.start()
 
 
 def start_server():
