@@ -110,6 +110,53 @@ def test_a_worker_that_comes_online_is_asked_at_the_next_round():
     assert monitor.registry.worker_queues("w1") == ("b",)
 
 
+def test_a_worker_that_just_came_online_is_asked_once_its_remote_control_is_up():
+    # Celery sends worker-online before the worker's control consumer runs: an inspect at
+    # that moment gets no answer.
+    workers = {"w1": {"status": "online"}}
+    monitor, _redis, clock = make(workers=workers, answers={"w1": ["a"]})
+    monitor.worker_online("w1", "worker-online")
+
+    monitor.poll_once()
+    assert monitor.inspector.asked == []
+    clock.now += 3
+    monitor.poll_once()
+
+    assert monitor.inspector.asked == [["w1"]]
+    assert monitor.registry.worker_queues("w1") == ("a",)
+
+
+def test_no_consumer_is_not_said_while_an_online_worker_has_not_answered():
+    # A deploy: the old pod is gone, the new one took over "media" but has not answered yet.
+    redis = FakeRedis()
+    for i in range(3):
+        redis.lpush("media", celery_message(f"m{i}"))
+    workers = {
+        "old": {"status": "offline"},
+        "new": {"status": "online"},
+        "w2": {"status": "online"},
+    }
+    monitor, _redis, clock = make(
+        redis,
+        workers=workers,
+        answers={"w2": ["default"]},
+        settings=QueueSettings(queues=("media",)),
+    )
+
+    monitor.poll_once()
+
+    media = {s["name"]: s for s in monitor.summaries()}["media"]
+    assert media["depth"] == 3
+    assert media["consumers"] is None
+    assert media["attention"]["level"] == "ok"
+
+    monitor.inspector.answers["new"] = ["media"]
+    clock.now += 15
+    monitor.poll_once()
+    media = {s["name"]: s for s in monitor.summaries()}["media"]
+    assert (media["consumers"], media["workers"]) == (1, ["new"])
+
+
 def test_a_worker_that_does_not_answer_is_not_asked_every_round():
     workers = {"w1": {"status": "online"}}
     monitor, _redis, clock = make(workers=workers, answers={})

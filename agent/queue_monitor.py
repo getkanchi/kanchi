@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 CHANGE_WINDOW_SECONDS = 300.0
 # A worker that did not answer an inspect is asked again after this long.
 INSPECT_RETRY_SECONDS = 15.0
+# A worker sends worker-online before its remote control consumer is up (Celery starts the
+# event dispatcher, then mingle, then the control step), so it is asked this long after.
+ONLINE_ASK_DELAY_SECONDS = 3.0
 
 
 def _split(raw: str | None) -> list[str]:
@@ -210,7 +213,8 @@ class QueueMonitor:
         self._probe: QueueProbe | None = None
         self.status = BrokerStatus()
         self.exporter = QueueMetricsExporter(settings.metrics_max_series)
-        self._pending_workers: set[str] = set()
+        # Workers that came online, and when to ask them for their queues.
+        self._pending_workers: dict[str, float] = {}
         self._asked_at: dict[str, float] = {}
         self._discovered_at = 0.0
         self._lock = threading.Lock()
@@ -248,11 +252,12 @@ class QueueMonitor:
         self.status.role = "stopped"
 
     def worker_online(self, hostname: str, event_type: str | None = None) -> None:
-        """A worker came online (receiver thread): ask it for its queues soon."""
+        """A worker came online (receiver thread): ask it for its queues once its remote
+        control can answer."""
         if event_type not in (None, "worker-online"):
             return
         with self._lock:
-            self._pending_workers.add(hostname)
+            self._pending_workers[hostname] = self.clock() + ONLINE_ASK_DELAY_SECONDS
         self._wake.set()
 
     def queue_seen(self, name: str, at: float) -> None:
@@ -272,7 +277,11 @@ class QueueMonitor:
             except Exception as exc:  # pylint: disable=broad-except
                 logger.error("Queue monitor round failed: %s", exc, exc_info=True)
             elapsed = self.clock() - started
-            self._wake.wait(max(0.5, self.settings.poll_seconds - elapsed))
+            wait = self.settings.poll_seconds - elapsed
+            with self._lock:
+                if self._pending_workers:
+                    wait = min(wait, min(self._pending_workers.values()) - self.clock())
+            self._wake.wait(max(0.5, wait))
             self._wake.clear()
 
     # ------------------------------------------------------------------ one round
@@ -365,9 +374,15 @@ class QueueMonitor:
                     self.activity.forget_worker(hostname)
         online = self._online_workers()
         with self._lock:
-            pending, self._pending_workers = self._pending_workers & online, set()
-        due = set(pending)
-        for hostname in online:
+            pending = {host for host, at in self._pending_workers.items() if at <= now}
+            self._pending_workers = {
+                host: at
+                for host, at in self._pending_workers.items()
+                if host not in pending and host in online
+            }
+            waiting = set(self._pending_workers)
+        due = pending & online
+        for hostname in online - waiting:
             fetched = self.registry.worker_fetched_at(hostname)
             asked = self._asked_at.get(hostname, 0.0)
             if fetched is None and now - asked >= INSPECT_RETRY_SECONDS:
@@ -417,12 +432,16 @@ class QueueMonitor:
 
         online = self._online_workers()
         any_worker_known = bool(self.registry.workers())
+        # "No consumer" is said only once every online worker has said which queues it
+        # takes from: a pod that just replaced another has not answered yet.
+        all_answered = all(self.registry.worker_fetched_at(host) is not None for host in online)
         exported: dict[str, tuple[int | None, int | None, int | None, float | None]] = {}
         oldest_ids: dict[str, tuple[str, ...]] = {}
         for name, queue_reading in reading.queues.items():
             consumers = queue_reading.consumers
             if consumers is None and any_worker_known:
-                consumers = len(self.registry.consumers_of(name, online))
+                counted = len(self.registry.consumers_of(name, online))
+                consumers = counted if counted or all_answered else None
             self.registry.record(queue_reading, now, consumers)
             if queue_reading.oldest_task_ids:
                 oldest_ids[name] = queue_reading.oldest_task_ids
