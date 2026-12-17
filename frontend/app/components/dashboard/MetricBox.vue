@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One metric on the dashboard: its name, its value for the range, and the metric's own chart in
- * miniature (its band, its line, red only above the band). Pressing it shows that metric in the
+ * miniature (its band, its line, red where the chart below is red). Pressing it shows that metric in the
  * chart below.
  */
 import { computed } from 'vue'
@@ -20,8 +20,8 @@ const props = defineProps<{
   /** Per-bucket values and their band, for the small chart. */
   values: Array<number | null>
   band?: Array<UsualRange | null> | null
-  /** Processed is never red, not even above its band. */
-  neverRed?: boolean
+  /** Buckets drawn red (overviewRules.redBuckets on the counted values); none for Processed. */
+  hot?: boolean[]
 }>()
 
 defineEmits<{ select: [] }>()
@@ -57,26 +57,21 @@ const mini = computed(() => {
     flush()
   }
 
+  // One line through the buckets that have a value: a bucket without runs has no runtime, and
+  // leaving a gap there made the line look broken. Fewer than two values draw no line.
+  const points = values
+    .map((v, i) => (v === null || v === undefined ? null : { i, v }))
+    .filter((p): p is { i: number, v: number } => p !== null)
   let line = ''
   let hot = ''
-  let drawing = false
-  const above = (i: number) => {
-    if (props.neverRed) return false
-    const v = values[i]
-    const b = band?.[i]
-    return v !== null && v !== undefined && Boolean(b) && v > b!.high
+  const above = (i: number) => Boolean(props.hot?.[i])
+  if (points.length >= 2) {
+    points.forEach((p, k) => {
+      line += `${k ? 'L' : 'M'}${x(p.i)} ${y(p.v)}`
+      const prev = points[k - 1]
+      if (prev && (above(p.i) || above(prev.i))) hot += `M${x(prev.i)} ${y(prev.v)}L${x(p.i)} ${y(p.v)}`
+    })
   }
-  values.forEach((v, i) => {
-    if (v === null || v === undefined) {
-      drawing = false
-      return
-    }
-    line += `${drawing ? 'L' : 'M'}${x(i)} ${y(v)}`
-    if (i > 0 && values[i - 1] !== null && values[i - 1] !== undefined && (above(i) || above(i - 1))) {
-      hot += `M${x(i - 1)} ${y(values[i - 1]!)}L${x(i)} ${y(v)}`
-    }
-    drawing = true
-  })
   return { band: bandPath, line, hot }
 })
 </script>

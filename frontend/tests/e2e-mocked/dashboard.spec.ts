@@ -27,7 +27,8 @@ test('a calm day says so, with what proves it, and shades the usual range', asyn
   await expect(headline.getByRole('heading', { name: 'Everything is running as usual' })).toBeVisible()
   await expect(headline).toContainText('Both workers are online.')
   await expect(page.getByTestId('overview-band')).toBeVisible()
-  await expect(page.getByText('Shaded: where it was around this time of day on the last 7 days')).toBeVisible()
+  // The band is drawn, not explained: no words in or under the chart.
+  await expect(page.getByText(/Shaded:|No shaded usual range/)).toHaveCount(0)
 
   const failures = page.getByTestId('failing-tasks')
   await expect(failures.getByRole('heading', { name: 'Failures' })).toBeVisible()
@@ -101,7 +102,7 @@ test('the most unusual failing task opens the page, and the others follow with t
   expect(preflights[0]).toMatchObject({ task_ids: ['o-1'] })
 })
 
-test('without enough earlier days there is no band, the page says what it needs, and the named failure is red from when it began', async ({ page, baseURL }) => {
+test('without enough earlier days there is no band, but the named failure is red from when it began', async ({ page, baseURL }) => {
   await mockKanchi(page, baseURL!, {
     '/api/health': healthy(),
     '/api/events/recent': oneRun,
@@ -116,7 +117,7 @@ test('without enough earlier days there is no band, the page says what it needs,
   // Nothing to compare with: a failure is not called usual.
   await expect(page.getByTestId('dashboard-headline').getByRole('heading', { name: 'flaky is failing' })).toBeVisible()
   await expect(page.getByTestId('overview-band')).toHaveCount(0)
-  await expect(page.getByTestId('band-note')).toHaveText('No shaded usual range yet: it needs 3 earlier days at this time of day, and Kanchi has none.')
+  await expect(page.getByText(/No shaded usual range|Shaded:/)).toHaveCount(0)
   // A new install has no band, and the failure the headline names is still red on the chart.
   await expect(page.locator('rect[data-red]')).toHaveCount(1)
 })
@@ -151,16 +152,19 @@ test('the range is asked for, kept, and a box chooses the chart', async ({ page,
   const segment = page.getByRole('group', { name: 'Time range' })
   // The design opens on the last 6 hours.
   await expect(segment.getByRole('button', { name: '6h' })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => ranges).toEqual(['6h'])
   await segment.getByRole('button', { name: '24h' }).click()
   await expect.poll(() => ranges.at(-1)).toBe('24h')
   await expect(page.getByTestId('failing-tasks')).toContainText('last 24 hours')
+  // The last 6 hours are what Kanchi judges by, whatever range is shown: they were fetched
+  // already, and going back asks for nothing.
   await segment.getByRole('button', { name: '6h' }).click()
-  await expect.poll(() => ranges.at(-1)).toBe('6h')
   await expect(page.getByTestId('failing-tasks')).toContainText('last 6 hours')
+  expect(ranges).toEqual(['6h', '24h'])
 
   await page.reload()
   await expect(segment.getByRole('button', { name: '6h' })).toHaveAttribute('aria-pressed', 'true')
-  expect(ranges.at(-1)).toBe('6h')
+  await expect.poll(() => ranges).toEqual(['6h', '24h', '6h'])
 
   // Processed is the chart until a box chooses another; the address keeps the choice.
   const metrics = page.getByRole('group', { name: 'Metric' })
@@ -180,10 +184,18 @@ test('the range is asked for, kept, and a box chooses the chart', async ({ page,
 test('30 days: a bar per local day, dated on Mondays, red from when the named failure began, and no list cut off silently', async ({ page, baseURL }) => {
   const requests: URL[] = []
   const days = (n: number) => new Date(Date.parse(NOW) - n * 86_400_000).toISOString()
+  const since = new Date(Date.parse(NOW) - 60 * 60_000).toISOString()
   const failed = Array(30).fill(0)
   failed[3] = 40
   failed[28] = 6
-  const tasks = Array.from({ length: 10 }, (_, i) => failingTask(`jobs.task_${i}`, { count: 10 - i, first_at: days(3 + i), unusual_since: null }))
+  failed[29] = 5
+  // The last 6 hours are what Kanchi judges by: there, task_4 fails as it never did, for an hour.
+  const judged = overview({ range: '6h', failed: { total: 5 }, tasks: [failingTask('jobs.task_4', { count: 5, first_at: since, unusual_since: since })] })
+  // The month has no earlier month to compare with: on its own, every task in it would be unusual
+  // since it began. Only task_4 also failed in the last 6 hours.
+  const tasks = Array.from({ length: 10 }, (_, i) => failingTask(`jobs.task_${i}`, {
+    count: 10 - i, first_at: days(3 + i), last_at: i === 4 ? NOW : days(2 + i),
+  }))
   await mockKanchi(page, baseURL!, {
     '/api/health': healthy(),
     '/api/events/recent': oneRun,
@@ -192,28 +204,29 @@ test('30 days: a bar per local day, dated on Mondays, red from when the named fa
       requests.push(url)
       const range = url.searchParams.get('range') ?? ''
       await route.fulfill({ json: range === '30d'
-        ? overview({ range, failed: { values: failed, total: 46 }, processed: { total: 136 }, succeeded: Array(30).fill(3), tasks, tasks_total: 23 })
-        : overview({ range }) })
+        ? overview({ range, failed: { values: failed, total: 51 }, processed: { total: 141 }, succeeded: Array(30).fill(3), tasks, tasks_total: 23 })
+        : range === '6h' ? judged : overview({ range }) })
     },
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/`)
 
   await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: '30d' }).click()
-  await expect.poll(() => requests.at(-1)?.searchParams.get('range')).toBe('30d')
+  await expect.poll(() => requests.map(url => url.searchParams.get('range'))).toEqual(['6h', '30d'])
   // The buckets follow this browser's clock: it says which.
-  expect(requests.at(-1)!.searchParams.get('tz')).toBeTruthy()
+  expect(requests[1]!.searchParams.get('tz')).toBeTruthy()
 
-  const chart = page.getByRole('img', { name: /Processed tasks over the last 30 days: 136 in all/ })
+  const chart = page.getByRole('img', { name: /Processed tasks over the last 30 days: 141 in all/ })
   await expect(chart).toBeVisible()
   // 2 November to 1 December: Mondays are dated, the first bucket is not.
   for (const day of ['9 Nov', '16 Nov', '23 Nov', '30 Nov']) await expect(chart.locator('text', { hasText: day })).toHaveCount(1)
   await expect(chart.locator('text', { hasText: /^2 Nov$/ })).toHaveCount(0)
-  // No earlier month to compare with: no band and no "from". The named failure began on
-  // 28 November: its day's failures are red, the 40 on 5 November grey.
+  // No earlier month to compare with: no band and no "from". The headline names what the last
+  // 6 hours judge unusual, as on every range: today's failures are red, the month's grey.
   await expect(page.getByTestId('overview-band')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /Failed\s*46/ })).not.toContainText('from')
-  await expect(page.getByTestId('overview-since')).toHaveText('28 Nov')
+  await expect(page.getByRole('button', { name: /Failed\s*51/ })).not.toContainText('from')
+  await expect(page.getByTestId('dashboard-headline').getByRole('heading', { name: 'task_4 is failing' })).toBeVisible()
+  await expect(page.getByTestId('overview-since')).toHaveText('1 Dec')
   await expect(chart.locator('rect[data-red]')).toHaveCount(1)
   // A day's tooltip says which day.
   const box = (await chart.boundingBox())!
@@ -222,9 +235,14 @@ test('30 days: a bar per local day, dated on Mondays, red from when the named fa
 
   const failures = page.getByTestId('failing-tasks')
   await expect(failures).toContainText('last 30 days')
-  // The headline names one, eight are rows; the other 14 of 23 are counted and linked.
-  await expect(failures.getByTestId('failing-task')).toHaveCount(8)
-  await expect(failures.getByTestId('failing-task').first()).toContainText(/since \d+ Nov/)
+  // The headline names one, eight are rows; the other 14 of 23 are counted and linked. None of
+  // them failed in the last 6 hours: each is grey with its count and when it last failed.
+  const rows = failures.getByTestId('failing-task')
+  await expect(rows).toHaveCount(8)
+  await expect(rows.and(page.locator('[data-state="unusual"]'))).toHaveCount(0)
+  await expect(rows.first().getByRole('link')).toHaveAttribute('title', 'jobs.task_0')
+  await expect(rows.first()).toContainText(/last 29 Nov/)
+  await expect(failures).not.toContainText('since')
   const more = failures.getByTestId('failing-more')
   await expect(more).toContainText('14 more')
   const href = await more.getByRole('link', { name: 'View all' }).getAttribute('href')
@@ -234,6 +252,78 @@ test('30 days: a bar per local day, dated on Mondays, red from when the named fa
   expect(Date.parse(link.searchParams.get('startTime')!)).toBe(Date.parse(NOW.slice(0, 10)) - 29 * 86_400_000)
   await more.getByRole('link', { name: 'View all' }).click()
   await expect(page).toHaveURL(/\/runs\?.*startTime=/)
+})
+
+test('what is unusual is judged on the last 6 hours: every range names the same failure, with the same rows and red', async ({ page, baseURL }) => {
+  const minutes = (n: number) => new Date(Date.parse(NOW) - n * 60_000).toISOString()
+  const since = minutes(50)
+  // Judged on the last 6 hours: invoices fail as never before at this time, receipts as usual.
+  const invoices = (count: number, more: Record<string, string | number | null> = {}) =>
+    failingTask('billing.sync_invoices', { count, first_at: since, unusual_since: since, count_since: 34, ...more })
+  const receipts = (count: number, record: number | null) => failingTask('mail.send_receipt', { count, record, first_at: minutes(300) })
+  // Failed earlier in the window, not in the last 6 hours: on its own range each looks unusual.
+  const report = failingTask('reports.quarterly_report', { count: 50, first_at: minutes(20 * 60), last_at: minutes(8 * 60) })
+  const charge = failingTask('billing.charge_subscription', { count: 194, first_at: minutes(9 * 1440), unusual_since: minutes(9 * 1440), last_at: minutes(3 * 1440) })
+  const cleanup = failingTask('jobs.cleanup', { count: 4, unresolved: 0, first_at: minutes(3 * 1440), last_at: minutes(3 * 1440) })
+  const buckets = (n: number, red: number[]) => Array.from({ length: n }, (_, i) => (red.includes(i) ? 7 : 0))
+  const perRange: Record<string, ReturnType<typeof overview>> = {
+    '6h': overview({ range: '6h', failed: { values: buckets(72, [69, 70, 71]), total: 37, history_days: 7, band: band(0, 1) }, tasks: [invoices(34), receipts(3, 5)] }),
+    // On their own: the hour without a band, so receipts would be red; the day and the week led
+    // by the report; the month by the charge since 10 Dec, every bar of it red.
+    '1h': overview({ range: '1h', failed: { values: buckets(72, [60, 70, 71]), total: 12 }, tasks: [invoices(10, { first_at: minutes(50) }), receipts(2, null)] }),
+    '24h': overview({ range: '24h', failed: { values: buckets(72, [20, 50, 70, 71]), total: 96 }, tasks: [report, invoices(34), receipts(8, 2)] }),
+    '7d': overview({ range: '7d', failed: { values: buckets(72, [10, 40, 70, 71]), total: 140 }, tasks: [report, invoices(34), receipts(30, null), cleanup] }),
+    '30d': overview({ range: '30d', failed: { values: buckets(30, [20, 25, 28, 29]), total: 290 }, tasks: [charge, report, invoices(34), receipts(60, null), cleanup] }),
+  }
+  await mockKanchi(page, baseURL!, {
+    '/api/health': healthy(),
+    '/api/events/recent': oneRun,
+    '/api/tasks/overview': async (route: Route) => {
+      const range = new URL(route.request().url()).searchParams.get('range') ?? ''
+      await route.fulfill({ json: perRange[range] ?? overview({ range }) })
+    },
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/`)
+
+  const headline = page.getByTestId('dashboard-headline')
+  const failures = page.getByTestId('failing-tasks')
+  const seen: Record<string, { headline: string, since: string, rows: Record<string, [string, string]> }> = {}
+  for (const range of ['1h', '6h', '24h', '7d', '30d']) {
+    await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: range }).click()
+    await expect(failures).toContainText(`last ${{ '1h': 'hour', '6h': '6 hours', '24h': '24 hours', '7d': '7 days', '30d': '30 days' }[range]}`)
+    await expect(headline.getByRole('heading', { name: 'sync_invoices is failing' })).toBeVisible()
+    const rows = await failures.getByTestId('failing-task').evaluateAll(els => els.map(el => [
+      el.querySelector('a')!.getAttribute('title')!,
+      el.getAttribute('data-state')!,
+      el.querySelector('span.whitespace-nowrap')!.textContent!.trim(),
+    ]))
+    seen[range] = {
+      headline: (await headline.innerText()).trim(),
+      since: (await page.getByTestId('overview-since').textContent())!.trim(),
+      rows: Object.fromEntries(rows.map(([name, state, trailing]) => [name!, [state!, trailing!]])),
+    }
+    // Red only from when the named failure began, 50 minutes ago (in this mock every range but
+    // the month has the same 20-minute buckets): never the day's, the week's or the month's.
+    const chart = page.getByRole('img', { name: /^Processed tasks over the last/ })
+    await expect(chart.locator('rect[data-red]'), range).toHaveCount({ '1h': 2, '6h': 3, '24h': 2, '7d': 2, '30d': 1 }[range]!)
+  }
+
+  // The same sentence, the same "since" and the same red rows on every range.
+  for (const range of ['1h', '24h', '7d', '30d']) {
+    expect(seen[range]!.headline, range).toBe(seen['6h']!.headline)
+    expect(seen[range]!.since, range).toBe(seen['6h']!.since)
+  }
+  expect(seen['6h']!.headline).toContain('34 failures since')
+  for (const range of ['1h', '6h', '24h', '7d', '30d']) {
+    expect(seen[range]!.rows['mail.send_receipt'], range).toEqual(['quiet', 'as usual'])
+    expect(seen[range]!.rows['billing.sync_invoices'], range).toBeUndefined()
+    for (const [name, [state]] of Object.entries(seen[range]!.rows)) expect(state, `${range} ${name}`).toBe('quiet')
+  }
+  // Failed in the window, not in the last 6 hours: grey, with when it last failed.
+  for (const range of ['24h', '7d', '30d']) expect(seen[range]!.rows['reports.quarterly_report']![1], range).toMatch(/^last /)
+  expect(seen['30d']!.rows['billing.charge_subscription']![1]).toMatch(/^last /)
+  expect(seen['7d']!.rows['jobs.cleanup']).toEqual(['quiet', 'resolved'])
 })
 
 test('a failure arriving live brings the overview up to date', async ({ page, baseURL }) => {
@@ -252,4 +342,39 @@ test('a failure arriving live brings the overview up to date', async ({ page, ba
 
   await expect(page.getByTestId('dashboard-headline').getByRole('heading', { name: 'broken is failing' })).toBeVisible()
   expect(api.count('/api/tasks/overview')).toBe(before + 1)
+})
+
+test('a line runs through the buckets that have values, and an empty bucket shows no tooltip', async ({ page, baseURL }) => {
+  const runtimes: Array<number | null> = Array(72).fill(null)
+  runtimes[50] = 1.2
+  runtimes[51] = 1.4
+  runtimes[60] = 0.9
+  runtimes[70] = 1.6
+  const succeeded = Array(72).fill(0)
+  succeeded[50] = 12
+  succeeded[51] = 9
+  succeeded[60] = 4
+  succeeded[70] = 7
+  await mockKanchi(page, baseURL!, {
+    '/api/health': healthy(),
+    '/api/events/recent': oneRun,
+    '/api/tasks/overview': overview({ succeeded, runtime_p95: { values: runtimes, total: 1.6 } }),
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/`)
+
+  // The runtime box draws one line from the first value to the last, across the empty buckets.
+  const box = page.getByRole('button', { name: /Runtime p95/ })
+  const line = box.locator('path[stroke="var(--fg-subtle)"]')
+  await expect(line).toHaveAttribute('d', /^M[^M]+$/)
+
+  // Processed: a bucket with runs has a tooltip, an empty one has none.
+  await page.getByRole('button', { name: /Processed/ }).click()
+  const chart = page.getByRole('img', { name: /Processed tasks over the last/ })
+  const rect = (await chart.boundingBox())!
+  const at = (i: number) => ({ x: 46 + (i + 0.5) * ((rect.width - 46) / 72), y: rect.height / 2 })
+  await chart.hover({ position: at(50) })
+  await expect(page.getByText('Succeeded', { exact: true })).toBeVisible()
+  await chart.hover({ position: at(20) })
+  await expect(page.getByText('Succeeded', { exact: true })).toHaveCount(0)
 })

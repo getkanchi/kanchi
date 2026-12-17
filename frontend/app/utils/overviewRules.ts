@@ -8,6 +8,12 @@
  * backend sends a band only when it holds at least `min_history_days` such days; without one,
  * nothing is compared and nothing is called usual. The 7- and 30-day ranges never have one: an
  * earlier day's window would overlap their own.
+ *
+ * What is unusual is judged once, on JUDGED_RANGE (6 hours, the default, with its band), whatever
+ * range is shown: which failure the sentence names, its "since", each failing row's state and
+ * which buckets are red. The task list's sentence and the run card read the same 6 hours. The
+ * shown range is only the window: how many bars, the counts, and which tasks are listed. So a
+ * wider range never makes Kanchi more alarmed or name another problem.
  */
 import type { DashboardOverview, FailingTaskOverview, OverviewSeries, UsualRange, WorkerInfo } from '~/services/apiClient'
 
@@ -21,6 +27,9 @@ export const RANGES: ReadonlyArray<{ value: OverviewRangeKey, label: string, wor
   { value: '7d', label: '7d', words: '7 days' },
   { value: '30d', label: '30d', words: '30 days' },
 ]
+
+/** The range every judgement is made on (see above). */
+export const JUDGED_RANGE: OverviewRangeKey = '6h'
 
 export function rangeWords(range: OverviewRangeKey): string {
   return RANGES.find(r => r.value === range)?.words ?? range
@@ -52,9 +61,31 @@ export function boxState(metric: MetricKey, series: OverviewSeries): BoxState {
   return { red, context }
 }
 
-/** A bucket is red when its value is above the band's top at that time of day. */
+/** Above the band's top at that time of day: more than on any earlier day there. */
 export function aboveBand(value: number | null | undefined, band: UsualRange | null | undefined): boolean {
   return value !== null && value !== undefined && Boolean(band) && value > band!.high
+}
+
+/**
+ * Which buckets of the runtime chart are red. Above the record is needed (rule 19), but on a chart it is
+ * not enough: each bucket is compared with 21 earlier values (7 days, the bucket and the one on
+ * either side), so on a quiet day about one bucket in 22 beats them all by chance, three of the
+ * 72 on a 24-hour chart. A bucket is red when it is above its record and
+ * - the bucket next to it is above its own record too: a stretch, not a blip; or
+ * - it is more than twice its record: one bucket far beyond. For counts it must also hold at
+ *   least 2, so a single failure where none ever was stays grey unless more follow.
+ */
+export function redBuckets(
+  values: ReadonlyArray<number | null | undefined>,
+  band: ReadonlyArray<UsualRange | null | undefined> | null | undefined,
+  counts: boolean,
+): boolean[] {
+  const above = values.map((value, i) => aboveBand(value, band?.[i]))
+  return values.map((value, i) => {
+    if (!above[i]) return false
+    if (above[i - 1] || above[i + 1]) return true
+    return value! > 2 * band![i]!.high && (!counts || value! >= 2)
+  })
 }
 
 /**
@@ -78,8 +109,8 @@ export function bucketIndex(overview: DashboardOverview, at: string): number {
  * Which buckets of failures are red, as the design draws them: from the bucket the failure the
  * headline names began in ("since", the same moment the headline says) to now; grey before it.
  * Without a named failure nothing is red. This holds with or without a band, so a failing task
- * is red on the chart on a new install and over 30 days too. The Failed chart and the failed
- * part of Processed use it.
+ * is red on the chart on a new install and over 30 days too. The Failed chart, the failed part of
+ * Processed and the Failed box's small chart use it.
  */
 export function sinceBuckets(overview: DashboardOverview, since: string | null | undefined): boolean[] {
   const n = overview.succeeded.length
@@ -104,6 +135,53 @@ export function failingState(task: FailingTaskOverview): FailingState {
   if (task.unresolved === 0) return 'resolved'
   if (task.record !== null && task.record !== undefined && task.count <= task.record) return 'usual'
   return 'unusual'
+}
+
+/** Each bucket's start and end in milliseconds: local days on the 30-day range, the clock otherwise. */
+export function bucketBounds(overview: DashboardOverview): Array<[number, number]> {
+  const n = overview.succeeded.length
+  if (overview.bucket_dates) {
+    return overview.bucket_dates.map((day) => {
+      const [y, m, d] = day.split('-').map(Number)
+      return [new Date(y!, m! - 1, d!).getTime(), new Date(y!, m! - 1, d! + 1).getTime()]
+    })
+  }
+  const start = Date.parse(overview.start)
+  const size = overview.bucket_minutes * 60_000
+  return Array.from({ length: n }, (_, i) => [start + i * size, start + (i + 1) * size])
+}
+
+/**
+ * The judgement's red buckets on the shown range: a bucket there is red when it overlaps a red
+ * bucket of the judged overview (on the judged range itself, the same buckets). The runtime
+ * chart and the Runtime box use it with redBuckets() on the judged overview.
+ */
+export function judgedBuckets(shown: DashboardOverview, judged: DashboardOverview, red: readonly boolean[]): boolean[] {
+  const hot = bucketBounds(judged).filter((_, j) => red[j])
+  return bucketBounds(shown).map(([from, to]) => hot.some(([a, b]) => a < to && b > from))
+}
+
+/** A row's state on the shown range: failingState's, or "earlier" (see judgedRow). */
+export type RowState = FailingState | 'earlier'
+
+/**
+ * A failing task's row on the shown range, judged on the judged overview (rule above):
+ * - the task is there: its state there (failingState), and when unusual, its "since" there;
+ * - it is not (it failed in the shown range, but not in the judged one): grey, "earlier", or
+ *   "resolved" when every failure in the shown range is resolved.
+ */
+export function judgedRow(task: FailingTaskOverview, judged: DashboardOverview): { state: RowState, since: string | null } {
+  const there = judged.tasks.find(t => t.task_name === task.task_name && t.kind === task.kind)
+  if (there) {
+    const state = failingState(there)
+    return { state, since: state === 'unusual' ? there.unusual_since ?? there.first_at : null }
+  }
+  return { state: task.unresolved === 0 ? 'resolved' : 'earlier', since: null }
+}
+
+/** The same task in another overview: its name and kind (failed or orphaned). */
+export function sameTask(a: FailingTaskOverview | null | undefined, b: FailingTaskOverview | null | undefined): boolean {
+  return Boolean(a && b && a.task_name === b.task_name && a.kind === b.kind)
 }
 
 export type Headline
@@ -167,6 +245,7 @@ export function formatCount(value: number | null | undefined): string {
 /** "3.1 s", "340 ms": a runtime in the boxes and on the axis. */
 export function formatSeconds(value: number | null | undefined): string {
   if (value === null || value === undefined) return '–'
+  if (value === 0) return '0 s'
   if (value < 1) return `${Math.round(value * 1000)} ms`
   if (value < 10) return `${value.toFixed(1)} s`
   if (value < 120) return `${Math.round(value)} s`

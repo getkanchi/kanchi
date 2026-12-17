@@ -1,19 +1,22 @@
 <script setup lang="ts">
 /**
- * Tasks with failed or orphaned runs in the range, most unusual first. A red row is outside what
- * Kanchi has seen at this time of day (or has nothing to compare with) and ends in "Rerun one",
- * the inline action of design rule 20. A grey row says why it is grey: "as usual" or "resolved"
- * (overviewRules.failingState). The list is never cut off silently: when there are more failing
- * tasks than rows (the backend sends at most 20, this shows at most `limit`), the last line says
- * how many more and links them, as View all does, to the task list for the same range.
+ * Tasks with failed or orphaned runs in the shown range, with their counts there. Each row's
+ * state is judged on the judged overview, the same whatever range is shown
+ * (overviewRules.judgedRow): a red row is outside what Kanchi has seen at this time of day (or
+ * has nothing to compare with), says since when, and ends in "Rerun one", the inline action of
+ * design rule 20. A grey row says why it is grey: "as usual", "resolved", or, for a task that
+ * failed in the shown range but not in the judged one, when it last failed. Red rows come
+ * first. The list is never cut off silently: when there are more failing tasks than rows (the
+ * backend sends at most 20, this shows at most `limit`), the last line says how many more and
+ * links them, as View all does, to the task list for the same range.
  */
 import { computed } from 'vue'
-import type { FailingTaskOverview } from '~/services/apiClient'
+import type { DashboardOverview, FailingTaskOverview } from '~/services/apiClient'
 import StatusIcon from '~/components/StatusIcon.vue'
 import { Button } from '~/components/ui/button'
 import { taskListPath } from '~/components/shell/navigation'
 import { exceptionText, formatShortDayOrTime, formatShortTime, splitModule } from '~/utils/taskFormat'
-import { failingState, formatCount } from '~/utils/overviewRules'
+import { formatCount, judgedRow, rangeWords as wordsFor, sameTask } from '~/utils/overviewRules'
 
 const props = withDefaults(defineProps<{
   tasks: FailingTaskOverview[]
@@ -23,6 +26,8 @@ const props = withDefaults(defineProps<{
   start: string
   /** "24 hours" */
   rangeWords: string
+  /** Where each row's state comes from (overviewRules.JUDGED_RANGE). */
+  judged: DashboardOverview
   /** The headline already names this one: the heading says "Also failing". */
   named?: FailingTaskOverview | null
   limit?: number
@@ -40,10 +45,12 @@ function spark(buckets: number[]) {
 }
 
 const rows = computed(() => props.tasks
-  .filter(task => task !== props.named)
+  .filter(task => !sameTask(task, props.named))
+  .map(task => ({ task, ...judgedRow(task, props.judged) }))
+  // Red first; otherwise the order the backend sent. (sort is stable)
+  .sort((a, b) => Number(b.state === 'unusual') - Number(a.state === 'unusual'))
   .slice(0, props.limit)
-  .map((task) => {
-    const state = failingState(task)
+  .map(({ task, state, since }) => {
     const orphaned = task.kind === 'orphaned'
     const { short } = splitModule(task.task_name)
     return {
@@ -54,8 +61,12 @@ const rows = computed(() => props.tasks
       detail: orphaned ? 'Its worker went offline while it ran.' : (exceptionText(task.exception) || 'No exception was reported.'),
       bars: spark(task.buckets),
       // The column has room for "since 14:02"; before today it says the day, and the title the time.
-      trailing: state === 'unusual' ? `since ${formatShortDayOrTime(task.unusual_since ?? task.first_at)}` : state === 'usual' ? 'as usual' : 'resolved',
-      trailingTitle: state === 'unusual' ? `since ${formatShortTime(task.unusual_since ?? task.first_at)}` : undefined,
+      trailing: state === 'unusual'
+        ? `since ${formatShortDayOrTime(since!)}`
+        : state === 'earlier' ? `last ${formatShortDayOrTime(task.last_at)}` : state === 'usual' ? 'as usual' : 'resolved',
+      trailingTitle: state === 'unusual'
+        ? `since ${formatShortTime(since!)}`
+        : state === 'earlier' ? earlierTitle(task) : undefined,
       countLabel: `${formatCount(task.count)} ${orphaned ? (task.count === 1 ? 'orphaned run' : 'orphaned runs') : (task.count === 1 ? 'failure' : 'failures')}`,
       to: {
         path: taskListPath,
@@ -64,12 +75,18 @@ const rows = computed(() => props.tasks
     }
   }))
 
+/** Why a task that failed in the shown range is grey: none in the judged range. */
+function earlierTitle(task: FailingTaskOverview) {
+  const last = `Last failed ${formatShortTime(task.last_at)}`
+  return Date.parse(task.last_at) < Date.parse(props.judged.start) ? `${last}; none in the last ${wordsFor(props.judged.range)}` : last
+}
+
 const hasAction = computed(() => rows.value.some(row => row.red))
 const heading = computed(() => (props.named ? 'Also failing' : 'Failures'))
 const allLink = computed(() => ({ path: taskListPath, query: { filters: 'state:in:FAILED,ORPHANED', startTime: props.start } }))
 /** Failing tasks not on screen: the named one is in the headline, the rest are rows. */
 const more = computed(() => {
-  const named = props.named && props.tasks.includes(props.named) ? 1 : 0
+  const named = props.tasks.some(task => sameTask(task, props.named)) ? 1 : 0
   return Math.max(0, props.total - named - rows.value.length)
 })
 </script>

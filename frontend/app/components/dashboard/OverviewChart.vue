@@ -2,14 +2,16 @@
 /**
  * The chosen metric over the range. Bars for counts (Processed stacks the failed runs on the
  * succeeded ones), a line for runtime p95. Behind it the band: where the metric was at this time
- * of day on the earlier days Kanchi has (design rule 19). Failures are red from when the failure
- * the headline names began, with a dotted line and its time there, and grey before it
- * (overviewRules.sinceBuckets); the runtime line is red only above the band's top.
+ * of day on the earlier days Kanchi has (design rule 19). What is red is judged on the judged
+ * range, whatever range this shows (overviewRules.JUDGED_RANGE): failures are red from when the
+ * failure the headline names began, with a dotted line and its time there, and grey before it
+ * (overviewRules.sinceBuckets); the runtime line where the judged runtime is red
+ * (overviewRules.judgedBuckets), which the page passes in.
  */
 import { computed, ref, useTemplateRef } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import type { DashboardOverview, UsualRange } from '~/services/apiClient'
-import { aboveBand, bucketIndex, formatCount, formatSeconds, niceMax, rangeWords, sinceBuckets, type MetricKey } from '~/utils/overviewRules'
+import { bucketIndex, formatCount, formatSeconds, niceMax, rangeWords, sinceBuckets, type MetricKey } from '~/utils/overviewRules'
 import { formatDay } from '~/utils/taskFormat'
 
 const props = defineProps<{
@@ -17,6 +19,8 @@ const props = defineProps<{
   metric: MetricKey
   /** When the failure the headline names began (the headline's "since"); failures are red from there. */
   since?: string | null
+  /** The runtime buckets that are red, judged on the judged range. */
+  runtimeRed: boolean[]
 }>()
 
 const box = useTemplateRef<HTMLElement>('box')
@@ -129,8 +133,9 @@ const bandPath = computed(() => {
 
 interface Bar { x: number, w: number, y: number, h: number, fill: string, i: number, cap?: boolean }
 
-/** Red failures (overviewRules.sinceBuckets): the bars use them, and so does the tooltip. */
+/** Red buckets: the bars and the line use them, and so does the tooltip. */
 const failedRed = computed(() => sinceBuckets(props.overview, props.since))
+const runtimeRed = computed(() => props.runtimeRed)
 
 const bars = computed<Bar[]>(() => {
   if (isTime.value) return []
@@ -159,22 +164,20 @@ const line = computed(() => {
   if (!isTime.value) return { d: '', hot: '', points: [] as Array<[number, number] | null> }
   const { y, mid } = geometry.value
   const values = series.value.values
-  const band = series.value.band
   const points = values.map((v, i) => (v === null || v === undefined ? null : [mid(i), y(v)] as [number, number]))
+  // One line through the buckets that have a value (a bucket without runs has no p95); fewer
+  // than two values draw no line.
+  const valued = points.map((p, i) => (p ? { p, i } : null)).filter((x): x is { p: [number, number], i: number } => x !== null)
   let d = ''
   let hot = ''
-  let drawing = false
-  const above = (i: number) => aboveBand(values[i], band?.[i])
-  points.forEach((p, i) => {
-    if (!p) {
-      drawing = false
-      return
-    }
-    d += `${drawing ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`
-    const prev = points[i - 1]
-    if (prev && (above(i) || above(i - 1))) hot += `M${prev[0].toFixed(1)} ${prev[1].toFixed(1)}L${p[0].toFixed(1)} ${p[1].toFixed(1)}`
-    drawing = true
-  })
+  const above = (i: number) => Boolean(runtimeRed.value[i])
+  if (valued.length >= 2) {
+    valued.forEach(({ p, i }, k) => {
+      d += `${k ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`
+      const prev = valued[k - 1]
+      if (prev && (above(i) || above(prev.i))) hot += `M${prev.p[0].toFixed(1)} ${prev.p[1].toFixed(1)}L${p[0].toFixed(1)} ${p[1].toFixed(1)}`
+    })
+  }
   return { d, hot, points }
 })
 
@@ -231,10 +234,12 @@ const tip = computed(() => {
   const i = hover.value
   if (i === null) return null
   const o = props.overview
+  // A bucket without runs has nothing to say.
+  if (isTime.value ? o.runtime_p95.values[i] === null || o.runtime_p95.values[i] === undefined : !(o.succeeded[i] ?? 0) && !(o.failed.values[i] ?? 0)) return null
   const band = series.value.band?.[i] ?? null
   const rows: Array<{ label: string, value: string, red?: boolean }> = []
   if (isTime.value) {
-    rows.push({ label: 'p95', value: formatSeconds(o.runtime_p95.values[i]), red: aboveBand(o.runtime_p95.values[i], band) })
+    rows.push({ label: 'p95', value: formatSeconds(o.runtime_p95.values[i]), red: runtimeRed.value[i] })
   } else {
     rows.push({ label: 'Succeeded', value: formatCount(o.succeeded[i]) })
     rows.push({ label: 'Failed', value: formatCount(o.failed.values[i]), red: failedRed.value[i] })
@@ -379,16 +384,6 @@ const ariaLabel = computed(() => {
         fill="var(--fg-subtle)"
       >{{ label.text }}</text>
     </svg>
-    <p
-      v-if="bandPath"
-      class="mt-2 flex items-center gap-2 text-xs text-fg-subtle"
-    >
-      <span
-        aria-hidden="true"
-        class="inline-block h-2.5 w-3.5 rounded-xs bg-band"
-      />
-      Shaded: where it was around this time of day on the last {{ series.days }} days
-    </p>
     <div
       v-if="tip"
       class="pointer-events-none absolute top-0 z-float whitespace-nowrap rounded-xl bg-overlay px-3 py-2 text-sm shadow-overlay"

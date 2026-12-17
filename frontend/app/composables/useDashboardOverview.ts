@@ -12,9 +12,9 @@ export const OVERVIEW_FAILURE_DELAY_MS = 2_000
  * The dashboard's measurements for the chosen range, fetched again every 30 seconds and when the
  * range changes, and two seconds after a failed or orphaned run arrives live (once per burst).
  * A refetch replaces the numbers in place: the old ones stay on screen until the new ones
- * arrive, so nothing blinks or spins (design rule 21).
+ * arrive, so nothing blinks or spins (design rule 21). A range of null fetches nothing.
  */
-export function useDashboardOverview(range: Ref<OverviewRangeKey>) {
+export function useDashboardOverview(range: Ref<OverviewRangeKey | null>) {
   const apiService = useApiService()
   const wsStore = useWebSocketStore()
   const data = shallowRef<DashboardOverview | null>(null)
@@ -23,9 +23,11 @@ export function useDashboardOverview(range: Ref<OverviewRangeKey>) {
   let request = 0
 
   async function load() {
+    const asked = range.value
+    if (!asked) return
     const mine = ++request
     try {
-      const overview = await apiService.getTaskOverview(range.value)
+      const overview = await apiService.getTaskOverview(asked)
       if (mine !== request) return
       data.value = overview
       loadedAt.value = new Date()

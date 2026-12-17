@@ -1,8 +1,8 @@
 <template>
   <div>
     <DataFreshnessBanner
-      :errors="[overview.error.value, recent.error.value, workersStore.fetchError]"
-      :loaded-at="overview.loadedAt.value"
+      :errors="[judgedOverview.error.value, windowRange ? shownOverview.error.value : null, recent.error.value, workersStore.fetchError]"
+      :loaded-at="overviewLoadedAt"
       @retry="refreshAll"
     />
 
@@ -23,9 +23,9 @@
       class="my-6"
     />
 
-    <template v-else-if="data">
+    <template v-else-if="data && judged">
       <DashboardHeadline
-        :overview="data"
+        :overview="judged"
         :workers="workersStore.workers"
         :workers-known="Boolean(workersStore.loadedAt)"
         :last-event-at="healthStore.lastEventAt"
@@ -49,6 +49,7 @@
             :pressed="metric === 'failed'"
             :values="smooth(data.failed.values.map(v => v ?? 0))"
             :band="data.failed.band"
+            :hot="sinceBuckets(data, since)"
             @select="metric = 'failed'"
           />
           <MetricBox
@@ -60,6 +61,7 @@
             :pressed="metric === 'runtime'"
             :values="data.runtime_p95.values"
             :band="data.runtime_p95.band"
+            :hot="runtimeRed"
             @select="metric = 'runtime'"
           />
           <MetricBox
@@ -69,7 +71,6 @@
             :pressed="metric === 'processed'"
             :values="smooth(data.processed.values.map(v => v ?? 0))"
             :band="data.processed.band"
-            never-red
             @select="metric = 'processed'"
           />
         </div>
@@ -78,14 +79,8 @@
             :overview="data"
             :metric="metric"
             :since="since"
+            :runtime-red="runtimeRed"
           />
-          <p
-            v-if="bandNote"
-            class="mt-2 text-xs text-fg-subtle"
-            data-testid="band-note"
-          >
-            {{ bandNote }}
-          </p>
         </div>
       </section>
 
@@ -94,13 +89,14 @@
         :total="data.tasks_total"
         :start="data.start"
         :range-words="rangeWords(data.range)"
+        :judged="judged"
         :named="namedTask"
         @rerun="openRerun"
       />
     </template>
 
     <p
-      v-else-if="!overview.error.value"
+      v-else-if="!judgedOverview.error.value"
       class="py-6 text-sm text-fg-subtle"
     >
       Loading the dashboard…
@@ -129,7 +125,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import RecentTasks from '~/components/dashboard/RecentTasks.vue'
 import DashboardHeadline from '~/components/dashboard/DashboardHeadline.vue'
@@ -144,12 +140,16 @@ import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
 import type { FailingTaskOverview, RerunPreflightResponse } from '~/services/apiClient'
 import { useDashboardOverview } from '~/composables/useDashboardOverview'
 import {
+  JUDGED_RANGE,
   RANGES,
   boxState,
   formatCount,
   formatSeconds,
   headline,
+  judgedBuckets,
   rangeWords,
+  redBuckets,
+  sinceBuckets,
   smooth,
   type BoxState,
   type MetricKey,
@@ -180,22 +180,40 @@ const metric = computed<MetricKey>({
   },
 })
 
-const overview = useDashboardOverview(range)
-const data = overview.data
+/**
+ * Two overviews. What is unusual is judged once, on the judged range (6 hours, with its band):
+ * the sentence, the named failure's "since", each failing row's state, the red buckets and the
+ * red boxes. The chosen range is only the window: its bars, its counts, its failing tasks. On
+ * the judged range itself one overview is both. Until a newly chosen range has arrived, the
+ * judged one stands in for it, so nothing blinks.
+ */
+const judgedOverview = useDashboardOverview(ref(JUDGED_RANGE))
+const windowRange = computed(() => (range.value === JUDGED_RANGE ? null : range.value))
+const shownOverview = useDashboardOverview(windowRange)
+const judged = judgedOverview.data
+const data = computed(() => (windowRange.value ? shownOverview.data.value ?? judged.value : judged.value))
+/** The older of the two, for the stale-data banner. */
+const overviewLoadedAt = computed(() => {
+  const a = judgedOverview.loadedAt.value
+  const b = windowRange.value ? shownOverview.loadedAt.value : a
+  return a && b ? (a < b ? a : b) : null
+})
 const recent = useRecentTasks(8)
 const workersStore = useWorkersStore()
 const healthStore = useHealthStore()
 const wsStore = useWebSocketStore()
 const taskActionsStore = useTaskActionsStore()
 
+/** Red from the judged range; the context ("↑ from 40") is about the shown number, so from the shown range. */
 const boxes = computed(() => {
   const o = data.value
+  const j = judged.value
   const none: BoxState = { red: false, context: null }
-  if (!o) return { failed: none, runtime: none, processed: none }
+  if (!o || !j) return { failed: none, runtime: none, processed: none }
   return {
-    failed: boxState('failed', o.failed),
-    runtime: boxState('runtime', o.runtime_p95),
-    processed: boxState('processed', o.processed),
+    failed: { red: boxState('failed', j.failed).red, context: boxState('failed', o.failed).context },
+    runtime: { red: boxState('runtime', j.runtime_p95).red, context: boxState('runtime', o.runtime_p95).context },
+    processed: { red: false, context: boxState('processed', o.processed).context },
   }
 })
 
@@ -203,35 +221,32 @@ function contextOf(state: BoxState, format: (v: number) => string) {
   return state.context ? { direction: state.context.direction, text: format(state.context.usual) } : null
 }
 
-/** The tooltip on a red box: what its record was (rule 19). */
+/** The tooltip on a red box: the judged range's number and its record (rule 19). */
 function recordHint(which: 'failed' | 'runtime') {
-  const o = data.value
-  if (!o) return ''
-  const series = which === 'failed' ? o.failed : o.runtime_p95
+  const j = judged.value
+  if (!j) return ''
+  const series = which === 'failed' ? j.failed : j.runtime_p95
   if (!boxes.value[which].red || !series.usual) return ''
-  const record = which === 'failed' ? formatCount(series.usual.high) : formatSeconds(series.usual.high)
-  return `More than at this time on any of the last ${series.history_days} days, when the most was ${record}`
+  const format = which === 'failed' ? formatCount : formatSeconds
+  return `${format(series.total)} in the last ${rangeWords(j.range)}: more than at this time on any of the last ${series.history_days} days, when the most was ${format(series.usual.high)}`
 }
 
-/** Why there is no shaded range, in numbers. Nothing to say for 7 or 30 days, which never have one. */
-const bandNote = computed(() => {
-  const o = data.value
-  if (!o || o.range === '7d' || o.range === '30d') return ''
-  const series = metric.value === 'failed' ? o.failed : metric.value === 'runtime' ? o.runtime_p95 : o.processed
-  if (series.band) return ''
-  const have = series.history_days
-  return `No shaded usual range yet: it needs ${o.min_history_days} earlier days at this time of day, and Kanchi has ${have === 0 ? 'none' : have === 1 ? 'one' : have}.`
-})
-
-/** The task the headline names; the list below says "Also failing" and leaves it out. */
+/** The task the headline names, judged on the judged range; the list below says "Also failing" and leaves it out. */
 const namedTask = computed(() => {
-  const o = data.value
-  if (!o) return null
-  const line = headline(o, workersStore.workers)
+  const j = judged.value
+  if (!j) return null
+  const line = headline(j, workersStore.workers)
   return line.kind === 'failing' ? line.task : null
 })
 /** When it began, as the headline says it: failures are red on the charts from there. */
 const since = computed(() => (namedTask.value ? namedTask.value.unusual_since ?? namedTask.value.first_at : null))
+/** The judged runtime's red buckets (overviewRules.redBuckets), on the shown range's buckets. */
+const runtimeRed = computed(() => {
+  const o = data.value
+  const j = judged.value
+  if (!o || !j) return []
+  return judgedBuckets(o, j, redBuckets(j.runtime_p95.values, j.runtime_p95.band, false))
+})
 
 /**
  * A new install: no task has run (the latest tasks loaded empty) and the overview counted no
@@ -269,7 +284,8 @@ function closeRerun() {
 /** Everything the dashboard shows, fetched quietly (no loading flicker). */
 function refreshAll() {
   return Promise.allSettled([
-    overview.load(),
+    judgedOverview.load(),
+    shownOverview.load(),
     recent.load(),
     workersStore.fetchWorkers(),
     taskActionsStore.fetchConfig(),
