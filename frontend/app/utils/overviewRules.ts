@@ -15,7 +15,8 @@
  * shown range is only the window: how many bars, the counts, and which tasks are listed. So a
  * wider range never makes Kanchi more alarmed or name another problem.
  */
-import type { DashboardOverview, FailingTaskOverview, OverviewSeries, UsualRange, WorkerInfo } from '~/services/apiClient'
+import type { DashboardOverview, FailingTaskOverview, OverviewSeries, UsualRange } from '~/services/apiClient'
+import { needsPerson, workersHeadline, type RedHeadline, type WorkerFacts, type WorkersHeadline } from '~/utils/workerRules'
 
 export type OverviewRangeKey = DashboardOverview['range']
 export type MetricKey = 'failed' | 'runtime' | 'processed'
@@ -186,23 +187,26 @@ export function sameTask(a: FailingTaskOverview | null | undefined, b: FailingTa
 
 export type Headline
   = | { kind: 'failing', task: FailingTaskOverview }
-    | { kind: 'workers', offline: WorkerInfo[], total: number }
+    | { kind: 'workers', line: RedHeadline }
     | { kind: 'slow', value: number, record: number, days: number }
-    | { kind: 'calm', usual: boolean, failures: number, workers: number }
+    | { kind: 'calm', usual: boolean, failures: number, workers: WorkersHeadline }
 
 /**
  * The opening sentence (rule 20), the first of:
  * 1. the most unusual failing task (the backend sends them most unusual first);
- * 2. workers that are offline;
+ * 2. workers whose going needs a person (workerRules.needsPerson): runs left orphaned, a
+ *    queue with messages waiting and no online consumer, or no worker online. A worker that
+ *    went offline without such a consequence, as pods do on every deploy, is not red;
  * 3. runtime p95 above its record;
- * 4. calm, which says what proves it: every worker online, and failures, if any, inside their
- *    usual range ("as usual" needs a band; without one it only says what it counted).
+ * 4. calm, which says what proves it: the workers' own line (workerRules.workersHeadline), and
+ *    failures, if any, inside their usual range ("as usual" needs a band; without one it only
+ *    says what it counted).
  */
-export function headline(overview: DashboardOverview, workers: WorkerInfo[]): Headline {
+export function headline(overview: DashboardOverview, facts: WorkerFacts): Headline {
   const failing = overview.tasks.find(task => failingState(task) === 'unusual')
   if (failing) return { kind: 'failing', task: failing }
-  const offline = workers.filter(worker => worker.status === 'offline')
-  if (offline.length) return { kind: 'workers', offline, total: workers.length }
+  const workers = workersHeadline(facts)
+  if (needsPerson(workers)) return { kind: 'workers', line: workers }
   const runtime = overview.runtime_p95
   if (runtime.usual && runtime.total !== null && runtime.total !== undefined && runtime.total > runtime.usual.high) {
     return { kind: 'slow', value: runtime.total, record: runtime.usual.high, days: runtime.history_days }
@@ -211,7 +215,7 @@ export function headline(overview: DashboardOverview, workers: WorkerInfo[]): He
     kind: 'calm',
     usual: Boolean(overview.failed.band),
     failures: overview.failed.total ?? 0,
-    workers: workers.length,
+    workers,
   }
 }
 

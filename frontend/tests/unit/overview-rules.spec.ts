@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { DashboardOverview, FailingTaskOverview, OverviewSeries, WorkerInfo } from '~/services/apiClient'
+import type { DashboardOverview, FailingTaskOverview, OverviewSeries, QueueSummary, WorkerInfo } from '~/services/apiClient'
+import type { WorkerFacts } from '~/utils/workerRules'
 import { aboveBand, boxState, bucketIndex, failingState, formatSeconds, headline, judgedBuckets, judgedRow, niceMax, redBuckets, sameTask, sinceBuckets } from '~/utils/overviewRules'
 
 const series = (total: number | null, usual: OverviewSeries['usual'] = null): OverviewSeries => ({
@@ -18,7 +19,11 @@ const overview = (overrides: Partial<DashboardOverview> = {}): DashboardOverview
   ...overrides,
 })
 
-const worker = (hostname: string, status = 'online') => ({ hostname, status }) as WorkerInfo
+const worker = (hostname: string, status = 'online', queues: string[] = ['default']) =>
+  ({ hostname, status, queues, heartbeat_late: status === 'online' ? false : null, late_after_seconds: 15 }) as WorkerInfo
+const facts = (workers: WorkerInfo[], queues: QueueSummary[] | null = []): WorkerFacts => ({ workers, orphans: [], queues })
+const waiting = (name: string, depth: number) =>
+  ({ name, depth, consumers: 0, attention: { level: 'bad', label: 'No consumers', detail: '', needs_attention: true } }) as QueueSummary
 
 describe('boxState', () => {
   it('is red only above the record, and gives context from 1.5 times the usual', () => {
@@ -188,21 +193,28 @@ describe('headline', () => {
   const slow = series(5, { low: 1, high: 4, median: 2 })
 
   it('names an unusual failing task first', () => {
-    const line = headline(overview({ tasks: [usual, failing], runtime_p95: slow }), [worker('a', 'offline')])
+    const line = headline(overview({ tasks: [usual, failing], runtime_p95: slow }), facts([worker('a', 'offline')]))
     expect(line).toEqual({ kind: 'failing', task: failing })
   })
 
-  it('then offline workers, then a runtime above its record', () => {
-    expect(headline(overview({ tasks: [usual], runtime_p95: slow }), [worker('a'), worker('b', 'offline')]))
-      .toMatchObject({ kind: 'workers', total: 2 })
-    expect(headline(overview({ tasks: [usual], runtime_p95: slow }), [worker('a')]))
+  it('then workers whose going needs a person, then a runtime above its record', () => {
+    const stranded = headline(overview({ tasks: [usual], runtime_p95: slow }), facts([worker('a'), worker('b', 'offline', ['sync'])], [waiting('sync', 40)]))
+    expect(stranded).toMatchObject({ kind: 'workers', line: { kind: 'stranded' } })
+    expect(headline(overview({ tasks: [usual], runtime_p95: slow }), facts([worker('b', 'offline')])))
+      .toMatchObject({ kind: 'workers', line: { kind: 'none-online' } })
+    expect(headline(overview({ tasks: [usual], runtime_p95: slow }), facts([worker('a')])))
       .toEqual({ kind: 'slow', value: 5, record: 4, days: 7 })
+  })
+
+  it('does not make a replaced worker red: its queues have another consumer', () => {
+    const line = headline(overview({ tasks: [usual] }), facts([worker('new'), worker('old', 'offline')]))
+    expect(line).toMatchObject({ kind: 'calm', workers: { kind: 'calm', online: 1, covered: true } })
   })
 
   it('is calm otherwise, and calls it usual only with a band', () => {
     const withBand = overview({ tasks: [usual], failed: { ...series(9, { low: 1, high: 12, median: 6 }) } })
-    expect(headline(withBand, [worker('a')])).toEqual({ kind: 'calm', usual: true, failures: 9, workers: 1 })
-    expect(headline(overview(), [])).toEqual({ kind: 'calm', usual: false, failures: 0, workers: 0 })
+    expect(headline(withBand, facts([worker('a')]))).toMatchObject({ kind: 'calm', usual: true, failures: 9, workers: { kind: 'calm', online: 1 } })
+    expect(headline(overview(), facts([]))).toMatchObject({ kind: 'calm', usual: false, failures: 0, workers: { kind: 'empty' } })
   })
 })
 

@@ -189,6 +189,62 @@ export function workersHeadline(facts: WorkerFacts): WorkersHeadline {
   return { kind: 'calm', online: online.length, within, offline, covered: Boolean(covered) }
 }
 
+export type RedHeadline = Extract<WorkersHeadline, { kind: 'orphaned' | 'none-online' | 'stranded' }>
+
+/** True for the lines that need a person: the only red ones. */
+export function needsPerson(line: WorkersHeadline): line is RedHeadline {
+  return line.kind === 'orphaned' || line.kind === 'none-online' || line.kind === 'stranded'
+}
+
+/** The words of a red line, the same on the Workers page and the dashboard. */
+export function redWords(line: RedHeadline, now = new Date()): { title: string, detail: string } {
+  const at = (iso: string | null | undefined) => formatShortTime(iso, now)
+  if (line.kind === 'orphaned') {
+    if (line.offline.length === 1) {
+      const { worker } = line.offline[0]!
+      const runs = line.runs.length
+      const when = at(worker.offline_since)
+      return {
+        title: `${worker.hostname} ${wentWords(worker)}${when ? ` at ${when}` : ''} while running ${runs === 1 ? 'a task' : `${runs} tasks`}`,
+        detail: `Kanchi marked ${runs === 1 ? 'that run' : 'those runs'} orphaned.`,
+      }
+    }
+    return {
+      title: `${plural(line.runs.length, 'run')} were orphaned when ${line.offline.length} workers went offline`,
+      detail: `${twoNames(line.offline.map(o => o.worker.hostname), 'worker')} were running them.`,
+    }
+  }
+  if (line.kind === 'none-online') {
+    const when = line.last ? at(line.last.offline_since) : ''
+    return {
+      title: 'No worker is online',
+      detail: `Nothing takes tasks from the queues.${line.last && when ? ` The last one, ${line.last.hostname}, ${wentWords(line.last)} at ${when}.` : ''}`,
+    }
+  }
+  const names = line.queues.map(queue => queue.name)
+  const waiting = line.queues.reduce((sum, queue) => sum + (queue.depth ?? 0), 0)
+  const gone = line.offline.map(o => o.worker)
+  const one = gone.length === 1 ? gone[0]! : null
+  const when = one ? at(one.offline_since) : ''
+  const it = names.length === 1 ? 'it' : 'them'
+  return {
+    title: `No online worker takes from ${names.length === 1 ? names[0] : twoNames(names, 'queue')}`,
+    detail: `${plural(waiting, 'message')} wait${waiting === 1 ? 's' : ''} in ${it}. `
+      + (one
+        ? `${one.hostname} took from ${it} until it ${wentWords(one)}${when ? ` at ${when}` : ''}.`
+        : `${twoNames(gone.map(w => w.hostname), 'worker')} took from ${it} until they went offline.`),
+  }
+}
+
+/** The words that say how the offline workers of a calm line went: nothing left to look at. */
+export function wentQuietlyWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
+  const n = line.offline.length
+  if (!n) return ''
+  const went = n === 1 ? 'The one that went offline left' : `The ${n} that went offline left`
+  const queues = line.covered ? `, and ${n === 1 ? 'its' : 'their'} queues have other consumers` : ''
+  return `${went} no orphaned run${queues}.`
+}
+
 /** "All 4 workers are online", "Both workers are online", "The only worker is online". */
 export function allOnlineWords(count: number): string {
   if (count === 1) return 'The only worker is online'
@@ -205,9 +261,5 @@ export function calmTitleWords(line: Extract<WorkersHeadline, { kind: 'calm' }>)
 /** The calm line's second sentence: what proves it, and what went without consequence. */
 export function calmProofWords(line: Extract<WorkersHeadline, { kind: 'calm' }>): string {
   const heard = `${line.online === 1 ? 'It' : 'Each'} sent a heartbeat in the last ${seconds(line.within)}.`
-  const n = line.offline.length
-  if (!n) return heard
-  const went = n === 1 ? 'The one that went offline left' : `The ${n} that went offline left`
-  const queues = line.covered ? `, and ${n === 1 ? 'its' : 'their'} queues have other consumers` : ''
-  return `${heard} ${went} no orphaned run${queues}.`
+  return [heard, wentQuietlyWords(line)].filter(Boolean).join(' ')
 }

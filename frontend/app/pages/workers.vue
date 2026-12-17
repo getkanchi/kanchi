@@ -11,7 +11,7 @@
  * State in the URL: view=offline, worker=<hostname>. Worker status arrives live; the list
  * is fetched again every 10 s for what only the API knows (queues, rate, late heartbeats).
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import SearchField from '~/components/common/SearchField.vue'
@@ -28,11 +28,8 @@ import {
   perMinute,
   plural,
   seconds,
-  unresolved,
   usualVersion,
   wentAtWords,
-  workerInEnvironment,
-  type WorkerFacts,
 } from '~/utils/workerRules'
 
 const REFRESH_MS = 10_000
@@ -40,9 +37,8 @@ const ORPHANS_EVERY = 3
 
 const workersStore = useWorkersStore()
 const orphanStore = useOrphanTasksStore()
-const queuesStore = useQueuesStore()
-const environmentStore = useEnvironmentStore()
 const wsStore = useWebSocketStore()
+const { facts, fetchFacts } = useWorkerFacts()
 const route = useRoute()
 const router = useRouter()
 
@@ -80,43 +76,18 @@ function selectWorker(hostname: string) {
 const loaded = ref(false)
 const now = ref(new Date())
 
-const facts = computed<WorkerFacts>(() => ({
-  workers: workersStore.workers.filter(worker => workerInEnvironment(worker, environmentStore.activeEnvironment)),
-  orphans: unresolved(orphanStore.orphanedTasks),
-  queues: queuesStore.loadedAt && !queuesStore.fetchError ? queuesStore.queues : null,
-}))
-
 async function load() {
-  await Promise.allSettled([
-    workersStore.fetchWorkers(),
-    orphanStore.fetchOrphanedTasks(),
-    queuesStore.fetchQueues(),
-  ])
+  await fetchFacts()
   loaded.value = true
 }
 
+// Orphaned runs every third round: they change only when a worker goes, and that is asked
+// for when it happens (useWorkerFacts).
 let rounds = 0
-async function refresh() {
+function refresh() {
   rounds += 1
-  await Promise.allSettled([
-    workersStore.fetchWorkers(),
-    queuesStore.fetchQueues(),
-    rounds % ORPHANS_EVERY === 0 ? orphanStore.fetchOrphanedTasks() : Promise.resolve(),
-  ])
+  return fetchFacts({ orphans: rounds % ORPHANS_EVERY === 0 })
 }
-
-// A worker that just went offline may have left runs orphaned: Kanchi marks them as it
-// learns the worker is gone, so ask once it has had a moment.
-const offlineNames = computed(() => facts.value.workers.filter(w => w.status === 'offline').map(w => w.hostname).sort().join(','))
-let orphanTimer: ReturnType<typeof setTimeout> | null = null
-watch(offlineNames, (next, previous) => {
-  if (!loaded.value || next === previous) return
-  if (orphanTimer) clearTimeout(orphanTimer)
-  orphanTimer = setTimeout(() => {
-    orphanStore.fetchOrphanedTasks().catch(() => {})
-    workersStore.fetchWorkers().catch(() => {})
-  }, 2000)
-})
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null
 let clockTimer: ReturnType<typeof setInterval> | null = null
@@ -135,7 +106,6 @@ onUnmounted(() => {
   stopLoad()
   if (refreshTimer) clearInterval(refreshTimer)
   if (clockTimer) clearInterval(clockTimer)
-  if (orphanTimer) clearTimeout(orphanTimer)
 })
 
 /* ---------- the list ---------- */

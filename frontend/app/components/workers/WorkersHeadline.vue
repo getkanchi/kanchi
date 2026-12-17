@@ -7,15 +7,13 @@ import { computed } from 'vue'
 import StatusIcon from '~/components/StatusIcon.vue'
 import WorkerIcon from '~/components/workers/WorkerIcon.vue'
 import { Button } from '~/components/ui/button'
-import { formatShortTime } from '~/utils/taskFormat'
 import {
   calmProofWords,
   calmTitleWords,
-  plural,
+  redWords,
   seconds,
   silentFor,
   twoNames,
-  wentWords,
   workersHeadline,
   type WorkerFacts,
 } from '~/utils/workerRules'
@@ -36,53 +34,28 @@ interface Said {
 
 const said = computed<Said>(() => {
   const l = line.value
-  const at = (iso: string | null | undefined) => formatShortTime(iso, props.now)
   switch (l.kind) {
     case 'orphaned': {
+      const words = redWords(l, props.now)
       if (l.offline.length === 1) {
-        const { worker } = l.offline[0]!
-        const runs = l.runs.length
-        const when = at(worker.offline_since)
+        const hostname = l.offline[0]!.worker.hostname
         return {
           icon: 'orphaned',
-          title: `${worker.hostname} ${wentWords(worker)}${when ? ` at ${when}` : ''} while running ${runs === 1 ? 'a task' : `${runs} tasks`}`,
-          detail: `Kanchi marked ${runs === 1 ? 'that run' : 'those runs'} orphaned.`,
-          link: runs === 1
+          ...words,
+          link: l.runs.length === 1
             ? { label: 'Show the run', to: `/tasks/${l.runs[0]!.task_id}` }
-            : { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${worker.hostname}` } } },
+            : { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${hostname}` } } },
         }
       }
-      return {
-        icon: 'orphaned',
-        title: `${plural(l.runs.length, 'run')} were orphaned when ${l.offline.length} workers went offline`,
-        detail: `${twoNames(l.offline.map(o => o.worker.hostname), 'worker')} were running them.`,
-        button: { label: 'Show offline workers', run: () => emit('showOffline') },
-      }
+      return { icon: 'orphaned', ...words, button: { label: 'Show offline workers', run: () => emit('showOffline') } }
     }
-    case 'none-online': {
-      const when = l.last ? at(l.last.offline_since) : ''
-      return {
-        icon: 'stranded',
-        title: 'No worker is online',
-        detail: `Nothing takes tasks from the queues.${l.last && when ? ` The last one, ${l.last.hostname}, ${wentWords(l.last)} at ${when}.` : ''}`,
-        button: { label: 'Show offline workers', run: () => emit('showOffline') },
-      }
-    }
+    case 'none-online':
+      return { icon: 'stranded', ...redWords(l, props.now), button: { label: 'Show offline workers', run: () => emit('showOffline') } }
     case 'stranded': {
-      const names = l.queues.map(queue => queue.name)
-      const waiting = l.queues.reduce((sum, queue) => sum + (queue.depth ?? 0), 0)
-      const gone = l.offline.map(o => o.worker)
-      const one = gone.length === 1 ? gone[0]! : null
-      const when = one ? at(one.offline_since) : ''
+      const one = l.offline.length === 1 ? l.offline[0]!.worker : null
       return {
         icon: 'stranded',
-        title: names.length === 1
-          ? `No online worker takes from ${names[0]}`
-          : `No online worker takes from ${twoNames(names, 'queue')}`,
-        detail: `${plural(waiting, 'message')} wait${waiting === 1 ? 's' : ''} in ${names.length === 1 ? 'it' : 'them'}. `
-          + (one
-            ? `${one.hostname} took from ${names.length === 1 ? 'it' : 'them'} until it ${wentWords(one)}${when ? ` at ${when}` : ''}.`
-            : `${twoNames(gone.map(w => w.hostname), 'worker')} took from ${names.length === 1 ? 'it' : 'them'} until they went offline.`),
+        ...redWords(l, props.now),
         button: one ? { label: `Show ${one.hostname}`, run: () => emit('select', one.hostname) } : { label: 'Show offline workers', run: () => emit('showOffline') },
       }
     }

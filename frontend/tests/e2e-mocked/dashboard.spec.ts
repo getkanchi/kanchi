@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { band, failingTask, healthy, mockKanchi, mockSocket, NOW, overview, taskEvent, worker } from './support/kanchi'
+import { band, failingTask, healthy, mockKanchi, mockSocket, NOW, overview, queue, queues, taskEvent, worker } from './support/kanchi'
 
 // The dashboard: one opening sentence, the metric boxes over a chart with the usual range shaded,
 // and the failing tasks. What counts as usual comes from GET /api/tasks/overview.
@@ -122,18 +122,29 @@ test('without enough earlier days there is no band, but the named failure is red
   await expect(page.locator('rect[data-red]')).toHaveCount(1)
 })
 
-test('an offline worker is the opening sentence when no task is failing', async ({ page, baseURL }) => {
-  await mockKanchi(page, baseURL!, {
+test('a worker that went offline is red only when its going needs a person', async ({ page, baseURL }) => {
+  const gone = worker('sync-worker-58d7c4-k8p3v@pod', { status: 'offline', queues: ['sync'], offline_reason: 'silent', offline_since: NOW })
+  const api = await mockKanchi(page, baseURL!, {
     '/api/health': healthy(),
-    '/api/workers': [worker('celery@a'), worker('celery@gone', { status: 'offline' })],
+    '/api/workers': [worker('celery@a'), gone],
+    '/api/queues': queues([queue('sync', 40, { consumers: 0 })]),
     '/api/events/recent': oneRun,
   })
   await mockSocket(page)
+  await page.clock.install()
   await page.goto(`${baseURL}/`)
 
   const headline = page.getByTestId('dashboard-headline')
-  await expect(headline.getByRole('heading', { name: 'celery@gone is offline' })).toBeVisible()
-  await expect(headline.getByRole('link', { name: 'View its tasks' })).toHaveAttribute('href', /filters=worker/)
+  await expect(headline.getByRole('heading', { name: 'No online worker takes from sync' })).toBeVisible()
+  await expect(headline).toContainText('40 messages wait in it. sync-worker-58d7c4-k8p3v@pod took from it until it went silent at')
+  await expect(headline.getByRole('link', { name: 'Show sync-worker-58d7c4-k8p3v@pod' }))
+    .toHaveAttribute('href', /\/workers\?view=offline&worker=sync-worker-58d7c4-k8p3v(@|%40)pod/)
+
+  // Its replacement takes from sync: the same offline worker is no longer red.
+  api.set('/api/workers', [worker('celery@a'), worker('sync-worker-58d7c4-zt6mw@pod', { queues: ['sync'] }), gone])
+  api.set('/api/queues', queues([queue('sync', 40)]))
+  await page.clock.runFor(31_000)
+  await expect(headline).toContainText('2 workers are online. The one that went offline left no orphaned run, and its queues have other consumers.')
 })
 
 test('the range is asked for, kept, and a box chooses the chart', async ({ page, baseURL }) => {

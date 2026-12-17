@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { mockKanchi, mockSocket, taskEvent, worker } from './support/kanchi'
 
-// Workers reach the dashboard through its opening sentence: calm says they are all online, and
-// an offline worker is named.
+// Workers reach the dashboard through its opening sentence: calm says they are online, and a
+// worker's going is red only when it needs a person (no worker online here).
 
 const oneRun = {
   data: [taskEvent('r-1', { task_name: 'jobs.a' })],
@@ -10,19 +10,23 @@ const oneRun = {
 }
 
 test('a worker that goes offline is named without a reload', async ({ page, baseURL }) => {
-  await mockKanchi(page, baseURL!, { '/api/workers': [worker('celery@a')], '/api/events/recent': oneRun })
+  const api = await mockKanchi(page, baseURL!, { '/api/workers': [worker('celery@a')], '/api/events/recent': oneRun })
   const socket = await mockSocket(page)
   await page.goto(`${baseURL}/`)
   await socket.connected()
   const headline = page.getByTestId('dashboard-headline')
   await expect(headline).toContainText('The only worker is online.')
 
+  api.set('/api/workers', [worker('celery@a', { status: 'offline' })])
   socket.send({ event_type: 'worker-offline', hostname: 'celery@a', timestamp: new Date().toISOString() })
-  await expect(headline.getByRole('heading', { name: 'celery@a is offline' })).toBeVisible()
+  await expect(headline.getByRole('heading', { name: 'No worker is online' })).toBeVisible()
 
+  // A replacement comes up: celery@a's going left nothing to look at.
+  api.set('/api/workers', [worker('celery@a', { status: 'offline' }), worker('celery@b')])
   socket.send({ event_type: 'worker-online', hostname: 'celery@b', timestamp: new Date().toISOString() })
-  await expect(headline.getByRole('heading', { name: 'celery@a is offline' })).toBeVisible()
+  await expect(headline).toContainText('1 worker is online. The one that went offline left no orphaned run')
 
+  api.set('/api/workers', [worker('celery@a'), worker('celery@b')])
   socket.send({ event_type: 'worker-online', hostname: 'celery@a', timestamp: new Date().toISOString() })
   await expect(headline).toContainText('Both workers are online.')
 })
@@ -37,5 +41,5 @@ test('workers are refreshed by polling even while the socket is connected', asyn
   await expect(headline).toContainText('The only worker is online.')
   api.set('/api/workers', [worker('celery@a', { status: 'offline' })])
   await page.clock.runFor(31_000)
-  await expect(headline.getByRole('heading', { name: 'celery@a is offline' })).toBeVisible()
+  await expect(headline.getByRole('heading', { name: 'No worker is online' })).toBeVisible()
 })

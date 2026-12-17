@@ -6,33 +6,29 @@
  */
 import { computed } from 'vue'
 import { useIntervalFn, useNow } from '@vueuse/core'
-import type { DashboardOverview, WorkerInfo } from '~/services/apiClient'
+import type { DashboardOverview } from '~/services/apiClient'
 import StatusIcon from '~/components/StatusIcon.vue'
+import WorkerIcon from '~/components/workers/WorkerIcon.vue'
 import { Button } from '~/components/ui/button'
 import { taskListPath } from '~/components/shell/navigation'
 import { exceptionText, formatShortTime, splitModule } from '~/utils/taskFormat'
 import { formatCount, formatSeconds, headline, rangeWords } from '~/utils/overviewRules'
+import { allOnlineWords, calmTitleWords, redWords, twoNames, wentQuietlyWords, type WorkerFacts } from '~/utils/workerRules'
 
 const props = defineProps<{
   overview: DashboardOverview
-  workers: WorkerInfo[]
+  facts: WorkerFacts
   /** False until the worker list has loaded: then calm says nothing about workers. */
   workersKnown: boolean
   lastEventAt: Date | null
 }>()
 
 const now = useNow({ scheduler: cb => useIntervalFn(cb, 1000) })
-const line = computed(() => headline(props.overview, props.workers))
+const line = computed(() => headline(props.overview, props.facts))
 const words = computed(() => rangeWords(props.overview.range))
 
 function plural(n: number, one: string, many = `${one}s`) {
   return `${formatCount(n)} ${n === 1 ? one : many}`
-}
-
-/** "a, b and 2 more". */
-function names(list: string[], shown = 2) {
-  if (list.length <= shown + 1) return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? ''
-  return `${list.slice(0, shown).join(', ')} and ${list.length - shown} more`
 }
 
 const failing = computed(() => {
@@ -59,16 +55,40 @@ const failing = computed(() => {
 const offline = computed(() => {
   const l = line.value
   if (l.kind !== 'workers') return null
-  const hosts = l.offline.map(w => w.hostname)
-  const one = hosts.length === 1
-  const last = one ? formatShortTime(l.offline[0]!.timestamp) : ''
-  return {
-    title: one ? `${hosts[0]} is offline` : `${hosts.length} of ${l.total} workers are offline`,
-    why: one ? (last ? `Last heard from at ${last}.` : '') : `${names(hosts)}.`,
-    action: one ? 'View its tasks' : 'View their tasks',
-    to: { path: taskListPath, query: { filters: one ? `worker:${hosts[0]}` : `worker:in:${hosts.join(',')}` } },
+  const w = l.line
+  const one = w.kind === 'none-online' ? null : (w.offline.length === 1 ? w.offline[0]!.worker.hostname : null)
+  let action: { label: string, to: string | { path: string, query: Record<string, string> } }
+  if (w.kind === 'orphaned' && one) {
+    action = w.runs.length === 1
+      ? { label: 'Show the run', to: `/tasks/${w.runs[0]!.task_id}` }
+      : { label: 'Show the runs', to: { path: taskListPath, query: { filters: `state:ORPHANED;worker:${one}` } } }
+  } else if (one) {
+    action = { label: `Show ${one}`, to: { path: '/workers', query: { view: 'offline', worker: one } } }
+  } else {
+    action = { label: 'Show offline workers', to: { path: '/workers', query: { view: 'offline' } } }
   }
+  return { orphaned: w.kind === 'orphaned', ...redWords(w, now.value), action }
 })
+
+/** What the calm line says about workers: nothing it cannot back. */
+function workersProof(): string {
+  const l = line.value
+  if (l.kind !== 'calm' || !props.workersKnown) return ''
+  const w = l.workers
+  switch (w.kind) {
+    case 'empty':
+      return 'No worker has reported yet.'
+    case 'calm':
+      return [`${w.offline.length ? calmTitleWords(w) : allOnlineWords(w.online)}.`, wentQuietlyWords(w)].filter(Boolean).join(' ')
+    case 'late':
+      return w.late.length === 1
+        ? `${w.late[0]!.hostname} is late with its heartbeat.`
+        : `${twoNames(w.late.map(worker => worker.hostname), 'worker')} are late with their heartbeats.`
+    default:
+      // blind: whether the workers are online is not known while no events arrive.
+      return ''
+  }
+}
 
 const slow = computed(() => {
   const l = line.value
@@ -96,14 +116,7 @@ const calm = computed(() => {
     : l.failures === 0
       ? `No task failed in the last ${words.value}`
       : `Every failure in the last ${words.value} is resolved`
-  const proof = !props.workersKnown
-    ? ''
-    : l.workers === 0
-      ? 'No worker has reported yet.'
-      : l.workers === 1
-        ? 'The only worker is online.'
-        : l.workers === 2 ? 'Both workers are online.' : `All ${l.workers} workers are online.`
-  return { title, proof: [proof, lastEvent.value].filter(Boolean).join(' ') }
+  return { title, proof: [workersProof(), lastEvent.value].filter(Boolean).join(' ') }
 })
 </script>
 
@@ -143,16 +156,22 @@ const calm = computed(() => {
     </template>
 
     <template v-else-if="offline">
-      <span class="mt-[3px] [&_svg]:size-[22px]"><StatusIcon status="failed" /></span>
+      <span class="mt-[3px] [&_svg]:size-[22px]">
+        <StatusIcon
+          v-if="offline.orphaned"
+          status="orphaned"
+        />
+        <WorkerIcon
+          v-else
+          name="stranded"
+        />
+      </span>
       <div class="min-w-0">
         <h2 class="text-2xl font-semibold tracking-heading text-fg [overflow-wrap:anywhere]">
           {{ offline.title }}
         </h2>
-        <p
-          v-if="offline.why"
-          class="mt-1 text-base text-fg-muted [overflow-wrap:anywhere]"
-        >
-          {{ offline.why }}
+        <p class="mt-1 text-base text-fg-muted [overflow-wrap:anywhere]">
+          {{ offline.detail }}
         </p>
       </div>
       <Button
@@ -160,7 +179,7 @@ const calm = computed(() => {
         variant="primary"
         class="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:mt-0"
       >
-        <NuxtLink :to="offline.to">{{ offline.action }}</NuxtLink>
+        <NuxtLink :to="offline.action.to">{{ offline.action.label }}</NuxtLink>
       </Button>
     </template>
 

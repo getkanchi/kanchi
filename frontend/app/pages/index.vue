@@ -26,7 +26,7 @@
     <template v-else-if="data && judged">
       <DashboardHeadline
         :overview="judged"
-        :workers="workersStore.workers"
+        :facts="workerFacts"
         :workers-known="Boolean(workersStore.loadedAt)"
         :last-event-at="healthStore.lastEventAt"
       />
@@ -200,6 +200,7 @@ const overviewLoadedAt = computed(() => {
 })
 const recent = useRecentTasks(8)
 const workersStore = useWorkersStore()
+const { facts: workerFacts, fetchFacts: fetchWorkerFacts } = useWorkerFacts()
 const healthStore = useHealthStore()
 const wsStore = useWebSocketStore()
 const taskActionsStore = useTaskActionsStore()
@@ -235,7 +236,7 @@ function recordHint(which: 'failed' | 'runtime') {
 const namedTask = computed(() => {
   const j = judged.value
   if (!j) return null
-  const line = headline(j, workersStore.workers)
+  const line = headline(j, workerFacts.value)
   return line.kind === 'failing' ? line.task : null
 })
 /** When it began, as the headline says it: failures are red on the charts from there. */
@@ -287,7 +288,7 @@ function refreshAll() {
     judgedOverview.load(),
     shownOverview.load(),
     recent.load(),
-    workersStore.fetchWorkers(),
+    fetchWorkerFacts(),
     taskActionsStore.fetchConfig(),
     taskActionsStore.fetchActions(),
   ])
@@ -304,12 +305,9 @@ let workerInterval: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
   // Worker status also arrives live, but a poll catches workers that went away without an
-  // event and anything missed while the socket was down.
-  workerInterval = setInterval(() => {
-    workersStore.fetchWorkers().catch(() => {
-      // recorded in workersStore.fetchError
-    })
-  }, 30_000)
+  // event, anything missed while the socket was down, and queue depth (failures stay in
+  // their stores).
+  workerInterval = setInterval(fetchWorkerFacts, 30_000)
   initialLoad = refreshAll()
   await initialLoad
   loading = false
