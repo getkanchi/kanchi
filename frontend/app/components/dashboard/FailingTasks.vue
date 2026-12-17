@@ -58,6 +58,8 @@ const rows = computed(() => props.tasks
       task,
       red: state === 'unusual',
       short,
+      // Narrow screens wrap a long name after its underscores, never inside a word.
+      parts: short.split(/(?<=_)/),
       detail: orphaned ? 'Its worker went offline while it ran.' : (exceptionText(task.exception) || 'No exception was reported.'),
       bars: spark(task.buckets),
       // The column has room for "since 14:02"; before today it says the day, and the title the time.
@@ -155,18 +157,19 @@ const more = computed(() => {
         <div class="min-w-0">
           <NuxtLink
             :to="row.to"
-            class="block truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
+            class="block font-medium after:absolute after:inset-0 focus-visible:outline-none md:truncate"
             :class="row.red ? 'text-fg' : 'text-fg-muted'"
             :title="row.task.task_name"
-          >
-            {{ row.short }}
-          </NuxtLink>
+          ><template
+            v-for="(part, i) in row.parts"
+            :key="i"
+          >{{ part }}<wbr v-if="i < row.parts.length - 1"></template></NuxtLink>
           <p
             class="mt-px truncate text-sm"
             :class="row.red ? 'text-fg-muted' : 'text-fg-subtle'"
             :title="row.detail"
           >
-            {{ row.detail }}
+            <span class="md:hidden">{{ row.trailing }} · </span>{{ row.detail }}
           </p>
         </div>
         <div
