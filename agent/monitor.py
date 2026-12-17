@@ -253,15 +253,29 @@ class CeleryEventMonitor:
                         "sw_ident": event.get("sw_ident"),
                         "sw_ver": event.get("sw_ver"),
                         "sw_sys": event.get("sw_sys"),
+                        "online_since": timestamp,
+                        "offline_since": None,
+                        "offline_reason": None,
                     }
                 )
                 logger.info(f"Worker online: {hostname}")
 
             elif event_type == EventType.WORKER_OFFLINE.value:
-                self.workers[hostname].update({"status": "offline", "timestamp": timestamp})
+                self.workers[hostname].update(
+                    {
+                        "status": "offline",
+                        "timestamp": timestamp,
+                        "online_since": None,
+                        "offline_since": timestamp,
+                        "offline_reason": "shut_down",
+                    }
+                )
                 logger.warning(f"Worker offline: {hostname}")
 
             elif event_type == EventType.WORKER_HEARTBEAT.value:
+                if self.workers[hostname].get("status") == "offline":
+                    # Heard again after Kanchi marked it offline: it is back from now on.
+                    self.workers[hostname]["online_since"] = timestamp
                 self.workers[hostname].update(
                     {
                         "status": "online",
@@ -271,6 +285,8 @@ class CeleryEventMonitor:
                         "pool": event.get("pool"),
                         "loadavg": event.get("loadavg"),
                         "freq": event.get("freq"),
+                        "offline_since": None,
+                        "offline_reason": None,
                     }
                 )
                 logger.debug(f"Worker heartbeat: {hostname} - Active: {event.get('active', 0)}")
@@ -291,11 +307,16 @@ class CeleryEventMonitor:
             self._invalid()
             logger.error(f"Error handling worker event: {e}", exc_info=True)
 
-    def mark_worker_offline(self, hostname: str) -> None:
-        """Record that a worker stopped sending heartbeats (called by the health monitor)."""
+    def mark_worker_offline(self, hostname: str, at: datetime | None = None) -> None:
+        """Record that a worker stopped sending heartbeats (called by the health monitor)
+        at ``at`` (now by default): ``offline_since``. Its ``timestamp`` stays the time it
+        was last heard from."""
         worker = self.workers.get(hostname)
         if worker is not None:
             worker["status"] = "offline"
+            worker["offline_since"] = at or datetime.now(UTC)
+            worker["offline_reason"] = "silent"
+            worker["online_since"] = None
 
     def prune_offline_workers(self, offline_since: datetime) -> list[str]:
         """Forget workers that are offline and were last seen before ``offline_since``.

@@ -2007,6 +2007,33 @@ export interface WorkerInfo {
   loadavg: number[] | null;
   /** Freq */
   freq: number | null;
+  /** Queues */
+  queues: string[] | null;
+  /** Tasks Per Minute */
+  tasks_per_minute: number | null;
+  /** Online Since */
+  online_since: string | null;
+  /** Offline Since */
+  offline_since: string | null;
+  /** Offline Reason */
+  offline_reason: "shut_down" | "silent" | null;
+  /**
+   * Heartbeat Interval Seconds
+   * @default 2
+   */
+  heartbeat_interval_seconds: number;
+  /**
+   * Late After Seconds
+   * @default 15
+   */
+  late_after_seconds: number;
+  /**
+   * Offline After Seconds
+   * @default 30
+   */
+  offline_after_seconds: number;
+  /** Heartbeat Late */
+  heartbeat_late: boolean | null;
 }
 
 /**
@@ -2894,7 +2921,7 @@ export class Api<
       }),
 
     /**
-     * @description Get information about all workers.
+     * @description Every worker Kanchi heard from (offline ones for an hour), with the queues it consumes and its throughput when this process knows them.
      *
      * @tags workers
      * @name GetWorkersApiWorkersGet

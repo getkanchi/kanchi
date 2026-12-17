@@ -102,6 +102,17 @@ def test_unknown_queue_is_404(client):
     assert client.get("/api/queues/nope").status_code == 404
 
 
+def test_workers_carry_their_queues_and_throughput(client):
+    [worker] = client.get("/api/workers").json()
+
+    assert worker["queues"] == ["default"]
+    assert worker["tasks_per_minute"] == 0.0
+    assert worker["active_tasks"] == 1
+    assert worker["heartbeat_late"] is False
+    assert worker["offline_since"] is None
+    assert client.get("/api/workers/celery@w1").json()["queues"] == ["default"]
+
+
 def test_an_environment_shows_the_queues_its_queue_patterns_select(client):
     environment = client.post(
         "/api/environments",

@@ -1,7 +1,7 @@
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from database import Base, DatabaseManager, TaskLatestDB
 from event_handler import EventHandler
@@ -89,7 +89,7 @@ class TestOrphanWorkflowDispatch(DatabaseTestCase):
             [offline] = self.workflow_events("worker-offline")
             self.assertEqual((missed.hostname, offline.hostname), ("worker1", "worker1"))
             self.connections.queue_worker_broadcast.assert_called_once_with(offline)
-            self.monitor.mark_worker_offline.assert_called_once_with("worker1")
+            self.monitor.mark_worker_offline.assert_called_once_with("worker1", ANY)
 
         self.connections.reset_mock()
         self.workflows.reset_mock()

@@ -472,6 +472,28 @@ class WorkerInfo(BaseModel):
     sw_sys: str | None = None
     loadavg: list[float] | None = None
     freq: float | None = None
+    # The queues the worker consumes (its answer to inspect().active_queues(), see
+    # queue_monitor.py); None until it answered. Tasks it finished per minute over the last
+    # 5 minutes, from events; None when this process does not receive events.
+    queues: list[str] | None = None
+    tasks_per_minute: float | None = None
+    # When Kanchi received its worker-online event (or heard it again after marking it
+    # offline); None when Kanchi started after the worker did, or while it is offline.
+    online_since: datetime | None = None
+    # When Kanchi learned the worker went offline, and how: "shut_down" when the worker
+    # said goodbye (worker-offline), "silent" when its heartbeats stopped. None while
+    # online. timestamp stays the last time it was heard from.
+    offline_since: datetime | None = None
+    offline_reason: Literal["shut_down", "silent"] | None = None
+    # The heartbeat interval the worker announced (Celery's default 2 s when it did not),
+    # the silence after which Kanchi calls its heartbeat late, and after which it marks
+    # the worker offline.
+    heartbeat_interval_seconds: float = 2.0
+    late_after_seconds: float = 15.0
+    offline_after_seconds: float = 30.0
+    # True when an online worker's heartbeat is overdue at the time of the answer; None
+    # when the worker is not online or Kanchi is not receiving events.
+    heartbeat_late: bool | None = None
 
     class Config:
         from_attributes = True
