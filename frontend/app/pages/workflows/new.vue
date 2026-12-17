@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /** A new workflow: the editor, then its own page once it is saved. */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ChevronLeft } from 'lucide-vue-next'
 import WorkflowEditor from '~/components/workflows/WorkflowEditor.vue'
+import UnsavedChangesDialog from '~/components/common/UnsavedChangesDialog.vue'
+import { useUnsavedChanges } from '~/composables/useUnsavedChanges'
 import type { WorkflowDraft } from '~/utils/workflowRules'
 
 const store = useWorkflowsStore()
 const saving = ref(false)
 const error = ref<string | null>(null)
 
-const draft = ref<WorkflowDraft>({
+const blank = (): WorkflowDraft => ({
   name: '',
   description: '',
   enabled: true,
@@ -20,6 +22,14 @@ const draft = ref<WorkflowDraft>({
   max_executions_per_hour: undefined,
   cooldown_seconds: 0,
 })
+const draft = ref<WorkflowDraft>(blank())
+
+// A new workflow is unsaved once it differs from the blank form; leaving then asks first.
+const untouched = JSON.stringify(blank())
+const leaveGuard = useUnsavedChanges(() => JSON.stringify(draft.value) !== untouched)
+const lostWords = computed(() => draft.value.name.trim()
+  ? `The new workflow “${draft.value.name.trim()}” will be lost.`
+  : 'The new workflow will be lost.')
 
 async function save() {
   saving.value = true
@@ -27,6 +37,7 @@ async function save() {
   try {
     const { circuit_breaker, ...rest } = draft.value
     const created = await store.createWorkflow(circuit_breaker ? { ...rest, circuit_breaker } : rest)
+    leaveGuard.allowLeave()
     await navigateTo(`/workflows/${created.id}`)
   } catch (err) {
     error.value = store.error ?? (err instanceof Error ? err.message : 'The request failed.')
@@ -61,6 +72,11 @@ onMounted(() => {
       :saving="saving"
       :error="error"
       @save="save"
+    />
+    <UnsavedChangesDialog
+      :open="leaveGuard.asking.value"
+      :lost="lostWords"
+      @decide="leaveGuard.decide"
     />
   </div>
 </template>

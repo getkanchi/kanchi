@@ -17,6 +17,8 @@ import {
   DialogTitle,
 } from '~/components/ui/dialog'
 import WorkflowEditor from '~/components/workflows/WorkflowEditor.vue'
+import UnsavedChangesDialog from '~/components/common/UnsavedChangesDialog.vue'
+import { useUnsavedChanges } from '~/composables/useUnsavedChanges'
 import type { WorkflowDefinition, WorkflowTestResponse } from '~/types/workflow'
 import { describeRequestError } from '~/utils/requestError'
 import { actionWords, type WorkflowDraft } from '~/utils/workflowRules'
@@ -60,6 +62,10 @@ function toDraft(w: WorkflowDefinition): WorkflowDraft {
 /** Unsaved changes: the try-out runs the saved workflow, so it says so. */
 const changed = computed(() => !!saved.value && !!draft.value && JSON.stringify(toDraft(saved.value)) !== JSON.stringify(draft.value))
 
+// Leaving with unsaved changes asks first; after a save it does not.
+const leaveGuard = useUnsavedChanges(() => changed.value)
+const lostWords = computed(() => `Your changes to “${saved.value?.name ?? 'this workflow'}” will be lost.`)
+
 async function save() {
   if (!draft.value) return
   saving.value = true
@@ -67,6 +73,7 @@ async function save() {
   try {
     // An unset breaker is sent as null, which turns off one the workflow had.
     await store.updateWorkflow(id.value, { ...draft.value, circuit_breaker: draft.value.circuit_breaker ?? (null as never) })
+    leaveGuard.allowLeave()
     await navigateTo(`/workflows/${id.value}`)
   } catch (err) {
     error.value = store.error ?? (err instanceof Error ? err.message : 'The request failed.')
@@ -287,5 +294,10 @@ const tryWords = computed(() => {
         </DialogContent>
       </Dialog>
     </template>
+    <UnsavedChangesDialog
+      :open="leaveGuard.asking.value"
+      :lost="lostWords"
+      @decide="leaveGuard.decide"
+    />
   </div>
 </template>
