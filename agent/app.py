@@ -201,6 +201,7 @@ def create_app() -> FastAPI:
     from api.environment_routes import create_router as create_environment_router
     from api.log_routes import create_router as create_log_router
     from api.metrics_routes import create_router as create_metrics_router
+    from api.queue_routes import create_router as create_queue_router
     from api.registry_routes import create_router as create_registry_router
     from api.session_routes import create_router as create_session_router
     from api.task_action_routes import create_router as create_task_action_router
@@ -212,6 +213,7 @@ def create_app() -> FastAPI:
     app.include_router(create_task_router(app_state))
     app.include_router(create_task_action_router(app_state))
     app.include_router(create_worker_router(app_state))
+    app.include_router(create_queue_router(app_state))
     app.include_router(create_websocket_router(app_state))
     app.include_router(create_log_router(app_state))
     app.include_router(create_registry_router(app_state))

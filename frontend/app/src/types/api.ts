@@ -658,6 +658,286 @@ export interface OverviewSeries {
 }
 
 /**
+ * QueueAttention
+ * Kanchi's verdict on a queue (services/queue_health.py).
+ */
+export interface QueueAttention {
+  /** Level */
+  level: "bad" | "warn" | "unknown" | "ok" | "quiet";
+  /**
+   * Label
+   * One or two words for a status column.
+   */
+  label: string;
+  /**
+   * Detail
+   * A sentence that says why.
+   */
+  detail: string;
+  /**
+   * Needs Attention
+   * True for bad and warn.
+   */
+  needs_attention: boolean;
+}
+
+/**
+ * QueueBrokerStatus
+ * Whether this process reads queue depth, and from what.
+ */
+export interface QueueBrokerStatus {
+  /**
+   * Role
+   * leader: this process polls the broker; standby: another Kanchi process ingests and polls, so this one does not know; stopped: not running.
+   */
+  role: "leader" | "standby" | "stopped";
+  /**
+   * Transport
+   * kombu driver type: redis, amqp, or another (unsupported) one.
+   */
+  transport: string | null;
+  /**
+   * Available
+   * True while depth is read from the broker.
+   */
+  available: boolean;
+  /**
+   * Reason
+   * Why depth is not available.
+   */
+  reason: string | null;
+  /** Polled At */
+  polled_at: string | null;
+  /** Poll Interval Seconds */
+  poll_interval_seconds: number;
+  /**
+   * Unacked Total
+   * Redis: messages delivered to workers and not yet acknowledged, all queues.
+   */
+  unacked_total: number | null;
+  /**
+   * Depth Meaning
+   * What depth counts on this broker, in one sentence.
+   */
+  depth_meaning: string;
+}
+
+/** QueueDetail */
+export interface QueueDetail {
+  /** Name */
+  name: string;
+  /**
+   * Sources
+   * How Kanchi knows this queue.
+   */
+  sources: ("config" | "worker" | "task_sent" | "broker")[];
+  /**
+   * Exists
+   * False: the broker has no queue of this name (RabbitMQ).
+   */
+  exists: boolean | null;
+  /**
+   * Depth
+   * Messages waiting, not yet delivered to a worker. null: unknown.
+   */
+  depth: number | null;
+  /**
+   * Unacked
+   * Redis: messages of this queue delivered to a worker and not acknowledged (prefetched, waiting for their ETA, or running with acks_late). null: unknown.
+   */
+  unacked: number | null;
+  /**
+   * Consumers
+   * null: unknown.
+   */
+  consumers: number | null;
+  /**
+   * Consumers From
+   * broker: the broker's own count (RabbitMQ); workers: online workers that said they consume this queue (Redis).
+   */
+  consumers_from: "broker" | "workers" | null;
+  /**
+   * Workers
+   * Online workers that consume this queue.
+   */
+  workers: string[];
+  /**
+   * Depth Change
+   * Change in depth over the last change_window_seconds.
+   */
+  depth_change: number | null;
+  /** Change Window Seconds */
+  change_window_seconds: number | null;
+  /**
+   * Oldest Task Id
+   * Redis: the task of the oldest waiting message.
+   */
+  oldest_task_id: string | null;
+  /**
+   * Oldest Age Seconds
+   * Redis: how long the oldest message waits, when Kanchi saw it sent.
+   */
+  oldest_age_seconds: number | null;
+  /**
+   * By Priority
+   * Redis: waiting messages per priority list ('' is the queue's own list).
+   */
+  by_priority: Record<string, number>;
+  /**
+   * Sent Per Minute
+   * task-sent events naming this queue, per minute (last 5 minutes).
+   */
+  sent_per_minute: number | null;
+  /**
+   * Finished Per Minute
+   * Tasks of this queue that finished, per minute (last 5 minutes).
+   */
+  finished_per_minute: number | null;
+  /** Measured At */
+  measured_at: string | null;
+  /** Error */
+  error: string | null;
+  /** Whether the queue needs attention, and why. */
+  attention: QueueAttention | null;
+  /**
+   * History
+   * Oldest first, one sample per poll.
+   */
+  history: QueueSample[];
+  /**
+   * Task Names
+   * Task names recently seen on it.
+   */
+  task_names: QueueTaskName[];
+  /** Whether this process reads queue depth, and from what. */
+  broker: QueueBrokerStatus;
+}
+
+/** QueueListResponse */
+export interface QueueListResponse {
+  /** Whether this process reads queue depth, and from what. */
+  broker: QueueBrokerStatus;
+  /** Queues */
+  queues: QueueSummary[];
+  /**
+   * Untracked Queues
+   * Queues seen but not tracked because KANCHI_QUEUE_MAX was reached.
+   * @default 0
+   */
+  untracked_queues: number;
+}
+
+/** QueueSample */
+export interface QueueSample {
+  /**
+   * At
+   * @format date-time
+   */
+  at: string;
+  /** Depth */
+  depth: number | null;
+  /** Unacked */
+  unacked: number | null;
+  /** Consumers */
+  consumers: number | null;
+}
+
+/** QueueSummary */
+export interface QueueSummary {
+  /** Name */
+  name: string;
+  /**
+   * Sources
+   * How Kanchi knows this queue.
+   */
+  sources: ("config" | "worker" | "task_sent" | "broker")[];
+  /**
+   * Exists
+   * False: the broker has no queue of this name (RabbitMQ).
+   */
+  exists: boolean | null;
+  /**
+   * Depth
+   * Messages waiting, not yet delivered to a worker. null: unknown.
+   */
+  depth: number | null;
+  /**
+   * Unacked
+   * Redis: messages of this queue delivered to a worker and not acknowledged (prefetched, waiting for their ETA, or running with acks_late). null: unknown.
+   */
+  unacked: number | null;
+  /**
+   * Consumers
+   * null: unknown.
+   */
+  consumers: number | null;
+  /**
+   * Consumers From
+   * broker: the broker's own count (RabbitMQ); workers: online workers that said they consume this queue (Redis).
+   */
+  consumers_from: "broker" | "workers" | null;
+  /**
+   * Workers
+   * Online workers that consume this queue.
+   */
+  workers: string[];
+  /**
+   * Depth Change
+   * Change in depth over the last change_window_seconds.
+   */
+  depth_change: number | null;
+  /** Change Window Seconds */
+  change_window_seconds: number | null;
+  /**
+   * Oldest Task Id
+   * Redis: the task of the oldest waiting message.
+   */
+  oldest_task_id: string | null;
+  /**
+   * Oldest Age Seconds
+   * Redis: how long the oldest message waits, when Kanchi saw it sent.
+   */
+  oldest_age_seconds: number | null;
+  /**
+   * By Priority
+   * Redis: waiting messages per priority list ('' is the queue's own list).
+   */
+  by_priority: Record<string, number>;
+  /**
+   * Sent Per Minute
+   * task-sent events naming this queue, per minute (last 5 minutes).
+   */
+  sent_per_minute: number | null;
+  /**
+   * Finished Per Minute
+   * Tasks of this queue that finished, per minute (last 5 minutes).
+   */
+  finished_per_minute: number | null;
+  /** Measured At */
+  measured_at: string | null;
+  /** Error */
+  error: string | null;
+  /** Whether the queue needs attention, and why. */
+  attention: QueueAttention | null;
+}
+
+/** QueueTaskName */
+export interface QueueTaskName {
+  /** Name */
+  name: string;
+  /**
+   * Count
+   * Events seen for this name on this queue since start-up.
+   */
+  count: number;
+  /**
+   * Last Seen
+   * @format date-time
+   */
+  last_seen: string;
+}
+
+/**
  * RefreshRequest
  * Refresh token request payload.
  */
@@ -2670,6 +2950,38 @@ export class Api<
         path: `/api/workers/events/recent`,
         method: "GET",
         query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Every queue Kanchi knows, with its depth as last read from the broker. With an active environment, the queues whose name its queue patterns select.
+     *
+     * @tags queues
+     * @name ListQueuesApiQueuesGet
+     * @summary List Queues
+     * @request GET:/api/queues
+     */
+    listQueuesApiQueuesGet: (params: RequestParams = {}) =>
+      this.request<QueueListResponse, HTTPValidationError>({
+        path: `/api/queues`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description One queue: depth, history (a sample per poll), consumers and recent task names.
+     *
+     * @tags queues
+     * @name GetQueueApiQueuesNameGet
+     * @summary Get Queue
+     * @request GET:/api/queues/{name}
+     */
+    getQueueApiQueuesNameGet: (name: string, params: RequestParams = {}) =>
+      this.request<QueueDetail, HTTPValidationError>({
+        path: `/api/queues/${name}`,
+        method: "GET",
         format: "json",
         ...params,
       }),
