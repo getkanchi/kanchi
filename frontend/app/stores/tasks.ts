@@ -39,7 +39,7 @@ export type PaginationInfo = TaskListPagination
 export const COUNT_REFRESH_DELAY_MS = 1_500
 
 /** The last event of each task, in the order those last events arrived. */
-function latestPerTask(events: TaskEvent[]): TaskEvent[] {
+export function latestPerTask(events: TaskEvent[]): TaskEvent[] {
   const latest = new Map<string, TaskEvent>()
   for (const event of events) {
     latest.delete(event.task_id)
