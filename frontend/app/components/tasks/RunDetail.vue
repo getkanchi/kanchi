@@ -7,12 +7,14 @@
  * developer's call (plans/run-page.md in the design repository).
  */
 import { computed, ref, toRef, watch } from 'vue'
-import { Check, Copy, RotateCw, X } from 'lucide-vue-next'
+import { ArrowRight, Check, ChevronDown, Copy, RotateCw, X } from 'lucide-vue-next'
 import type { TaskEvent } from '~/services/apiClient'
 import { Button } from '~/components/ui/button'
 import TaskStatus from '~/components/TaskStatus.vue'
+import RunTraceback from '~/components/tasks/RunTraceback.vue'
+import { taskListPath } from '~/components/shell/navigation'
 import { useCopy } from '~/composables/useCopy'
-import { formatRowTime, formatRuntime, splitModule } from '~/utils/taskFormat'
+import { formatRowTime, formatRuntime, formatShortTime, splitModule } from '~/utils/taskFormat'
 import { parseTraceback } from '~/utils/traceback'
 import { cutText, hasCut, pyBlock } from '~/utils/pyRepr'
 import { runTimeline } from '~/utils/runTimeline'
@@ -63,15 +65,36 @@ function outcome(run: TaskEvent): string {
 
 const trace = computed(() => props.task.event_type === 'task-failed' ? parseTraceback(props.task.traceback, props.task.exception) : null)
 const raisedAt = computed(() => trace.value?.own[0] ?? trace.value?.library[0] ?? null)
-const libraryOpen = ref(false)
+const traceOpen = ref(false)
 watch(() => props.task.task_id, () => {
-  libraryOpen.value = false
+  traceOpen.value = false
 })
 const orphanLine = computed(() => {
   const t = props.task
   if (!t.is_orphan) return ''
   const who = t.hostname ? `Worker ${t.hostname}` : 'Its worker'
   return `${who} went offline while the task was running. Kanchi marked it orphaned${t.orphaned_at ? ` at ${hms(t.orphaned_at)}` : ''}.`
+})
+
+/*
+ * One of many: the task failed (or was orphaned) more than once in the last 6 hours, by the
+ * dashboard's count over its default range, so the card and the task list's sentence give the
+ * same number and time; since it became unusual when it did. Kanchi does not group failures
+ * by their error yet, so the card counts the task's failures, not this error's.
+ */
+const many = computed(() => {
+  const f = bad.value ? context.failing.value : null
+  if (!f) return null
+  const count = f.unusual_since ? (f.count_since ?? f.count) : f.count
+  return count >= 2 ? { count, since: f.unusual_since ?? f.first_at } : null
+})
+const manyLink = computed(() => ({
+  path: taskListPath,
+  query: { filters: `state:${props.task.is_orphan ? 'ORPHANED' : 'FAILED'};task:${props.task.task_name}` },
+}))
+const errorText = computed(() => {
+  if (trace.value) return trace.value.type ? `${trace.value.type}: ${trace.value.message}` : trace.value.message
+  return orphanLine.value
 })
 
 /* ---- arguments ---- */
@@ -177,6 +200,18 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
         />
       </button>
 
+      <!-- One of many failures of this task: what they share is on the list of them. -->
+      <NuxtLink
+        v-if="many"
+        :to="manyLink"
+        class="mr-2 mt-3.5 grid grid-cols-[minmax(0,1fr)_16px] items-center gap-x-2.5 gap-y-1 rounded-xl px-3 py-2.5 text-fg shadow-ring transition-colors duration-fast hover:bg-hover"
+        data-testid="run-many"
+      >
+        <span class="line-clamp-2 break-words">{{ errorText }}</span>
+        <ArrowRight class="row-span-2 size-3.5 text-fg-subtle" />
+        <span class="text-fg-subtle">One of {{ many.count.toLocaleString('en-US') }} failures since <span class="tabular-nums">{{ formatShortTime(many.since) }}</span></span>
+      </NuxtLink>
+
       <div class="mt-3.5 flex flex-wrap gap-1.5">
         <Button
           variant="primary"
@@ -246,8 +281,9 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
       class="min-h-0 flex-1"
       :class="mode === 'panel' ? 'overflow-y-auto px-5 pb-7 pt-[18px]' : 'pt-[18px]'"
     >
-      <!-- Why it stopped: the traceback when it failed, Kanchi's reason when it was orphaned. -->
-      <template v-if="trace">
+      <!-- Why it stopped: the traceback when it failed, Kanchi's reason when it was orphaned. One
+           of many failures folds its traceback below; the card above says what they share. -->
+      <template v-if="trace && !many">
         <div class="mb-2.5 flex items-baseline justify-between gap-3 font-semibold text-fg">
           Traceback
           <span
@@ -255,62 +291,10 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
             class="min-w-0 truncate font-mono text-xs font-normal tracking-mono text-fg-subtle"
           >{{ raisedAt.file }}:{{ raisedAt.line }} in {{ raisedAt.func }}</span>
         </div>
-        <div
-          class="rounded-xl bg-danger-bg px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--danger-border)]"
-          data-testid="run-error"
-        >
-          <b
-            v-if="trace.type"
-            class="font-semibold text-danger"
-          >{{ trace.type }}</b>
-          <p class="mt-0.5 break-words">
-            {{ trace.message }}
-          </p>
-        </div>
-        <div
-          v-for="(frame, i) in trace.own"
-          :key="`${frame.path}:${frame.line}:${i}`"
-          class="mb-2 overflow-hidden rounded-xl shadow-ring"
-          :class="i === 0 ? 'mt-2' : ''"
-        >
-          <header class="flex items-baseline gap-2 px-3.5 py-2">
-            <b class="font-medium">{{ frame.func }}</b>
-            <span class="min-w-0 truncate font-mono text-xs tracking-mono text-fg-subtle">{{ frame.file }}:{{ frame.line }}</span>
-          </header>
-          <div
-            v-if="i === 0 && frame.code"
-            class="overflow-auto border-t border-line-subtle bg-sunken py-2 font-mono text-xs leading-5 tracking-mono"
-          >
-            <div class="whitespace-pre bg-danger-bg px-3.5">
-              <span class="text-fg-subtle">{{ `${frame.line}  ` }}</span>{{ frame.code }}
-            </div>
-          </div>
-        </div>
-        <template v-if="trace.library.length">
-          <button
-            type="button"
-            class="mb-2 w-full px-3.5 py-2 text-left font-mono text-xs tracking-mono text-fg-subtle hover:text-fg-muted"
-            :aria-expanded="libraryOpen"
-            @click="libraryOpen = !libraryOpen"
-          >
-            {{ libraryOpen ? 'Hide' : 'Show' }} {{ trace.library.length }} library frame{{ trace.library.length === 1 ? '' : 's' }}
-          </button>
-          <div
-            v-if="libraryOpen"
-            class="overflow-auto rounded-xl bg-sunken py-3 font-mono text-xs leading-5 tracking-mono text-fg-subtle shadow-[inset_0_0_0_1px_var(--border-subtle)]"
-          >
-            <div
-              v-for="(frame, i) in trace.library"
-              :key="i"
-              class="whitespace-pre px-3.5"
-            >
-              {{ frame.file }}:{{ frame.line }} in {{ frame.func }}
-            </div>
-          </div>
-        </template>
+        <RunTraceback :trace="trace" />
       </template>
       <div
-        v-else-if="orphanLine"
+        v-else-if="orphanLine && !many"
         class="rounded-xl bg-danger-bg px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--danger-border)]"
         data-testid="run-error"
       >
@@ -323,7 +307,7 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
       <!-- Its arguments -->
       <div
         class="mb-2.5 flex justify-between font-semibold text-fg"
-        :class="trace || orphanLine ? 'mt-[22px]' : ''"
+        :class="(trace || orphanLine) && !many ? 'mt-[22px]' : ''"
       >
         Arguments
       </div>
@@ -389,6 +373,32 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
             </div>
           </div>
         </div>
+      </template>
+
+      <!-- One of many: its traceback, folded -->
+      <template v-if="trace && many">
+        <button
+          type="button"
+          class="mb-2.5 mt-[22px] flex w-full items-baseline gap-3 text-left"
+          :aria-expanded="traceOpen"
+          @click="traceOpen = !traceOpen"
+        >
+          <span class="font-semibold text-fg">Traceback</span>
+          <span class="ml-auto inline-flex min-w-0 items-center gap-2 text-fg-subtle hover:text-fg-muted">
+            <span
+              v-if="raisedAt"
+              class="truncate font-mono text-xs tracking-mono"
+            >{{ raisedAt.file }}:{{ raisedAt.line }}</span>
+            <ChevronDown
+              class="size-3 shrink-0 transition-transform duration-base"
+              :class="traceOpen ? 'rotate-180' : ''"
+            />
+          </span>
+        </button>
+        <RunTraceback
+          v-if="traceOpen"
+          :trace="trace"
+        />
       </template>
 
       <!-- Progress, on the run page, for a task that reports it -->

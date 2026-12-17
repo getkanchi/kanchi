@@ -20,6 +20,13 @@ export async function signIn(page: Page) {
   await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('kanchi_access_token')))).toBe(true)
 }
 
+/** Open the task list from the navigation, without a page load. */
+export async function openTaskList(page: Page) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' }).click()
+  await expect(page).toHaveURL(/\/ui\/runs(\?.*)?$/)
+  await expect(page.getByTestId('task-table')).toBeVisible()
+}
+
 /**
  * Collect the frames the page receives on Kanchi's WebSocket. `negotiated()`
  * resolves once a socket has received hello_ok (protocol 2 is live).

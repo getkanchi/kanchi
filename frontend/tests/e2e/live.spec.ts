@@ -1,7 +1,7 @@
 // The live stream against the real stack: Redis, a Celery worker running
 // scripts/local/tasks.py, the backend with sign-in, and the UI.
 import { test, expect, type WebSocketRoute } from '@playwright/test'
-import { apiGet, signIn, submitTask, waitForTaskEvent, watchLiveSocket } from './support/sandbox'
+import { apiGet, openTaskList, signIn, submitTask, waitForTaskEvent, watchLiveSocket } from './support/sandbox'
 
 test('a task sent to the worker appears in the table and follows its state without a reload', async ({ page }) => {
   const live = watchLiveSocket(page)
@@ -9,6 +9,7 @@ test('a task sent to the worker appears in the table and follows its state witho
   await live.negotiated()
   let loads = 0
   page.on('load', () => loads++)
+  await openTaskList(page)
 
   const id = submitTask('add.delay(20, 22)')
   const table = page.getByTestId('task-table')
@@ -21,34 +22,30 @@ test('a task sent to the worker appears in the table and follows its state witho
   expect(live.frames.some(frame => frame.startsWith('{"type":"batch"') && frame.includes(id))).toBe(true)
 })
 
-test('a failed task appears in the failed panel', async ({ page }) => {
+test('a failed task shows on the dashboard without a reload', async ({ page }) => {
   const live = watchLiveSocket(page)
   await signIn(page)
   await live.negotiated()
 
   const id = submitTask('fail.delay()')
-  const panel = page.getByTestId('failed-tasks-panel')
-  await panel.getByRole('button').first().click()
-  await expect(panel.getByRole('checkbox', { name: `Select task ${id}`, exact: true })).toBeVisible({ timeout: 30_000 })
+  // The dashboard fetches its overview again soon after a failure arrives live. Nothing failed
+  // in this sandbox before, so the failing task is the opening sentence.
+  const headline = page.getByTestId('dashboard-headline')
+  await expect(headline).toContainText('fail is failing', { timeout: 30_000 })
+  await expect(headline.getByRole('link', { name: 'View failures' })).toHaveAttribute('href', new RegExp(`task=${id}`), { timeout: 30_000 })
 })
 
-test('pausing the table does not stop the worker summary from updating', async ({ page }) => {
+test('pausing the table holds new tasks back until it is refreshed', async ({ page }) => {
   const live = watchLiveSocket(page)
   await signIn(page)
   await live.negotiated()
-
-  await page.getByTestId('workers-status').click()
-  const processed = page.getByTestId('worker-processed').first()
-  await expect(processed).toBeVisible({ timeout: 30_000 })
-  const before = Number(await processed.innerText())
+  await openTaskList(page)
 
   const toggle = page.getByTestId('live-toggle')
   await toggle.click()
   await expect(toggle).toHaveAttribute('data-state', 'off')
 
   const id = submitTask('add.delay(1, 1)')
-  // The worker's heartbeat reports the task it processed, live, while the table stays put.
-  await expect.poll(async () => Number(await processed.innerText()), { timeout: 30_000 }).toBeGreaterThan(before)
   await waitForTaskEvent(page, id, ['task-succeeded'])
   await expect(page.getByTestId('task-table').getByRole('checkbox', { name: `Select task ${id}`, exact: true })).toHaveCount(0)
   await expect(page.getByTestId('pending-new-tasks')).toHaveText(/new, refresh/, { timeout: 15_000 })
@@ -81,8 +78,7 @@ test('a rerun from the UI goes through review, runs on the worker, and its resul
   const events = await apiGet<Array<{ event_type: string, result: unknown }>>(page, `/api/events/${rerunId}`)
   // Celery's task-succeeded event carries the result's repr.
   expect(String(events.find(event => event.event_type === 'task-succeeded')?.result)).toBe('42')
-  await page.getByRole('tab', { name: 'Data' }).click()
-  await expect(page.locator('div.border', { has: page.getByRole('heading', { name: 'Result' }) })).toContainText('42')
+  await expect(page.getByRole('region', { name: 'Result' })).toContainText('42')
 })
 
 test('after the WebSocket is dropped and comes back, the table catches up', async ({ page }) => {
@@ -111,6 +107,7 @@ test('after the WebSocket is dropped and comes back, the table catches up', asyn
   await expect.poll(helloOks, { timeout: 20_000 }).toBe(1)
   let loads = 0
   page.on('load', () => loads++)
+  await openTaskList(page)
 
   // The connection drops and stays down while a task runs.
   accepting = false

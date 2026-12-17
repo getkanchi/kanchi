@@ -2,11 +2,6 @@ export const PAYLOAD_PLACEHOLDER_KEY = '__kanchi_placeholder__'
 export const PAYLOAD_PLACEHOLDER_VALUE = 'celery_payload_truncated'
 export const DEFAULT_PLACEHOLDER_MESSAGE = 'Value truncated before reaching Kanchi.'
 
-/** Collections with more entries than this start collapsed in the value viewer. */
-export const COLLAPSE_COLLECTIONS_OVER = 10
-/** An expanded collection renders at most this many entries until asked for the rest. */
-export const RENDER_CHILDREN_LIMIT = 100
-
 export function containsTruncatedValue(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.some(containsTruncatedValue)
@@ -38,31 +33,6 @@ export function getPlaceholderMessage(value: unknown): string {
   }
   const record = value as Record<string, unknown>
   return typeof record.message === 'string' ? record.message : DEFAULT_PLACEHOLDER_MESSAGE
-}
-
-export function collectTruncationMessages(value: unknown): string[] {
-  const messages = new Set<string>()
-
-  function walk(node: unknown) {
-    if (Array.isArray(node)) {
-      node.forEach(walk)
-      return
-    }
-
-    if (node && typeof node === 'object') {
-      const record = node as Record<string, unknown>
-      if (isPayloadPlaceholder(record)) {
-        messages.add(getPlaceholderMessage(record))
-        return
-      }
-
-      Object.values(record).forEach(walk)
-    }
-  }
-
-  walk(value)
-
-  return Array.from(messages)
 }
 
 /**
@@ -117,16 +87,6 @@ export function getPlaceholderOriginal(value: unknown): string | null {
 export const PLACEHOLDER_REASON_LABELS: Record<PlaceholderReason, string> = {
   truncated: 'cut off by Celery',
   unreadable: 'not readable',
-}
-
-/** Whether any placeholder in `value` has the given reason. */
-export function containsPlaceholderReason(value: unknown, reason: PlaceholderReason): boolean {
-  if (isPayloadPlaceholder(value)) return getPlaceholderReason(value) === reason
-  if (Array.isArray(value)) return value.some(item => containsPlaceholderReason(item, reason))
-  if (value && typeof value === 'object' && !isTypedValue(value)) {
-    return Object.values(value).some(item => containsPlaceholderReason(item, reason))
-  }
-  return false
 }
 
 const PYTHON_TYPED: Record<TypedValueType, (text: string) => string> = {

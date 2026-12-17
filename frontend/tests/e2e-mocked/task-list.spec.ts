@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockKanchi, mockSocket, taskEvent } from './support/kanchi'
+import { failingTask, mockKanchi, mockSocket, overview, taskEvent } from './support/kanchi'
 
 const page1 = (ids: string[]) => ({
   data: ids.map(id => taskEvent(id, { task_name: `jobs.${id}` })),
@@ -115,4 +115,64 @@ test('a failed run is resolved from its panel, and says who resolved it', async 
   await expect(panel.getByTestId('run-history')).toContainText(/Resolved by ops at \d\d:\d\d:\d\d\./)
   await expect(panel.getByRole('button', { name: 'Resolve' })).toHaveCount(0)
   expect(calls).toEqual(['POST'])
+})
+
+test('a run that is one of many failures says so and folds its traceback; a lone one opens with it', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const traceback = 'Traceback (most recent call last):\n  File "/app/billing/gateway.py", line 88, in charge\n    response = session.post(\nGatewayTimeout: No answer after 10.0 s'
+  const run = (id: string, name: string) => taskEvent(id, { task_name: name, event_type: 'task-failed', exception: 'GatewayTimeout(\'No answer after 10.0 s\')', traceback })
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': {
+      data: [run('t-1', 'billing.tasks.charge'), run('t-2', 'search.tasks.reindex')],
+      pagination: { page: 0, limit: 10, total: 2, total_pages: 1, has_next: false, has_prev: false },
+    },
+    '/api/tasks/overview': overview({ tasks: [
+      failingTask('billing.tasks.charge', { count: 40, unusual_since: '2026-12-01T10:25:00Z', count_since: 31 }),
+      failingTask('search.tasks.reindex', { count: 1 }),
+    ] }),
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.connected()
+
+  await page.getByRole('cell', { name: 'billing.tasks.charge', exact: true }).click()
+  const panel = page.getByTestId('task-run-panel')
+  const card = panel.getByTestId('run-many')
+  await expect(card).toContainText('GatewayTimeout: No answer after 10.0 s')
+  await expect(card).toContainText(/One of 31 failures since (\d+ \w+ )?\d\d:\d\d/)
+  await expect(card).toHaveAttribute('href', /filters=state(:|%3A)FAILED(;|%3B)task(:|%3A)billing\.tasks\.charge/)
+  const fold = panel.getByRole('button', { name: /Traceback/ })
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.getByTestId('run-error')).toHaveCount(0)
+  await fold.click()
+  await expect(panel.getByTestId('run-error')).toContainText('GatewayTimeout')
+
+  await page.getByRole('cell', { name: 'search.tasks.reindex', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'reindex' })).toBeVisible()
+  await expect(panel.getByTestId('run-many')).toHaveCount(0)
+  await expect(panel.getByTestId('run-error')).toContainText('No answer after 10.0 s')
+})
+
+test('the list opens with the task failing more often than usual, and View failures filters to them', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const api = await mockKanchi(page, baseURL!, {
+    '/api/events/recent': page1(['a']),
+    '/api/tasks/overview': overview({ tasks: [
+      failingTask('billing.tasks.charge', { count: 40, unusual_since: '2026-12-01T10:25:00Z', count_since: 31, latest_task_id: 'c-9' }),
+      failingTask('mailer.send', { count: 7, record: 9 }),
+    ] }),
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+
+  const say = page.getByTestId('tasks-say')
+  await expect(say).toContainText(/^charge is failing: 31 failures since (\d+ \w+ )?\d\d:\d\d\.\s*View failures$/)
+  await say.getByRole('link', { name: 'View failures' }).click()
+  await expect(page).toHaveURL(/filters=state(:|%3A)FAILED(;|%3B)task(:|%3A)billing\.tasks\.charge/)
+  await expect(page).toHaveURL(/task=c-9/)
+
+  // Failures inside their usual range are not news.
+  api.set('/api/tasks/overview', overview({ tasks: [failingTask('mailer.send', { count: 7, record: 9 })] }))
+  await page.goto(`${baseURL}/runs`)
+  await expect(say).toHaveText('No task is failing more often than usual.')
 })

@@ -10,7 +10,7 @@ test('a new install shows the first-run checklist instead of a green zero', asyn
 
   const checklist = page.getByTestId('first-run-checklist')
   await expect(checklist).toBeVisible()
-  await expect(page.getByText(/0 unresolved/)).toHaveCount(0)
+  await expect(page.getByTestId('dashboard-headline')).toHaveCount(0)
   await expect(page.getByTestId('step-broker')).toHaveAttribute('data-state', 'done')
   await expect(page.getByTestId('step-events')).toHaveAttribute('data-state', 'pending')
   await expect(page.getByTestId('step-workers')).toHaveAttribute('data-state', 'pending')

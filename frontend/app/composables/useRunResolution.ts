@@ -1,5 +1,6 @@
 import { reactive, ref } from 'vue'
 import { useApiService, type TaskEvent } from '~/services/apiClient'
+import { describeRequestError } from '~/utils/requestError'
 
 interface Resolution {
   resolved: boolean
@@ -47,7 +48,7 @@ export function useRunResolution() {
         }
       }
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Kanchi could not change the resolution'
+      error.value = `Kanchi could not change the resolution. ${describeRequestError(err).summary}`
     } finally {
       busy.value = false
     }

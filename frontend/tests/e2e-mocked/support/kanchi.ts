@@ -66,6 +66,81 @@ export function worker(hostname: string, overrides: Record<string, Json> = {}) {
   }
 }
 
+interface SeriesOptions {
+  values?: Array<number | null>
+  total?: number | null
+  history_days?: number
+  band?: Array<{ low: number, high: number, median: number } | null> | null
+  usual?: { low: number, high: number, median: number } | null
+}
+
+/**
+ * GET /api/tasks/overview for the 24h range (72 buckets of 20 minutes ending at NOW): nothing
+ * ran unless overridden. `band(low, high)` gives every bucket the same usual range. The 30d
+ * range has 30 day buckets, the last one NOW's date.
+ */
+export function overview(overrides: {
+  succeeded?: number[]
+  failed?: SeriesOptions
+  processed?: SeriesOptions
+  runtime_p95?: SeriesOptions
+  tasks?: Json[]
+  tasks_total?: number
+  range?: string
+} = {}) {
+  const days = overrides.range === '30d'
+  const n = days ? 30 : 72
+  const series = (options: SeriesOptions = {}) => ({
+    values: options.values ?? Array(n).fill(0),
+    total: options.total ?? 0,
+    history_days: options.history_days ?? 0,
+    band: options.band ?? null,
+    usual: options.usual ?? null,
+  })
+  return {
+    range: overrides.range ?? '24h',
+    start: days
+      ? new Date(Date.parse(NOW.slice(0, 10)) - 29 * 86_400_000).toISOString()
+      : new Date(Date.parse(NOW) - 71 * 20 * 60_000).toISOString(),
+    end: NOW,
+    bucket_minutes: days ? 1440 : 20,
+    timezone: 'UTC',
+    bucket_dates: days
+      ? Array.from({ length: n }, (_, i) => new Date(Date.parse(NOW.slice(0, 10)) - (29 - i) * 86_400_000).toISOString().slice(0, 10))
+      : null,
+    min_history_days: 3,
+    succeeded: overrides.succeeded ?? Array(n).fill(0),
+    failed: series(overrides.failed),
+    processed: series(overrides.processed),
+    runtime_p95: series({ values: Array(n).fill(null), total: null, ...overrides.runtime_p95 }),
+    tasks: overrides.tasks ?? [],
+    tasks_total: overrides.tasks_total ?? overrides.tasks?.length ?? 0,
+  }
+}
+
+export function band(low: number, high: number, median = (low + high) / 2) {
+  return Array(72).fill({ low, high, median })
+}
+
+/** One row of the overview's failing tasks. */
+export function failingTask(name: string, overrides: Record<string, Json> = {}) {
+  return {
+    task_name: name,
+    kind: 'failed',
+    count: 1,
+    unresolved: 1,
+    record: null,
+    first_at: NOW,
+    last_at: NOW,
+    latest_task_id: `${name}-latest`,
+    exception: 'ValueError(\'boom\')',
+    buckets: Array(72).fill(0),
+    unusual_since: null,
+    count_since: null,
+    ...overrides,
+  }
+}
+
 export async function mockKanchi(page: Page, baseURL: string, overrides: Record<string, Handler> = {}): Promise<KanchiMock> {
   const handlers = new Map<string, Handler>(Object.entries({
     '/api/auth/config': { auth_enabled: false, basic_enabled: false, oauth_providers: [], allowed_email_patterns: [] },
@@ -77,6 +152,7 @@ export async function mockKanchi(page: Page, baseURL: string, overrides: Record<
     '/api/events/recent': emptyPage(),
     '/api/tasks/failed/recent': [],
     '/api/tasks/orphaned': [],
+    '/api/tasks/overview': overview(),
     '/api/workers': [],
     '/api/task-actions/config': { max_selection_size: 100 },
     '/api/task-actions': { data: [], max_selection_size: 100 },

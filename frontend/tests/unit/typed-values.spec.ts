@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import PythonValueViewer from '~/components/PythonValueViewer.vue'
 import JsonValueEditor from '~/components/tasks/JsonValueEditor.vue'
 import { isTypedValue, pythonLiteral, typedValue, typedValueHint } from '~/utils/payload'
 
@@ -9,7 +8,6 @@ vi.mock('~/services/apiClient', async importOriginal => ({
   useApiService: () => ({ getAuthConfig: async () => ({ auth_enabled: false }) }),
 }))
 
-const truncated = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '\'abc...', message: 'Cut by Celery.' }
 const unreadable = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'unreadable', original: '<Order object at 0x10>', message: 'Not a value.' }
 
 describe('typed values', () => {
@@ -38,37 +36,6 @@ describe('typed values', () => {
     expect(typedValueHint('datetime', 'tomorrow')).toMatch(/does not look like a datetime/)
     expect(typedValueHint('decimal', '')).toMatch(/decimal/)
     expect(typedValueHint('bytes', '')).toBeNull()
-  })
-})
-
-describe('PythonValueViewer with typed values and markers', () => {
-  it('shows a typed value as its value and type', async () => {
-    const wrapper = await mountSuspended(PythonValueViewer, {
-      props: { value: [typedValue('datetime', '2024-01-02T00:00:00'), typedValue('bytes', 'hi')], title: 'args', copyKey: 'a' },
-    })
-    expect(wrapper.text()).toContain('2024-01-02T00:00:00')
-    expect(wrapper.text()).toContain('b"hi"')
-    expect(wrapper.findAll('[data-testid="typed-value-type"]').map(node => node.text())).toEqual(['datetime', 'bytes'])
-    expect(wrapper.text()).not.toContain('__type__')
-  })
-
-  it('shows why a value is missing and the text Celery reported', async () => {
-    const wrapper = await mountSuspended(PythonValueViewer, {
-      props: { value: { note: truncated, order: unreadable }, title: 'kwargs', copyKey: 'k' },
-    })
-    const labels = wrapper.findAll('[data-testid="payload-placeholder"]').map(node => node.text())
-    expect(labels).toEqual(['cut off by Celery', 'not readable'])
-    expect(wrapper.text()).toContain('<Order object at 0x10>')
-    expect(wrapper.text()).toContain('kwargs truncated before reaching Kanchi')
-  })
-
-  it('shows unreadable keyword arguments as one marker, not its fields', async () => {
-    const wrapper = await mountSuspended(PythonValueViewer, {
-      props: { value: unreadable, title: 'kwargs', copyKey: 'k' },
-    })
-    expect(wrapper.find('[data-testid="payload-placeholder"]').text()).toBe('not readable')
-    expect(wrapper.text()).toContain('kwargs: some values could not be read')
-    expect(wrapper.text()).not.toContain('__kanchi_placeholder__')
   })
 })
 

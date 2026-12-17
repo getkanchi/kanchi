@@ -13,6 +13,7 @@ import type {
   AppSetting,
   AppSettingUpdate,
   AuthConfigResponse,
+  DashboardOverview,
   DataRetentionConfig,
   EnvironmentCreate,
   EnvironmentResponse,
@@ -46,11 +47,14 @@ export type {
   AppSettingUpdate,
   AuthConfigResponse,
   AuthTokens,
+  DashboardOverview,
   DataRetentionConfig,
   EnvironmentCreate,
   EnvironmentResponse,
   EnvironmentUpdate,
+  FailingTaskOverview,
   LoginResponse,
+  OverviewSeries,
   RerunInputBaseline,
   RerunInputIssue,
   RerunKind,
@@ -87,6 +91,7 @@ export type {
   TimelineBucket,
   UserInfo,
   UserSessionResponse,
+  UsualRange,
   UserSessionUpdate,
   WorkerInfo,
 } from '../src/types/api'
@@ -288,6 +293,13 @@ export class ApiService {
   async clearTaskResolution(taskId: string): Promise<TaskResolution> {
     const response = await this.api.api.clearTaskResolutionApiTasksTaskIdResolveDelete(segment(taskId))
     return response.data as TaskResolution
+  }
+
+  /** The dashboard's measurements for one range, each beside its usual range. */
+  /** The overview's buckets follow this browser's clock: round local times, local days. */
+  async getTaskOverview(range: DashboardOverview['range']): Promise<DashboardOverview> {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+    return (await this.api.api.getTaskOverviewApiTasksOverviewGet({ range, tz })).data
   }
 
   async getOrphanedTasks(): Promise<TaskEvent[]> {

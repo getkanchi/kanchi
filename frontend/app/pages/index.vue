@@ -1,210 +1,127 @@
 <template>
   <div>
     <DataFreshnessBanner
-      :errors="[recent.error.value, failedTasksStore.fetchError, workersStore.fetchError]"
-      :loaded-at="recent.loadedAt.value"
+      :errors="[overview.error.value, recent.error.value, workersStore.fetchError]"
+      :loaded-at="overview.loadedAt.value"
       @retry="refreshAll"
     />
 
-    <!-- Workers Overview -->
-    <div class="mb-6 workers-section">
-      <WorkerStatusSummary
-        :workers="workersStore.workers"
-        :loaded-at="workersStore.loadedAt"
-        :fetch-error="workersStore.fetchError"
+    <header class="flex min-h-[52px] first:-mt-6 flex-wrap items-center justify-between gap-3">
+      <h1 class="text-base font-semibold tracking-title text-fg">
+        Dashboard
+      </h1>
+      <SegmentedControl
+        v-model="range"
+        :options="RANGES"
+        label="Time range"
       />
-    </div>
+    </header>
 
     <!-- A new install: what has to be true before anything shows, instead of a green zero. -->
     <FirstRunChecklist
       v-if="isFirstRun"
-      class="mb-6"
+      class="my-6"
     />
 
-    <!-- Failure & Orphaned Tasks Overview -->
-    <div
-      v-else
-      class="mb-6 flex flex-col gap-4 failure-insights-section"
-    >
-      <TaskIssueSummary
-        data-testid="failed-tasks-panel"
-        :tasks="failedTasksStore.failedTasks"
-        :count-is-lower-bound="failedTasksStore.isTruncated"
-        :loaded-at="failedTasksStore.lastFetchedAt"
-        :fetch-error="failedTasksStore.fetchError"
-        :is-loading="failedTasksStore.isLoading"
-        :status="failedCardStatus"
-        :summary-variant="failedSummaryVariant"
-        :hide-when-empty="false"
-        :title="failedTasksTitle"
-        :show-lookback-selector="true"
-        :lookback-hours="failedTasksStore.lookbackHours"
-        primary-label="unresolved"
-        secondary-label="last hour"
-        recent-field="timestamp"
-        :recent-window-minutes="60"
-        latest-label="Last failure"
-        time-field="timestamp"
-        badge-label="Failed"
-        :badge-variant="failedTasksStore.failedTasks.length > 0 ? 'destructive': 'success'"
-        :show-retry-badge="true"
-        :show-exception="true"
-        :empty-state-title="failedTasksEmptyTitle"
-        empty-state-description="New failures will appear here instantly."
-        :item-action-loading-ids="retryLoadingIds"
-        @item-action="handleFailedRetryAction"
-        @lookback-change="handleLookbackChange"
-      >
-        <template #actions="{ task }">
-          <div class="flex items-center gap-2">
-            <NuxtLink :to="`/tasks/${task.task_id}`">
-              <Button
-                variant="outline"
-                size="sm"
-                class="gap-1.5"
-              >
-                <ChevronRight class="h-3.5 w-3.5" />
-                Open
-              </Button>
-            </NuxtLink>
-            <Button
-              variant="outline"
-              size="xs"
-              class="gap-1"
-              :disabled="resolutionLoadingIds.includes(task.task_id)"
-              @click.stop="handleResolveAction(task, 'failed')"
-            >
-              <Loader2
-                v-if="resolutionLoadingIds.includes(task.task_id)"
-                class="h-3.5 w-3.5 animate-spin"
-              />
-              <Check
-                v-else
-                class="h-3.5 w-3.5"
-                :class="isTaskResolved(task) ? 'text-status-success' : ''"
-              />
-              <span>{{ isTaskResolved(task) ? 'Unresolve' : 'Resolve' }}</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="xs"
-              class="gap-1"
-              :disabled="retryLoadingIds.includes(task.task_id)"
-              @click.stop="handleFailedRetryAction(task)"
-            >
-              <RefreshCw
-                v-if="retryLoadingIds.includes(task.task_id)"
-                class="h-3.5 w-3.5 animate-spin"
-              />
-              <RefreshCw
-                v-else
-                class="h-3.5 w-3.5"
-              />
-              Rerun
-            </Button>
-          </div>
-        </template>
-      </TaskIssueSummary>
+    <template v-else-if="data">
+      <DashboardHeadline
+        :overview="data"
+        :workers="workersStore.workers"
+        :workers-known="Boolean(workersStore.loadedAt)"
+        :last-event-at="healthStore.lastEventAt"
+      />
 
-      <TaskIssueSummary
-        :tasks="uniqueOrphanedTasks"
-        :loaded-at="orphanTasksStore.loadedAt"
-        :fetch-error="orphanTasksStore.fetchError"
-        :is-loading="orphanTasksStore.isLoading"
-        :status="orphanCardStatus"
-        :summary-variant="orphanSummaryVariant"
-        :hide-when-empty="true"
-        title="Orphaned tasks"
-        primary-label="detected"
-        secondary-label="recent"
-        recent-field="orphaned_at"
-        :recent-window-minutes="60"
-        latest-label="Last orphan detected"
-        time-field="orphaned_at"
-        badge-label="Orphaned"
-        badge-variant="orphaned"
-        :ignore-resolved="true"
-        empty-state-title="No orphaned tasks detected"
-        empty-state-description="Tasks are marked as orphaned when their workers go offline."
-        :item-action-loading-ids="retryLoadingIds"
-        @item-action="handleOrphanRetryAction"
+      <section
+        class="overflow-hidden rounded-2xl bg-raised shadow-raised"
+        aria-label="Measurements"
       >
-        <template #actions="{ task }">
-          <Button
-            variant="ghost"
-            size="xs"
-            class="gap-1 border border-border/70 text-text-secondary hover:border-border-highlight hover:text-text-primary"
-            :disabled="retryLoadingIds.includes(task.task_id)"
-            @click.stop="handleOrphanRetryAction(task)"
+        <div
+          class="grid grid-cols-3 divide-x divide-line-subtle"
+          role="group"
+          aria-label="Metric"
+        >
+          <MetricBox
+            label="Failed"
+            :value="formatCount(data.failed.total)"
+            :red="boxes.failed.red"
+            :context="contextOf(boxes.failed, formatCount)"
+            :hint="recordHint('failed')"
+            :pressed="metric === 'failed'"
+            :values="smooth(data.failed.values.map(v => v ?? 0))"
+            :band="data.failed.band"
+            @select="metric = 'failed'"
+          />
+          <MetricBox
+            label="Runtime p95"
+            :value="formatSeconds(data.runtime_p95.total)"
+            :red="boxes.runtime.red"
+            :context="contextOf(boxes.runtime, formatSeconds)"
+            :hint="recordHint('runtime')"
+            :pressed="metric === 'runtime'"
+            :values="data.runtime_p95.values"
+            :band="data.runtime_p95.band"
+            @select="metric = 'runtime'"
+          />
+          <MetricBox
+            label="Processed"
+            :value="formatCount(data.processed.total)"
+            :context="contextOf(boxes.processed, formatCount)"
+            :pressed="metric === 'processed'"
+            :values="smooth(data.processed.values.map(v => v ?? 0))"
+            :band="data.processed.band"
+            never-red
+            @select="metric = 'processed'"
+          />
+        </div>
+        <div class="border-t border-line-subtle px-3.5 pb-2 pt-[18px] sm:px-[18px]">
+          <OverviewChart
+            :overview="data"
+            :metric="metric"
+            :since="since"
+          />
+          <p
+            v-if="bandNote"
+            class="mt-2 text-xs text-fg-subtle"
+            data-testid="band-note"
           >
-            <RefreshCw
-              v-if="retryLoadingIds.includes(task.task_id)"
-              class="h-3.5 w-3.5 animate-spin"
-            />
-            <RefreshCw
-              v-else
-              class="h-3.5 w-3.5"
-            />
-            Rerun
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            class="gap-1"
-            :disabled="resolutionLoadingIds.includes(task.task_id)"
-            @click.stop="handleResolveAction(task, 'orphan')"
-          >
-            <Loader2
-              v-if="resolutionLoadingIds.includes(task.task_id)"
-              class="h-3.5 w-3.5 animate-spin"
-            />
-            <Check
-              v-else
-              class="h-3.5 w-3.5"
-              :class="isTaskResolved(task) ? 'text-status-success' : ''"
-            />
-            <span>{{ isTaskResolved(task) ? 'Unresolve' : 'Resolve' }}</span>
-          </Button>
-        </template>
-        <template #details="{ task }">
-          <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-            <Badge
-              variant="outline"
-              class="gap-2 border-border-subtle text-text-secondary"
-            >
-              <span class="uppercase tracking-wide text-[9px] text-text-muted">Detected</span>
-              <TimeDisplay
-                :timestamp="task.orphaned_at || task.timestamp"
-                layout="inline"
-                :auto-refresh="true"
-                :refresh-interval="60000"
-              />
-            </Badge>
-            <span class="text-text-muted">
-              Waiting for worker "{{ task.hostname || 'unknown' }}" to acknowledge this task.
-            </span>
-          </div>
-        </template>
-      </TaskIssueSummary>
-    </div>
+            {{ bandNote }}
+          </p>
+        </div>
+      </section>
+
+      <FailingTasks
+        :tasks="data.tasks"
+        :total="data.tasks_total"
+        :start="data.start"
+        :range-words="rangeWords(data.range)"
+        :named="namedTask"
+        @rerun="openRerun"
+      />
+    </template>
+
+    <p
+      v-else-if="!overview.error.value"
+      class="py-6 text-sm text-fg-subtle"
+    >
+      Loading the dashboard…
+    </p>
 
     <RecentTasks
       :rows="recent.rows.value"
       :loaded="Boolean(recent.loadedAt.value)"
       :failed="Boolean(recent.error.value)"
-      class="mb-6"
+      class="mb-6 mt-7"
     />
 
     <RerunReviewDrawer
-      v-model:open="rerunDialogOpen"
-      :task-ids="retryDialogTask ? [retryDialogTask.task_id] : []"
-      :tasks="retryDialogTask ? [retryDialogTask] : []"
+      v-model:open="rerunOpen"
+      :task-ids="rerunTaskId ? [rerunTaskId] : []"
       :preflight="rerunPreflight"
-      :is-loading="isRetryingTask"
+      :is-loading="taskActionsStore.isCreating && Boolean(rerunTaskId)"
       :is-preflighting="taskActionsStore.isPreflighting"
-      @preflight="preflightRetry"
-      @submitted="handleRerunSubmitted"
-      @cancel="cancelRetry"
+      @preflight="preflightRerun"
+      @submitted="closeRerun"
+      @cancel="closeRerun"
     />
 
     <TaskActionActivityDrawer />
@@ -212,262 +129,178 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { formatLookbackLabel, normalizeLookback } from '~/utils/taskIssueLookback'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import RecentTasks from '~/components/dashboard/RecentTasks.vue'
-import WorkerStatusSummary from '~/components/WorkerStatusSummary.vue'
+import DashboardHeadline from '~/components/dashboard/DashboardHeadline.vue'
+import MetricBox from '~/components/dashboard/MetricBox.vue'
+import OverviewChart from '~/components/dashboard/OverviewChart.vue'
+import FailingTasks from '~/components/dashboard/FailingTasks.vue'
+import SegmentedControl from '~/components/common/SegmentedControl.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
-import TaskIssueSummary from '~/components/TaskIssueSummary.vue'
 import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import { Button } from '~/components/ui/button'
-import { Badge } from '~/components/ui/badge'
-import TimeDisplay from '~/components/TimeDisplay.vue'
-import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
-import { ChevronRight, RefreshCw, Check, Loader2 } from 'lucide-vue-next'
-import { describeRequestError } from '~/utils/requestError'
+import type { FailingTaskOverview, RerunPreflightResponse } from '~/services/apiClient'
+import { useDashboardOverview } from '~/composables/useDashboardOverview'
+import {
+  RANGES,
+  boxState,
+  formatCount,
+  formatSeconds,
+  headline,
+  rangeWords,
+  smooth,
+  type BoxState,
+  type MetricKey,
+  type OverviewRangeKey,
+} from '~/utils/overviewRules'
 
 definePageMeta({ middleware: ['task-list-links'] })
 
-const recent = useRecentTasks(8)
-const notifications = useNotificationsStore()
+const range = useLocalStorage<OverviewRangeKey>('kanchi.dashboard.range', '6h')
+if (!RANGES.some(r => r.value === range.value)) range.value = '6h'
 
-function notifyFailure(title: string, error: unknown) {
-  const info = describeRequestError(error)
-  notifications.notify({ kind: 'error', title, message: info.summary })
-}
+/**
+ * The chart below the boxes: Processed unless the address names another (?metric=failed or
+ * runtime). Choosing a box puts it in the address, so a shared link opens the same chart.
+ */
+const METRICS: MetricKey[] = ['processed', 'failed', 'runtime']
+const route = useRoute()
+const metric = computed<MetricKey>({
+  get: () => {
+    const asked = route.query.metric
+    return METRICS.includes(asked as MetricKey) ? asked as MetricKey : 'processed'
+  },
+  set: (value) => {
+    const query = { ...route.query }
+    if (value === 'processed') delete query.metric
+    else query.metric = value
+    void navigateTo({ query }, { replace: true })
+  },
+})
+
+const overview = useDashboardOverview(range)
+const data = overview.data
+const recent = useRecentTasks(8)
 const workersStore = useWorkersStore()
-const orphanTasksStore = useOrphanTasksStore()
-const failedTasksStore = useFailedTasksStore()
-const configStore = useConfigStore()
+const healthStore = useHealthStore()
 const wsStore = useWebSocketStore()
 const taskActionsStore = useTaskActionsStore()
 
-// Track if we're initializing from URL to avoid duplicate fetches
-const isInitializing = ref(true)
-
-const uniqueOrphanedTasks = computed<TaskEvent[]>(() => {
-  const taskMap = new Map<string, TaskEvent>()
-
-  const parseTime = (value?: string | null) => {
-    if (!value) return 0
-    const parsed = Date.parse(value)
-    return Number.isNaN(parsed) ? 0 : parsed
+const boxes = computed(() => {
+  const o = data.value
+  const none: BoxState = { red: false, context: null }
+  if (!o) return { failed: none, runtime: none, processed: none }
+  return {
+    failed: boxState('failed', o.failed),
+    runtime: boxState('runtime', o.runtime_p95),
+    processed: boxState('processed', o.processed),
   }
-
-  const sorted = [...orphanTasksStore.orphanedTasks].sort((a, b) => {
-    const aTime = parseTime(a.orphaned_at || a.timestamp)
-    const bTime = parseTime(b.orphaned_at || b.timestamp)
-    return bTime - aTime
-  })
-
-  sorted.forEach((task) => {
-    if (!task.task_id) return
-    if (taskMap.has(task.task_id)) return
-    const hasRetries = task.retried_by && task.retried_by.length > 0
-    if (task.is_orphan && !hasRetries) {
-      taskMap.set(task.task_id, task)
-    }
-  })
-
-  return Array.from(taskMap.values())
 })
 
+function contextOf(state: BoxState, format: (v: number) => string) {
+  return state.context ? { direction: state.context.direction, text: format(state.context.usual) } : null
+}
+
+/** The tooltip on a red box: what its record was (rule 19). */
+function recordHint(which: 'failed' | 'runtime') {
+  const o = data.value
+  if (!o) return ''
+  const series = which === 'failed' ? o.failed : o.runtime_p95
+  if (!boxes.value[which].red || !series.usual) return ''
+  const record = which === 'failed' ? formatCount(series.usual.high) : formatSeconds(series.usual.high)
+  return `More than at this time on any of the last ${series.history_days} days, when the most was ${record}`
+}
+
+/** Why there is no shaded range, in numbers. Nothing to say for 7 or 30 days, which never have one. */
+const bandNote = computed(() => {
+  const o = data.value
+  if (!o || o.range === '7d' || o.range === '30d') return ''
+  const series = metric.value === 'failed' ? o.failed : metric.value === 'runtime' ? o.runtime_p95 : o.processed
+  if (series.band) return ''
+  const have = series.history_days
+  return `No shaded usual range yet: it needs ${o.min_history_days} earlier days at this time of day, and Kanchi has ${have === 0 ? 'none' : have === 1 ? 'one' : have}.`
+})
+
+/** The task the headline names; the list below says "Also failing" and leaves it out. */
+const namedTask = computed(() => {
+  const o = data.value
+  if (!o) return null
+  const line = headline(o, workersStore.workers)
+  return line.kind === 'failing' ? line.task : null
+})
+/** When it began, as the headline says it: failures are red on the charts from there. */
+const since = computed(() => (namedTask.value ? namedTask.value.unusual_since ?? namedTask.value.first_at : null))
+
 /**
- * No task has ever been recorded: the latest tasks loaded with nothing in them, and no failure
- * is known either.
+ * A new install: no task has run (the latest tasks loaded empty) and the overview counted no
+ * failure.
  */
 const isFirstRun = computed(() => {
   return Boolean(recent.loadedAt.value) && !recent.error.value
     && (recent.total.value ?? 0) === 0 && recent.rows.value.length === 0
-    && Boolean(failedTasksStore.lastFetchedAt) && failedTasksStore.failedTasks.length === 0
-    && uniqueOrphanedTasks.value.length === 0
+    && Boolean(data.value) && data.value!.tasks.length === 0
 })
 
-const failedCardStatus = computed(() => failedTasksStore.failedTasks.length > 0 ? 'error' : 'success')
-const failedSummaryVariant = computed(() => failedTasksStore.failedTasks.length > 0 ? 'error' : 'success')
-const orphanCardStatus = computed(() => uniqueOrphanedTasks.value.length > 0 ? 'warning' : 'success')
-const orphanSummaryVariant = computed(() => uniqueOrphanedTasks.value.length > 0 ? 'warning' : 'success')
-const failedTasksLookbackHours = computed(() => failedTasksStore.lookbackHours)
-const failedTasksTitle = computed(() => `Failed tasks (${formatLookbackLabel(failedTasksLookbackHours.value)})`)
-const failedTasksEmptyTitle = computed(() => `No failed tasks detected in the last ${formatLookbackLabel(failedTasksLookbackHours.value)}`)
-
-const retryDialogState = ref<{ task: TaskEvent, type: 'failed' | 'orphan' } | null>(null)
-const isRetryingTask = computed(() => taskActionsStore.isCreating && Boolean(retryDialogState.value))
-const rerunDialogOpen = ref(false)
+// Rerun one: the latest failed (or orphaned) run of the task, through the same review as
+// everywhere else.
+const rerunOpen = ref(false)
+const rerunTaskId = ref<string | null>(null)
 const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
-const retryDialogTask = computed(() => retryDialogState.value?.task ?? null)
-
-const retryLoadingIds = computed(() => {
-  if (!retryDialogState.value || !isRetryingTask.value) {
-    return []
-  }
-  return [retryDialogState.value.task.task_id]
-})
-
-const resolutionLoadingIds = ref<string[]>([])
-
-const isTaskResolved = (task: TaskEvent) => {
-  return Boolean((task as TaskEvent & { resolved?: boolean }).resolved)
-}
-
-function setResolutionLoading(taskId: string, isLoading: boolean) {
-  if (isLoading) {
-    if (!resolutionLoadingIds.value.includes(taskId)) {
-      resolutionLoadingIds.value.push(taskId)
-    }
-  } else {
-    resolutionLoadingIds.value = resolutionLoadingIds.value.filter(id => id !== taskId)
-  }
-}
-
-function handleLookbackChange(hours: number) {
-  const normalized = normalizeLookback(hours)
-  failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
-    // Recorded in failedTasksStore.fetchError and shown on the panel.
-  })
-}
-
-function openRetryDialog(task: TaskEvent, type: 'failed' | 'orphan') {
-  retryDialogState.value = { task, type }
+function openRerun(task: FailingTaskOverview) {
+  rerunTaskId.value = task.latest_task_id
   rerunPreflight.value = null
-  rerunDialogOpen.value = true
+  rerunOpen.value = true
 }
 
-function handleFailedRetryAction(task: TaskEvent) {
-  openRetryDialog(task, 'failed')
+async function preflightRerun() {
+  if (!rerunTaskId.value) return
+  rerunPreflight.value = await taskActionsStore.preflightRerun([rerunTaskId.value])
 }
 
-function handleOrphanRetryAction(task: TaskEvent) {
-  openRetryDialog(task, 'orphan')
-}
-
-function handleRerunSubmitted() {
-  retryDialogState.value = null
-  rerunDialogOpen.value = false
+function closeRerun() {
+  rerunOpen.value = false
+  rerunTaskId.value = null
   rerunPreflight.value = null
 }
 
-function cancelRetry() {
-  retryDialogState.value = null
-  rerunPreflight.value = null
-}
-
-async function preflightRetry() {
-  if (!retryDialogTask.value) return
-  rerunPreflight.value = await taskActionsStore.preflightRerun([retryDialogTask.value.task_id])
-}
-
-async function handleResolveAction(task: TaskEvent, source: 'failed' | 'orphan') {
-  if (!task.task_id) return
-  setResolutionLoading(task.task_id, true)
-  try {
-    const alreadyResolved = isTaskResolved(task)
-    if (source === 'orphan') {
-      if (alreadyResolved) {
-        await orphanTasksStore.clearTaskResolution(task.task_id)
-      } else {
-        await orphanTasksStore.resolveTask(task.task_id)
-      }
-    } else {
-      if (alreadyResolved) {
-        await failedTasksStore.clearTaskResolution(task.task_id)
-      } else {
-        await failedTasksStore.resolveTask(task.task_id)
-      }
-    }
-  } catch (error) {
-    notifyFailure('Could not change the resolution state', error)
-  } finally {
-    setResolutionLoading(task.task_id, false)
-  }
-}
-
-/**
- * Refetch the panels around the table. Each store records its own error, so
- * one failing request neither hides the others nor stops the caller.
- */
-function refreshSupportingData() {
+/** Everything the dashboard shows, fetched quietly (no loading flicker). */
+function refreshAll() {
   return Promise.allSettled([
+    overview.load(),
+    recent.load(),
     workersStore.fetchWorkers(),
-    orphanTasksStore.fetchOrphanedTasks(),
-    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }),
     taskActionsStore.fetchConfig(),
     taskActionsStore.fetchActions(),
   ])
 }
 
-/** Everything the dashboard shows, fetched quietly (no loading flicker). */
-function refreshAll() {
-  return Promise.allSettled([recent.load(), refreshSupportingData()])
-}
-
-watch(() => configStore.taskIssueLookbackHours, (hours) => {
-  const normalized = normalizeLookback(hours)
-  if (normalized === failedTasksStore.lookbackHours) {
-    return
-  }
-  failedTasksStore.setLookbackHours(normalized)
-  failedTasksStore.fetchFailedTasks({ hours: normalized }).catch(() => {
-    // Recorded in failedTasksStore.fetchError and shown on the panel.
-  })
-})
-
-// Load, then follow: after every (re)connect, a resync from the server and an
-// environment change, the live stream holds its events back until this
-// refetch is done, then applies them on top. While the page is still loading
-// for the first time, that first load is the refetch.
+// After every (re)connect, a resync from the server and an environment change, the live stream
+// holds its events back until this refetch is done. While the page is still loading for the
+// first time, that first load is the refetch.
 let initialLoad: Promise<unknown> | null = null
-const stopLoad = wsStore.onLoad(({ reason }) => {
-  if (isInitializing.value) return initialLoad
-  if (reason === 'environment') {
-    // Different data: show loading instead of the old environment's rows.
-    return Promise.allSettled([recent.load(), refreshSupportingData()])
-  }
-  return refreshAll()
-})
+let loading = true
+const stopLoad = wsStore.onLoad(() => (loading ? initialLoad : refreshAll()))
 
-let orphanTasksInterval: ReturnType<typeof setInterval> | null = null
-let failedTasksInterval: ReturnType<typeof setInterval> | null = null
 let workerInterval: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
-  // Polling starts first, so a backend that is down at load still gets retried.
-  orphanTasksInterval = setInterval(() => {
-    orphanTasksStore.fetchOrphanedTasks().catch(() => {
-      // recorded in orphanTasksStore.error
-    })
-  }, 60_000)
-  failedTasksInterval = setInterval(() => {
-    failedTasksStore.fetchFailedTasks({ hours: failedTasksStore.lookbackHours }).catch(() => {
-      // recorded in failedTasksStore.error
-    })
-  }, 60_000)
-  // Worker status also arrives live, but a poll catches workers that went away
-  // without an event and anything missed while the socket was down.
+  // Worker status also arrives live, but a poll catches workers that went away without an
+  // event and anything missed while the socket was down.
   workerInterval = setInterval(() => {
     workersStore.fetchWorkers().catch(() => {
-      // recorded in workersStore.error
+      // recorded in workersStore.fetchError
     })
   }, 30_000)
-
-  await configStore.fetchConfig().catch(() => {
-    // The lookback falls back to its default.
-  })
-  failedTasksStore.setLookbackHours(normalizeLookback(configStore.taskIssueLookbackHours))
-
-  initialLoad = Promise.allSettled([recent.load(), refreshSupportingData()])
+  initialLoad = refreshAll()
   await initialLoad
-  isInitializing.value = false
+  loading = false
 })
 
 onUnmounted(() => {
   stopLoad()
-  if (orphanTasksInterval) clearInterval(orphanTasksInterval)
-  if (failedTasksInterval) clearInterval(failedTasksInterval)
   if (workerInterval) clearInterval(workerInterval)
 })
 </script>

@@ -13,7 +13,7 @@ test('before the first answer the dashboard shows loading, not zero', async ({ p
   }
   await mockKanchi(page, baseURL!, {
     '/api/events/recent': hold,
-    '/api/tasks/failed/recent': hold,
+    '/api/tasks/overview': hold,
     '/api/workers': hold,
     '/api/health': hold,
   })
@@ -21,9 +21,8 @@ test('before the first answer the dashboard shows loading, not zero', async ({ p
   await page.goto(`${baseURL}/`)
 
   await expect(page.getByText('Loading the latest tasks…')).toBeVisible()
-  await expect(page.getByTestId('issue-summary-counts').first()).toHaveAttribute('data-state', 'loading')
-  await expect(page.getByTestId('workers-status')).toHaveText('Checking workers…')
-  await expect(page.getByText('0 unresolved')).toHaveCount(0)
+  await expect(page.getByText('Loading the dashboard…')).toBeVisible()
+  await expect(page.getByTestId('dashboard-headline')).toHaveCount(0)
   await expect(page.getByText('No results.')).toHaveCount(0)
   await expect(page.getByText('No task events recorded yet.')).toHaveCount(0)
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'checking')
@@ -45,10 +44,10 @@ test('with the backend unreachable the page says so instead of showing an empty 
   await expect(banner).toHaveAttribute('data-kind', 'unreachable')
   await expect(banner).toContainText('nothing has loaded yet')
   await expect(page.getByText('Kanchi could not load the latest tasks.')).toBeVisible()
-  await expect(page.getByTestId('issue-summary-counts').first()).toHaveAttribute('data-state', 'error')
-  await expect(page.getByTestId('workers-status')).toContainText('Workers unavailable')
+  // No sentence and no zeros: nothing was counted.
+  await expect(page.getByTestId('dashboard-headline')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Metric' })).toHaveCount(0)
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'kanchi-unreachable')
-  await expect(page.getByText('0 unresolved')).toHaveCount(0)
 })
 
 test('when a refresh fails the last data stays, with the time it was fetched', async ({ page, baseURL }) => {

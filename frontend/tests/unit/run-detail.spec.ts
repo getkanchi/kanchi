@@ -106,3 +106,18 @@ describe('formatRuntime', () => {
     expect(formatRuntime(null)).toBe('')
   })
 })
+
+describe('exceptionText', () => {
+  it('writes an exception as Type: message, from Celery\'s repr', async () => {
+    const { exceptionText } = await import('~/utils/taskFormat')
+    expect(exceptionText('GatewayTimeout(\'No answer after 10.0 s\')')).toBe('GatewayTimeout: No answer after 10.0 s')
+    expect(exceptionText('OperationalError(\'(psycopg2.OperationalError) host "db" isn\\\'t up\')')).toBe('OperationalError: (psycopg2.OperationalError) host "db" isn\'t up')
+    expect(exceptionText('KeyError(\'sku\', 3)')).toBe('KeyError: \'sku\', 3')
+    expect(exceptionText('SoftTimeLimitExceeded()')).toBe('SoftTimeLimitExceeded')
+    expect(exceptionText('worker lost')).toBe('worker lost')
+    // The overview cuts the repr after its first characters.
+    expect(exceptionText('OperationalError(\'connection to "db" failed: Connection timed o')).toBe('OperationalError: connection to "db" failed: Connection timed o…')
+    expect(exceptionText('Weird(no quote')).toBe('Weird(no quote')
+    expect(exceptionText(null)).toBe('')
+  })
+})
