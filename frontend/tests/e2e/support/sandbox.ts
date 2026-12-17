@@ -82,3 +82,18 @@ export async function waitForTaskEvent(page: Page, taskId: string, eventTypes: s
     return Array.isArray(events) && events.some(event => eventTypes.includes(event.event_type))
   }, { timeout: 30_000 }).toBe(true)
 }
+
+/** Remove every message from a queue on the sandbox's Redis; returns how many there were. */
+export function purgeQueue(name: string): number {
+  const redisPort = process.env.KANCHI_LOCAL_REDIS_PORT || '16389'
+  const code = [
+    'import tasks',
+    'with tasks.app.connection_for_write() as connection:',
+    `    print(connection.default_channel.queue_purge(${JSON.stringify(name)}))`,
+  ].join('\n')
+  return Number(execFileSync(resolve(ROOT, '.local/venv/bin/python'), ['-c', code], {
+    cwd: resolve(ROOT, 'scripts/local'),
+    env: { ...process.env, CELERY_BROKER_URL: `redis://127.0.0.1:${redisPort}/0` },
+    encoding: 'utf8',
+  }).trim())
+}

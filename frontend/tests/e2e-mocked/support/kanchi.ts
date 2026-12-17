@@ -95,9 +95,34 @@ export function queue(name: string, depth: number, overrides: Record<string, Jso
   }
 }
 
+export function broker(overrides: Record<string, Json> = {}) {
+  return {
+    role: 'leader',
+    transport: 'redis',
+    available: true,
+    reason: null,
+    polled_at: NOW,
+    poll_interval_seconds: 10,
+    unacked_total: 0,
+    depth_meaning: 'The messages on Redis that no worker has taken yet, across every priority.',
+    ...overrides,
+  }
+}
+
+/** GET /api/queues/{name}: a row of the list with its depth history and task names. */
+export function queueDetail(row: Record<string, Json>, depths: Array<number | null> = [], taskNames: string[] = []) {
+  const end = Date.parse(NOW)
+  return {
+    ...row,
+    history: depths.map((depth, i) => ({ at: new Date(end - (depths.length - 1 - i) * 10_000).toISOString(), depth, unacked: 0, consumers: 0 })),
+    task_names: taskNames.map(name => ({ name, count: 3, last_seen: NOW })),
+    broker: broker(),
+  }
+}
+
 export function queues(rows: Json[] = []) {
   return {
-    broker: { role: 'leader', transport: 'redis', available: true, reason: null, polled_at: NOW, poll_interval_seconds: 10 },
+    broker: broker(),
     queues: rows,
     untracked_queues: 0,
   }

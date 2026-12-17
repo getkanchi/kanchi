@@ -20,8 +20,8 @@ export const useQueuesStore = defineStore('queues', () => {
 
   /** Depth is known: the last fetch worked and this process reads the broker. */
   const depthKnown = computed(() => Boolean(loadedAt.value && !fetchError.value && broker.value?.available))
-  /** Queues that need attention (the server's verdict: bad or warn). */
-  const needingAttention = computed(() => queues.value.filter(queue => queue.attention?.needs_attention))
+  /** Queues with messages waiting and no online consumer (the verdict "bad"): the sidebar's count. */
+  const stranded = computed(() => queues.value.filter(queue => queue.attention?.level === 'bad'))
 
   async function fetchQueues() {
     try {
@@ -37,5 +37,5 @@ export const useQueuesStore = defineStore('queues', () => {
     }
   }
 
-  return { queues, broker, untracked, fetchError, loadedAt, depthKnown, needingAttention, fetchQueues }
+  return { queues, broker, untracked, fetchError, loadedAt, depthKnown, stranded, fetchQueues }
 })

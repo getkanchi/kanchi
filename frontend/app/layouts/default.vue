@@ -54,18 +54,33 @@ watch(() => route.path, () => {
   scroller.value?.scrollTo({ top: 0 })
 })
 
+// The sidebar counts the queues with messages waiting and no consumer, so it reads the queues
+// every 30 s (the pages that show queues read them more often, into the same store).
+const queuesStore = useQueuesStore()
+function readQueues() {
+  if (chrome.value) queuesStore.fetchQueues().catch(() => {})
+}
+let queueTimer: ReturnType<typeof setInterval> | null = null
+watch(chrome, (on) => {
+  if (on) readQueues()
+})
+
 // The connection status in the sidebar needs the backend's view as well as the socket's.
 const stopHealthOnConnect = wsStore.onLoad(() => {
   void healthStore.refresh()
+  readQueues()
 })
 
 onMounted(async () => {
   healthStore.startPolling()
+  readQueues()
+  queueTimer = setInterval(readQueues, 30_000)
   await environmentStore.initialize()
 })
 
 onUnmounted(() => {
   stopHealthOnConnect()
   healthStore.stopPolling()
+  if (queueTimer) clearInterval(queueTimer)
 })
 </script>

@@ -3,7 +3,7 @@
  * The app's own 16 px line icons, drawn on a 16 grid with a 1.5 stroke (as the design
  * prototype draws them). Lucide stays for the rest; these are the ones the shell uses.
  */
-export type KIconName = 'dashboard' | 'tasks' | 'workers' | 'workflows' | 'settings' | 'search' | 'sun' | 'moon' | 'chevron'
+export type KIconName = 'dashboard' | 'tasks' | 'queues' | 'workers' | 'workflows' | 'settings' | 'search' | 'sun' | 'moon' | 'chevron'
 
 withDefaults(defineProps<{ name: KIconName, size?: number }>(), { size: 16 })
 </script>
@@ -58,6 +58,10 @@ withDefaults(defineProps<{ name: KIconName, size?: number }>(), { size: 16 })
         stroke-width="2"
       />
     </template>
+    <path
+      v-else-if="name === 'queues'"
+      d="M2.5 4.5h11M2.5 8h11M2.5 11.5h6"
+    />
     <template v-else-if="name === 'workers'">
       <rect
         x="2.5"

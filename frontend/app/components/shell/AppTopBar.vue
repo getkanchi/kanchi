@@ -8,9 +8,12 @@ import UserControls from '~/components/UserControls.vue'
 import KIcon from '~/components/icons/KIcon.vue'
 import ConnectionStatus from '~/components/shell/ConnectionStatus.vue'
 import { isActivePath, navItems } from '~/components/shell/navigation'
+import { computed } from 'vue'
 
 const route = useRoute()
 const palette = useCommandPalette()
+const queuesStore = useQueuesStore()
+const stranded = computed(() => queuesStore.stranded.length)
 </script>
 
 <template>
@@ -24,13 +27,19 @@ const palette = useCommandPalette()
         v-for="item in navItems"
         :key="item.path"
         :to="item.path"
-        class="flex h-control-md min-w-control-md items-center justify-center gap-2 rounded-lg px-2 font-medium transition-colors duration-fast md:justify-start"
+        class="relative flex h-control-md min-w-control-md items-center justify-center gap-2 rounded-lg px-2 font-medium transition-colors duration-fast md:justify-start"
         :class="isActivePath(route.path, item) ? 'bg-selected text-fg' : 'text-fg-muted hover:bg-hover'"
         :aria-current="isActivePath(route.path, item) ? 'page' : undefined"
-        :aria-label="item.label"
+        :aria-label="item.path === '/queues' && stranded ? `${item.label}, ${stranded} without a consumer` : item.label"
       >
         <KIcon :name="item.icon" />
         <span class="hidden md:inline">{{ item.label }}</span>
+        <span
+          v-if="item.path === '/queues' && stranded"
+          class="absolute right-0.5 top-0.5 text-2xs font-medium tabular-nums text-danger md:static md:text-sm md:font-normal"
+          aria-hidden="true"
+          data-testid="queues-count"
+        >{{ stranded }}</span>
       </NuxtLink>
     </nav>
     <div class="ml-auto flex min-w-0 items-center gap-0.5">

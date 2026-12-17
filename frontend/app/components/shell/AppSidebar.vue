@@ -9,12 +9,16 @@ import UserControls from '~/components/UserControls.vue'
 import KIcon from '~/components/icons/KIcon.vue'
 import ConnectionStatus from '~/components/shell/ConnectionStatus.vue'
 import { isActivePath, navItems, paletteShortcut } from '~/components/shell/navigation'
+import { computed } from 'vue'
 import { useTheme } from '~/composables/useTheme'
 
 const route = useRoute()
 const palette = useCommandPalette()
 const { resolvedTheme, toggleTheme } = useTheme()
 const shortcut = paletteShortcut()
+const queuesStore = useQueuesStore()
+/** Queues with messages waiting and no online consumer: the only count the sidebar shows. */
+const stranded = computed(() => queuesStore.stranded.length)
 </script>
 
 <template>
@@ -46,6 +50,12 @@ const shortcut = paletteShortcut()
     >
       <KIcon :name="item.icon" />
       {{ item.label }}
+      <span
+        v-if="item.path === '/queues' && stranded"
+        class="ml-auto text-sm tabular-nums text-danger"
+        :title="`${stranded} ${stranded === 1 ? 'queue has' : 'queues have'} messages waiting and no consumer`"
+        data-testid="queues-count"
+      >{{ stranded }}<span class="sr-only"> without a consumer</span></span>
     </NuxtLink>
 
     <div class="mt-auto flex items-center gap-0.5 pt-2">

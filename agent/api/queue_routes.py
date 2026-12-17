@@ -23,12 +23,12 @@ from ws_protocol import EnvironmentMatcher
 
 DEPTH_MEANING = {
     "redis": (
-        "Messages in the queue's Redis lists (every priority) that no worker has fetched yet; "
-        "messages a worker prefetched or holds for their ETA are counted as unacked."
+        "The messages on Redis that no worker has taken yet, across every priority. A message "
+        "a worker prefetched or holds for its ETA is counted as unacked instead."
     ),
     "amqp": (
-        "RabbitMQ's ready count: messages not yet delivered to a consumer; messages a worker "
-        "prefetched are not included and the unacknowledged count is not available."
+        "The messages RabbitMQ has not delivered to a consumer yet (its ready count). A message "
+        "a worker prefetched is not among them, and RabbitMQ gives no unacked count."
     ),
 }
 UNKNOWN_MEANING = "Depth is not available for this broker."

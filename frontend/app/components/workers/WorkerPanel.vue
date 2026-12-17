@@ -321,7 +321,11 @@ function since(iso: string) {
             :key="row.name"
             class="grid h-9 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3"
           >
-            <span class="truncate font-medium text-fg">{{ row.name }}</span>
+            <NuxtLink
+              :to="{ path: '/queues', query: { queue: row.name } }"
+              class="truncate font-medium text-fg underline decoration-line underline-offset-[3px] hover:decoration-fg-subtle"
+              :title="row.name"
+            >{{ row.name }}</NuxtLink>
             <span class="tabular-nums text-fg-subtle">{{ row.waiting }}</span>
             <span
               class="inline-flex items-center gap-1.5"
