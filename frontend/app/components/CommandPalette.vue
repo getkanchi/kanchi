@@ -1,69 +1,126 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { Activity, ExternalLink, Pause } from 'lucide-vue-next'
+import { ListboxFilter } from 'reka-ui'
+import { Search } from 'lucide-vue-next'
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
-  CommandInput,
   CommandItem,
   CommandList,
 } from '~/components/ui/command'
-import TaskStatus from '~/components/TaskStatus.vue'
-import KIcon from '~/components/icons/KIcon.vue'
-import { paletteItems } from '~/components/shell/navigation'
+import StatusIcon from '~/components/StatusIcon.vue'
+import KIcon, { type KIconName } from '~/components/icons/KIcon.vue'
+import { paletteItems, taskListPath } from '~/components/shell/navigation'
 import { useTheme } from '~/composables/useTheme'
+import { taskStatusFrom, type TaskStatusKey } from '~/composables/useTaskStatus'
 import { useApiService, type TaskEvent } from '~/services/apiClient'
 import { describeRequestError } from '~/utils/requestError'
 
 /**
- * ⌘K / Ctrl+K on every page (mounted once in the layout). Commands are real
- * command items, so typing filters them; a task is looked up by its ID through
- * the API client (with the session's auth headers), one debounced request at a
- * time.
+ * ⌘K / Ctrl+K on every page (mounted once in the layout), as the design has it: one box finds
+ * pages and actions, the task types Kanchi has seen, and a run by its ID. A task type opens its
+ * latest run in the task list; a run opens there too. The registry is read when the palette
+ * opens; an ID is looked up through the API client (with the session's auth headers), one
+ * debounced request at a time. The registry has no latest state per type, so a type shows the
+ * Tasks icon where the design shows its latest run's state.
  */
-const route = useRoute()
 const router = useRouter()
 const apiService = useApiService()
-const tasksStore = useTasksStore()
-const { eventTypeToStatus } = useTaskStatus()
 const { resolvedTheme, toggleTheme } = useTheme()
-
 const { open } = useCommandPalette()
-const looking = ref(false)
-const lookupInput = ref<HTMLInputElement | null>(null)
-const taskIdQuery = ref('')
-const lookupState = ref<'idle' | 'searching' | 'found' | 'missing' | 'error'>('idle')
-const lookupError = ref('')
-const foundTask = ref<TaskEvent | null>(null)
 
-const onDashboard = computed(() => route.path === '/')
+const query = ref('')
+const needle = computed(() => query.value.trim().toLowerCase())
+const has = (text: string) => text.toLowerCase().includes(needle.value)
+
+interface Action {
+  key: string
+  label: string
+  icon?: KIconName
+  status?: TaskStatusKey
+  run: () => void
+}
+
+const actions = computed<Action[]>(() => [
+  ...paletteItems.map(item => ({ key: `go-${item.path}`, label: `Go to ${item.label}`, icon: item.icon, run: () => go(item.path) })),
+  { key: 'failed', label: 'Show failed tasks', status: 'failed' as const, run: () => go({ path: taskListPath, query: { filters: 'state:FAILED' } }) },
+  {
+    key: 'theme',
+    label: `Switch to ${resolvedTheme.value === 'dark' ? 'light' : 'dark'} theme`,
+    icon: (resolvedTheme.value === 'dark' ? 'sun' : 'moon') as KIconName,
+    run: switchTheme,
+  },
+].filter(action => has(action.label)))
+
+/** The task types, most recently seen first; read each time the palette opens. */
+const types = ref<{ name: string, lastSeen: number }[]>([])
+async function loadTypes() {
+  try {
+    const rows = await apiService.getRegistryTasks()
+    types.value = (Array.isArray(rows) ? rows : [])
+      .filter(row => row.name)
+      .map(row => ({ name: row.name, lastSeen: Date.parse(row.last_seen) || 0 }))
+      .sort((a, b) => b.lastSeen - a.lastSeen)
+  } catch {
+    // Pages and actions still work; the task types are left out.
+    types.value = []
+  }
+}
+
+const TASKS_SHOWN = 6
+const shortName = (name: string) => name.split('.').pop() || name
+const moduleRoot = (name: string) => name.includes('.') ? name.split('.')[0] : ''
+const typeHits = computed(() => types.value.filter(type => has(type.name)).slice(0, TASKS_SHOWN))
+
+/* A run by its ID: only an exact ID finds one, so look it up when the text could be one. */
+const looksLikeId = (text: string) => text.length >= 8 && !/\s/.test(text) && /\d/.test(text)
+const lookup = ref<{ state: 'idle' | 'searching' | 'found' | 'missing' | 'error', run: TaskEvent | null, error: string }>({ state: 'idle', run: null, error: '' })
+let lookupSeq = 0
+async function lookupRun(taskId: string) {
+  const seq = ++lookupSeq
+  try {
+    const events = await apiService.getTaskEvents(taskId)
+    if (seq !== lookupSeq) return
+    const latest = [...events].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0] ?? null
+    lookup.value = { state: latest ? 'found' : 'missing', run: latest, error: '' }
+  } catch (err) {
+    if (seq !== lookupSeq) return
+    const info = describeRequestError(err)
+    lookup.value = info.status === 404
+      ? { state: 'missing', run: null, error: '' }
+      : { state: 'error', run: null, error: info.summary }
+  }
+}
+const debouncedLookup = useDebounceFn(lookupRun, 250)
+
+watch(query, () => {
+  const text = query.value.trim()
+  lookupSeq++
+  if (!looksLikeId(text) || typeHits.value.length) {
+    lookup.value = { state: 'idle', run: null, error: '' }
+    return
+  }
+  lookup.value = { state: 'searching', run: null, error: '' }
+  void debouncedLookup(text)
+})
+
+const runHit = computed(() => lookup.value.state === 'found' ? lookup.value.run : null)
+const nothing = computed(() => !actions.value.length && !typeHits.value.length && !runHit.value)
+
+const commandRef = ref<InstanceType<typeof Command> | null>(null)
+// A run found after typing stopped becomes the first option: highlight it, as typing does.
+watch(runHit, (run) => {
+  if (run && !actions.value.length) commandRef.value?.highlightFirstItem()
+})
 
 function close() {
   open.value = false
-  resetLookup()
 }
 
-function resetLookup() {
-  looking.value = false
-  taskIdQuery.value = ''
-  lookupState.value = 'idle'
-  lookupError.value = ''
-  foundTask.value = null
-}
-
-function startLookup() {
-  looking.value = true
-  taskIdQuery.value = ''
-  lookupState.value = 'idle'
-  foundTask.value = null
-  void nextTick(() => lookupInput.value?.focus())
-}
-
-async function goTo(path: string) {
+async function go(to: Parameters<typeof router.push>[0]) {
   close()
-  await router.push(path)
+  await router.push(to)
 }
 
 function switchTheme() {
@@ -71,84 +128,42 @@ function switchTheme() {
   close()
 }
 
-function toggleLiveMode() {
-  tasksStore.toggleLiveMode()
-  close()
+function openRun(taskId: string) {
+  return go({ path: taskListPath, query: { task: taskId } })
 }
 
-let lookupSeq = 0
-async function lookupTask(raw: string) {
-  const taskId = raw.trim()
-  const seq = ++lookupSeq
-  if (taskId.length < 3) {
-    lookupState.value = 'idle'
-    foundTask.value = null
-    return
-  }
-  lookupState.value = 'searching'
+/** A task type opens its latest run; with none (cleaned up), the list filtered to the type. */
+async function openType(name: string) {
+  close()
   try {
-    const events = await apiService.getTaskEvents(taskId)
-    if (seq !== lookupSeq) return
-    const latest = [...events].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0] ?? null
-    foundTask.value = latest
-    lookupState.value = latest ? 'found' : 'missing'
-  } catch (err) {
-    if (seq !== lookupSeq) return
-    const info = describeRequestError(err)
-    foundTask.value = null
-    if (info.status === 404) {
-      lookupState.value = 'missing'
-    } else {
-      lookupState.value = 'error'
-      lookupError.value = info.summary
+    const page = await apiService.getRecentEvents({ limit: 1, filters: `task:${name}` })
+    const latest = page.data?.[0]
+    if (latest) {
+      await router.push({ path: taskListPath, query: { task: latest.task_id } })
+      return
     }
+  } catch {
+    // The list filtered to the type is the next best place.
   }
+  await router.push({ path: taskListPath, query: { filters: `task:${name}` } })
 }
 
-const debouncedLookup = useDebounceFn(lookupTask, 250)
-
-watch(taskIdQuery, (value) => {
-  if (!looking.value) return
-  lookupState.value = value.trim().length >= 3 ? 'searching' : 'idle'
-  void debouncedLookup(value)
-})
-
-async function confirmLookup() {
-  const task = foundTask.value
-  if (!task || !looking.value) return
-  close()
-  await router.push(`/tasks/${encodeURIComponent(task.task_id)}`)
-}
-
-// Opened by ⌘K here, or by the Search button in the sidebar through useCommandPalette.
 watch(open, (isOpen) => {
-  if (isOpen) resetLookup()
+  if (!isOpen) return
+  query.value = ''
+  lookup.value = { state: 'idle', run: null, error: '' }
+  void loadTypes()
 })
 
 function handleKeydown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    if (open.value) {
-      close()
-    } else {
-      open.value = true
-    }
+    open.value = !open.value
     return
   }
   if (!open.value || event.key !== 'Escape') return
   event.preventDefault()
-  if (looking.value) {
-    resetLookup()
-  } else {
-    close()
-  }
-}
-
-function handleLookupKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    void confirmLookup()
-  }
+  close()
 }
 
 onMounted(() => {
@@ -171,119 +186,86 @@ onUnmounted(() => {
           class="command-palette-panel w-[min(560px,calc(100%-32px))]"
           role="dialog"
           aria-modal="true"
-          aria-label="Command palette"
+          aria-label="Search"
           data-testid="command-palette"
         >
-          <!-- Commands -->
-          <Command v-if="!looking">
-            <CommandInput placeholder="Search pages and actions" />
+          <Command ref="commandRef">
+            <div class="flex h-12 items-center gap-2.5 border-b border-line-subtle px-4 text-fg-subtle">
+              <Search class="size-4 shrink-0" />
+              <ListboxFilter
+                v-model="query"
+                auto-focus
+                aria-label="Search"
+                placeholder="Search tasks, pages and actions"
+                autocomplete="off"
+                class="flex h-full w-full bg-transparent text-base text-fg outline-none placeholder:text-fg-subtle"
+              />
+            </div>
             <CommandList class="max-h-[330px] p-1.5">
-              <CommandEmpty>
-                No matching command.
-              </CommandEmpty>
-              <CommandGroup heading="Tasks">
+              <p
+                v-if="nothing"
+                class="px-2.5 py-3 text-sm text-fg-subtle"
+                aria-live="polite"
+              >
+                <template v-if="lookup.state === 'searching'">
+                  Looking up “{{ query.trim() }}”…
+                </template>
+                <span
+                  v-else-if="lookup.state === 'error'"
+                  class="text-danger"
+                >{{ lookup.error }}</span>
+                <template v-else>
+                  Nothing found
+                </template>
+              </p>
+              <CommandGroup
+                v-if="actions.length"
+                heading="Actions"
+              >
                 <CommandItem
-                  value="open-task"
-                  @select="startLookup"
+                  v-for="action in actions"
+                  :key="action.key"
+                  :value="action.key"
+                  @select="action.run"
                 >
-                  <ExternalLink />
-                  <span>Open task by ID…</span>
-                </CommandItem>
-                <CommandItem
-                  v-if="onDashboard"
-                  value="toggle-live"
-                  @select="toggleLiveMode"
-                >
-                  <Pause v-if="tasksStore.isLiveMode" />
-                  <Activity v-else />
-                  <span>{{ tasksStore.isLiveMode ? 'Pause live table' : 'Follow live events in the table' }}</span>
+                  <StatusIcon
+                    v-if="action.status"
+                    :status="action.status"
+                  />
+                  <KIcon
+                    v-else-if="action.icon"
+                    :name="action.icon"
+                  />
+                  <span>{{ action.label }}</span>
                 </CommandItem>
               </CommandGroup>
-              <CommandGroup heading="Go to">
+              <CommandGroup
+                v-if="typeHits.length || runHit"
+                heading="Tasks"
+              >
                 <CommandItem
-                  v-for="item in paletteItems"
-                  :key="item.path"
-                  :value="`go-${item.label}`"
-                  @select="goTo(item.path)"
+                  v-if="runHit"
+                  :value="`run-${runHit.task_id}`"
+                  data-testid="command-palette-task"
+                  @select="openRun(runHit.task_id)"
                 >
-                  <KIcon :name="item.icon" />
-                  <span>{{ item.label }}</span>
+                  <StatusIcon :status="runHit.is_orphan ? 'orphaned' : taskStatusFrom(runHit.event_type)" />
+                  <span class="truncate">{{ shortName(runHit.task_name || 'Unknown task') }}</span>
+                  <span class="ml-auto shrink-0 text-fg-subtle">{{ moduleRoot(runHit.task_name || '') }}</span>
                 </CommandItem>
                 <CommandItem
-                  value="theme"
-                  @select="switchTheme"
+                  v-for="type in typeHits"
+                  :key="type.name"
+                  :value="`type-${type.name}`"
+                  @select="openType(type.name)"
                 >
-                  <KIcon :name="resolvedTheme === 'dark' ? 'sun' : 'moon'" />
-                  <span>Switch to {{ resolvedTheme === 'dark' ? 'light' : 'dark' }} theme</span>
+                  <KIcon name="tasks" />
+                  <span class="truncate">{{ shortName(type.name) }}</span>
+                  <span class="ml-auto shrink-0 text-fg-subtle">{{ moduleRoot(type.name) }}</span>
                 </CommandItem>
               </CommandGroup>
             </CommandList>
           </Command>
-
-          <!-- Task lookup -->
-          <div
-            v-else
-            class="overflow-hidden rounded-2xl bg-overlay shadow-overlay"
-          >
-            <div class="border-b border-line-subtle px-4 pb-2 pt-3">
-              <p class="text-sm text-fg-subtle">
-                Open a task · Esc to go back
-              </p>
-              <input
-                ref="lookupInput"
-                v-model="taskIdQuery"
-                type="text"
-                aria-label="Task ID"
-                placeholder="Paste a task ID"
-                class="mt-1 h-9 w-full bg-transparent font-mono text-sm tracking-mono text-fg outline-none placeholder:text-fg-subtle"
-                @keydown="handleLookupKeydown"
-              >
-            </div>
-            <div
-              class="p-1.5 text-sm"
-              aria-live="polite"
-            >
-              <p
-                v-if="lookupState === 'idle'"
-                class="px-2.5 py-2 text-fg-muted"
-              >
-                Paste the full task ID.
-              </p>
-              <p
-                v-else-if="lookupState === 'searching'"
-                class="px-2.5 py-2 text-fg-muted"
-              >
-                Looking up the task…
-              </p>
-              <p
-                v-else-if="lookupState === 'missing'"
-                class="px-2.5 py-2 text-fg-muted"
-              >
-                No task with ID “{{ taskIdQuery.trim() }}”.
-              </p>
-              <p
-                v-else-if="lookupState === 'error'"
-                class="px-2.5 py-2 text-danger"
-              >
-                {{ lookupError }}
-              </p>
-              <button
-                v-else-if="foundTask"
-                type="button"
-                class="w-full rounded-lg bg-selected px-2.5 py-2 text-left"
-                data-testid="command-palette-task"
-                @click="confirmLookup"
-              >
-                <span class="flex items-center gap-2">
-                  <TaskStatus :status="eventTypeToStatus(foundTask.event_type)" />
-                  <span class="truncate text-fg">{{ foundTask.task_name || 'Unknown task' }}</span>
-                </span>
-                <span class="mt-0.5 block text-xs text-fg-subtle">
-                  {{ foundTask.hostname || 'No worker recorded' }} · Enter to open
-                </span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </Transition>

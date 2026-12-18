@@ -18,7 +18,7 @@ test('from 1024 px the sidebar holds the pages, search and the live line', async
   await nav.getByRole('button', { name: 'Search' }).click()
   const palette = page.getByTestId('command-palette')
   await expect(palette).toBeVisible()
-  await palette.getByRole('option', { name: 'Tasks', exact: true }).click()
+  await palette.getByRole('option', { name: 'Go to Tasks', exact: true }).click()
   await expect(page).toHaveURL(/\/runs(\?|$)/)
   await expect(palette).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page')
