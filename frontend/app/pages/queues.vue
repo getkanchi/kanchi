@@ -127,7 +127,7 @@ const note = computed(() => {
   const from = new Set(queuesStore.queues.map(q => q.consumers_from).filter(Boolean))
   if (from.has('workers')) parts.push('Consumers are the online workers that say they take from the queue.')
   if (from.has('broker')) parts.push('Consumers is the broker\'s own count.')
-  if (rows.value.some(q => q.oldest_age_seconds !== null && q.oldest_age_seconds !== undefined)) {
+  if (showOldest.value && rows.value.some(q => q.oldest_age_seconds !== null && q.oldest_age_seconds !== undefined)) {
     parts.push('Oldest is how long the oldest message has waited, when Kanchi saw it sent.')
   }
   if (queuesStore.untracked) {

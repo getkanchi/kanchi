@@ -58,7 +58,12 @@ const tone = computed(() => ({
           :status="statusDot[status.level]"
           class="mx-[5px]"
         />
-        <span class="truncate">{{ text }}</span>
+        <!-- On a phone the bar holds six pages: when all is well the live mark says it alone
+             (the button's label says it to a screen reader). -->
+        <span
+          class="truncate"
+          :class="compact && status.level === 'ok' ? 'hidden min-[440px]:inline' : ''"
+        >{{ text }}</span>
       </button>
     </PopoverTrigger>
     <PopoverContent

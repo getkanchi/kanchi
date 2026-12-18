@@ -44,6 +44,9 @@ test('below 1024 px a compact bar replaces the sidebar and fits a phone', async 
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('link', { name: 'Tasks' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
+  // Six pages and the live mark fit; the mark keeps its words for a screen reader.
+  await expect(nav.getByRole('link')).toHaveCount(6)
+  await expect(page.getByTestId('connection-status')).toHaveAttribute('aria-label', /^Connection: Live/)
   const header = await page.locator('header').first().evaluate(el => el.scrollWidth - el.clientWidth)
   expect(header).toBe(0)
 })
