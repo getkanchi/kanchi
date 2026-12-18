@@ -78,6 +78,28 @@ class _PlannedItem:
     record_fingerprint: bool = True
 
 
+def _keep_float_types(value: Any, baseline: Any) -> Any:
+    """``value`` with each whole number that equals a float in ``baseline`` at the same place
+    turned back into that float.
+
+    JSON in the browser cannot tell 49.0 from 49, so an edited rerun would otherwise send an int
+    where the task was called with a float. A value the developer did not change keeps its type.
+    """
+    if isinstance(baseline, float) and isinstance(value, int) and not isinstance(value, bool):
+        return baseline if value == baseline else value
+    if isinstance(value, list) and isinstance(baseline, list):
+        return [
+            _keep_float_types(item, baseline[index]) if index < len(baseline) else item
+            for index, item in enumerate(value)
+        ]
+    if isinstance(value, dict) and isinstance(baseline, dict):
+        return {
+            key: _keep_float_types(item, baseline[key]) if key in baseline else item
+            for key, item in value.items()
+        }
+    return value
+
+
 class TaskActionValidationError(ValueError):
     """Raised when a task action request is invalid."""
 
@@ -204,6 +226,8 @@ class TaskActionService:
                 )
 
             args, kwargs = self._validate_rerun_inputs(item)
+            args = _keep_float_types(args, preflight.baseline.args)
+            kwargs = _keep_float_types(kwargs, preflight.baseline.kwargs)
             planned.append(
                 _PlannedItem(
                     task_id=item.task_id,

@@ -213,6 +213,37 @@ class TestTaskActionService(DatabaseTestCase):
         self.assertEqual(kwargs["args"], [1, 99])
         self.assertEqual(kwargs["kwargs"], {"dry_run": False})
 
+    def test_submit_rerun_review_keeps_floats_the_browser_wrote_as_whole_numbers(self):
+        self.create_task_event_db(
+            task_id="task-1",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.base_time,
+            args="[{'amount': 49.0, 'ref': 'cus_1'}, 2.0]",
+            kwargs="{'rate': 1.5, 'count': 3}",
+        )
+        item = self.service.preflight_rerun(["task-1"]).items[0]
+
+        # The browser parsed 49.0 and 2.0 as 49 and 2; only the ref was changed.
+        action = self.service.submit_rerun_review(
+            items=[
+                RerunSubmitItem(
+                    task_id="task-1",
+                    decision=RerunSubmitDecision.SUBMIT,
+                    fingerprint=item.fingerprint,
+                    args=[{"amount": 49, "ref": "cus_2"}, 7],
+                    kwargs={"rate": 1.5, "count": 3},
+                )
+            ],
+        )
+
+        _, kwargs = self.send_task.call_args
+        self.assertEqual(kwargs["args"], [{"amount": 49.0, "ref": "cus_2"}, 7])
+        self.assertIsInstance(kwargs["args"][0]["amount"], float)
+        self.assertIsInstance(kwargs["args"][1], int)
+        self.assertIsInstance(kwargs["kwargs"]["count"], int)
+        self.assertEqual(action.items[0].rerun_kind.value, "edited_override")
+
     def test_submit_rerun_review_rejects_stale_fingerprint_before_send(self):
         self.create_task_event_db(
             task_id="task-1",
