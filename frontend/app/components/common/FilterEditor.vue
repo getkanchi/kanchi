@@ -6,7 +6,7 @@
         variant="ghost"
         class="h-control-sm shrink-0 gap-1.5 px-2"
         aria-label="Add filter"
-        @click="changeField('state')"
+        @click="startAdding"
       >
         <ListFilter
           class="h-4 w-4"
@@ -19,14 +19,14 @@
       align="end"
       :collision-padding="16"
       class="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--reka-popover-content-available-height)] overflow-y-auto border-border bg-background-surface text-text-primary"
-      aria-label="Add task filter"
     >
       <form
         class="space-y-4"
         @submit.prevent="applyFilter"
       >
+        <!-- Reka names the popover by its trigger, Add filter. -->
         <p class="text-sm font-medium">
-          Add filter
+          {{ editingIndex === null ? 'Add filter' : 'Edit filter' }}
         </p>
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
@@ -205,6 +205,8 @@ const { filterFields, operatorLabels, getOperatorsForField, serializeFilter } = 
 const { getAllStatuses, formatStatus, getStatusVariant } = useTaskStatus()
 const id = useId()
 const editorOpen = ref(false)
+/** The filter being edited (its place in `filters`); null while adding one. */
+const editingIndex = ref<number | null>(null)
 const field = ref<FilterField>('state')
 const operator = ref<FilterOperator>('is')
 const selectedStates = ref<string[]>([])
@@ -233,15 +235,42 @@ function changeField(value: string | number) {
   textValue.value = ''
 }
 
+function startAdding() {
+  editingIndex.value = null
+  changeField('state')
+}
+
+/** Opens the editor on an existing filter (a token in the field was clicked). */
+function edit(index: number) {
+  const filter = props.filters[index]
+  if (!filter) return
+  editingIndex.value = index
+  field.value = filter.field as FilterField
+  operator.value = filter.operator as FilterOperator
+  selectedStates.value = filter.field === 'state' ? filter.values.map(value => value.toUpperCase()) : []
+  textValue.value = filter.field === 'state' ? '' : filter.values.join(', ')
+  editorOpen.value = true
+}
+
+defineExpose({ edit })
+
 function applyFilter() {
   if (!canApply.value) return
   const filter = { ...draftFilter.value, values: [...new Set(values.value)] }
   filter.raw = serializeFilter(filter)
-  const exists = props.filters.some(existing =>
+  const others = props.filters.filter((_, i) => i !== editingIndex.value)
+  const exists = others.some(existing =>
     existing.field === filter.field && existing.operator === filter.operator
     && new Set(existing.values).size === filter.values.length && existing.values.every(value => filter.values.includes(value)),
   )
-  if (!exists) emit('update:filters', [...props.filters, filter])
+  if (editingIndex.value !== null) {
+    const next = [...props.filters]
+    if (exists) next.splice(editingIndex.value, 1)
+    else next[editingIndex.value] = filter
+    emit('update:filters', next)
+  } else if (!exists) {
+    emit('update:filters', [...props.filters, filter])
+  }
   editorOpen.value = false
 }
 </script>

@@ -85,13 +85,21 @@ const STATUS_FILTERS = [
 ] as const
 
 const stateFilter = computed(() => (props.filters || []).filter(f => f.field === 'state'))
+/**
+ * The status button a state filter is. One state filter whose states all belong to one status
+ * presses that button ("state:FAILED" from View failures presses Failed) and gets no token in
+ * the field; any other state filter is a token and no status is pressed.
+ */
 const activeStatus = computed(() => {
   const state = stateFilter.value
   if (state.length === 0) return 'all'
   if (state.length > 1 || !['is', 'in'].includes(state[0]!.operator)) return null
-  const values = [...state[0]!.values].map(v => v.toUpperCase()).sort().join(',')
-  return STATUS_FILTERS.find(s => [...s.states].sort().join(',') === values)?.key ?? null
+  const values = state[0]!.values.map(v => v.toUpperCase())
+  return STATUS_FILTERS.find(s => s.states.length > 0 && values.every(v => (s.states as readonly string[]).includes(v)))?.key ?? null
 })
+const statusShownFilter = computed(() => (activeStatus.value && activeStatus.value !== 'all' ? stateFilter.value[0]! : null))
+/** Filters with a token in the field: the field grows for them. */
+const hasTokens = computed(() => (props.filters || []).length > (statusShownFilter.value ? 1 : 0))
 function setStatus(key: typeof STATUS_FILTERS[number]['key']) {
   const others = (props.filters || []).filter(f => f.field !== 'state')
   const option = STATUS_FILTERS.find(s => s.key === key)!
@@ -284,7 +292,9 @@ const nf = (n: number) => n.toLocaleString('en-US')
       <SearchInput
         :model-value="searchInput"
         :filters="filters || []"
-        class="min-w-[200px] flex-[1_1_320px] sm:max-w-[340px]"
+        :shown-elsewhere="statusShownFilter"
+        class="min-w-[200px] flex-[1_1_320px]"
+        :class="hasTokens ? 'sm:max-w-[clamp(340px,var(--filter-need),720px)]' : 'sm:max-w-[340px]'"
         @update:model-value="handleSearch"
         @update:filters="emit('setFilters', $event)"
       />
