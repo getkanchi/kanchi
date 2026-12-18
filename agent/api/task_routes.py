@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from config import Config
 from database import TaskEventDB, ensure_utc_isoformat
 from models import (
+    TASK_ISSUE_LOOKBACK_MAX_HOURS,
     LegacyTaskRetryResponse,
     RerunUnavailableReason,
     TaskActionItemOutcome,
@@ -180,7 +181,7 @@ def create_router(app_state) -> APIRouter:
         hours: int | None = Query(
             default=None,
             ge=1,
-            le=168,
+            le=TASK_ISSUE_LOOKBACK_MAX_HOURS,
             description="Lookback window in hours (defaults to configured value)",
         ),
         limit: int = 50,

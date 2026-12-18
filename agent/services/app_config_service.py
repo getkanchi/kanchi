@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from database import AppSettingDB
 from models import (
+    TASK_ISSUE_LOOKBACK_MAX_HOURS,
     AppConfigSnapshot,
     AppSetting,
     AppSettingUpdate,
@@ -55,7 +56,7 @@ DEFAULT_SETTING_DEFINITIONS: dict[str, dict[str, Any]] = {
         "description": "Number of hours of failed tasks to surface in the dashboard issue summary.",
         "category": "task_issue_summary",
         "min": 1,
-        "max": 168,
+        "max": TASK_ISSUE_LOOKBACK_MAX_HOURS,
     },
     RETENTION_TASK_SUCCESSFUL_DAYS_KEY: {
         "default": 14,
