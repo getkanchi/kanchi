@@ -23,7 +23,6 @@
         :task="task"
         :events="allEvents"
         mode="page"
-        @rerun="openRetryDialog"
         @open="id => navigateTo(`/tasks/${id}`)"
       >
         <!-- Only for tasks that report progress; most never do. -->
@@ -105,20 +104,6 @@
         </Button>
       </div>
     </div>
-
-    <RerunReviewDrawer
-      v-model:open="rerunDialogOpen"
-      :task-ids="task ? [task.task_id] : []"
-      :tasks="task ? [task] : []"
-      :preflight="rerunPreflight"
-      :is-loading="taskActionsStore.isCreating"
-      :is-preflighting="taskActionsStore.isPreflighting"
-      @preflight="preflightRerun"
-      @submitted="handleRerunSubmitted"
-      @cancel="rerunPreflight = null"
-    />
-
-    <TaskActionActivityDrawer />
   </div>
 </template>
 
@@ -128,19 +113,14 @@ import { ChevronLeft } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import RunDetail from '~/components/tasks/RunDetail.vue'
 import { taskListPath } from '~/components/shell/navigation'
-import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'
-import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import { describeRequestError, type RequestErrorInfo, type RequestErrorKind } from '~/utils/requestError'
 import { compareEvents } from '~/utils/eventOrder'
 
 const route = useRoute()
 const tasksStore = useTasksStore()
-const taskActionsStore = useTaskActionsStore()
-const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const task = ref<TaskEvent | null>(null)
 const allEvents = ref<TaskEvent[]>([])
@@ -263,20 +243,4 @@ watch(taskId, () => {
   loadedAt.value = null
   void fetchTaskData()
 })
-
-const openRetryDialog = () => {
-  rerunPreflight.value = null
-  rerunDialogOpen.value = true
-}
-
-const preflightRerun = async () => {
-  if (!task.value?.task_id) return
-  rerunPreflight.value = await taskActionsStore.preflightRerun([task.value.task_id])
-}
-
-const handleRerunSubmitted = async () => {
-  rerunDialogOpen.value = false
-  rerunPreflight.value = null
-  await fetchTaskData()
-}
 </script>

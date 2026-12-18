@@ -6,6 +6,7 @@ import { useWorkersStore } from './workers'
 import { useOrphanTasksStore } from './orphanTasks'
 import { useFailedTasksStore } from './failedTasks'
 import { useTaskActionsStore } from './taskActions'
+import { useRerunsStore } from './reruns'
 import { useWorkflowsStore } from './workflows'
 import { useEnvironmentStore } from './environment'
 import { useBackendUrls } from '~/composables/useBackendUrls'
@@ -60,6 +61,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
   const orphanTasksStore = useOrphanTasksStore()
   const failedTasksStore = useFailedTasksStore()
   const taskActionsStore = useTaskActionsStore()
+  const rerunsStore = useRerunsStore()
   const workflowsStore = useWorkflowsStore()
   const environmentStore = useEnvironmentStore()
 
@@ -150,7 +152,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
       tasksStore.applyLiveEvents(tasks)
       orphanTasksStore.applyLiveEvents(tasks)
       failedTasksStore.applyLiveEvents(tasks)
-      taskActionsStore.applyTaskLifecycleEvents(tasks)
+      rerunsStore.applyTaskEvents(tasks)
       for (const handler of taskEventHandlers) {
         try {
           handler(tasks)

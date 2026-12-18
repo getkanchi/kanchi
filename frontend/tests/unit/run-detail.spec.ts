@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseTraceback, shortPath, splitException } from '~/utils/traceback'
-import { cutText, hasCut, pyBlock, pyLine } from '~/utils/pyRepr'
+import { hasCut, pyBlock, pyLine } from '~/utils/pyRepr'
 import { runTimeline } from '~/utils/runTimeline'
 import { formatRuntime } from '~/utils/taskFormat'
 
@@ -48,12 +48,10 @@ describe('pyRepr', () => {
     expect(pyBlock(value)).toBe('{\'order_id\': \'ord_7Hk2PqX9\',\n \'items\': [\'sku_1\', \'sku_2\', \'sku_3\'],\n \'currency\': \'EUR\'}')
   })
 
-  it('ends cut-off arguments at the cut', () => {
+  it('knows arguments with a cut-off part', () => {
     const cut = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '{\'rows\': [1, 2, 3...' }
     expect(hasCut([1, cut])).toBe(true)
     expect(hasCut([1, { a: 2 }])).toBe(false)
-    expect(cutText([7, cut, 9], { k: 1 })).toBe('(7, {\'rows\': [1, 2, 3')
-    expect(cutText([7], { k: cut })).toBe('(7,) {\'k\': {\'rows\': [1, 2, 3')
   })
 })
 

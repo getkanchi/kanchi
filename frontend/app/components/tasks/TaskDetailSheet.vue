@@ -2,7 +2,8 @@
 /**
  * One task type, over the task types list: its name and notes, its last 24 hours and 7 days,
  * its failures of the last 24 hours (each with Rerun and a link to the run), and when Kanchi saw
- * it. Kanchi counts; whether to rerun is the developer's call.
+ * it. Kanchi counts; whether to rerun is the developer's call. Rerun opens the run in the task
+ * list and reruns it there, where its line follows the rerun.
  */
 import { ref, watch, computed } from 'vue'
 import { ArrowUpRight, Pencil, RotateCcw, X } from 'lucide-vue-next'
@@ -12,8 +13,8 @@ import { Input } from '~/components/ui/input'
 import { Textarea } from '~/components/ui/textarea'
 import TaskFrequencyTimeline from './TaskFrequencyTimeline.vue'
 import Tag from '~/components/common/Tag.vue'
-import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { RerunPreflightResponse, TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent, TaskTrendSummary } from '~/services/apiClient'
+import { taskListPath } from '~/components/shell/navigation'
+import type { TaskRegistryResponse, TaskRegistryStats, TaskTimelineResponse, TaskRegistryUpdate, TaskEvent, TaskTrendSummary } from '~/services/apiClient'
 import { formatFullTime, formatRowTime, formatRuntime, splitModule } from '~/utils/taskFormat'
 
 interface Props {
@@ -25,7 +26,7 @@ const props = defineProps<Props>()
 const emit = defineEmits(['close', 'update'])
 
 const taskRegistryStore = useTaskRegistryStore()
-const taskActionsStore = useTaskActionsStore()
+const reruns = useRerunsStore()
 const { useApiService } = await import('~/services/apiClient')
 const apiService = useApiService()
 
@@ -37,15 +38,6 @@ const loaded = ref(false)
 const showAllFailures = ref(false)
 
 const name = computed(() => splitModule(props.task?.name))
-
-// Rerun dialog state
-const currentRerunTaskId = ref<string | null>(null)
-const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponse | null>(null)
-const currentRerunTask = computed(() => {
-  if (!currentRerunTaskId.value) return null
-  return failures.value.find(failure => failure.task_id === currentRerunTaskId.value) ?? null
-})
 
 // Edit mode state
 const isEditing = ref(false)
@@ -155,25 +147,8 @@ async function saveChanges() {
 }
 
 function handleRerunFailure(taskId: string) {
-  currentRerunTaskId.value = taskId
-  rerunPreflight.value = null
-  rerunDialogOpen.value = true
-}
-
-async function handleRerunPreflight() {
-  if (!currentRerunTaskId.value) return
-  rerunPreflight.value = await taskActionsStore.preflightRerun([currentRerunTaskId.value])
-}
-
-function handleRerunSubmitted() {
-  currentRerunTaskId.value = null
-  rerunDialogOpen.value = false
-  rerunPreflight.value = null
-}
-
-function handleRerunCancel() {
-  currentRerunTaskId.value = null
-  rerunPreflight.value = null
+  reruns.request(taskId)
+  void navigateTo({ path: taskListPath, query: { task: taskId } })
 }
 </script>
 
@@ -489,16 +464,4 @@ function handleRerunCancel() {
       </div>
     </SheetContent>
   </Sheet>
-
-  <RerunReviewDrawer
-    v-model:open="rerunDialogOpen"
-    :task-ids="currentRerunTaskId ? [currentRerunTaskId] : []"
-    :tasks="currentRerunTask ? [currentRerunTask] : []"
-    :preflight="rerunPreflight"
-    :is-loading="taskActionsStore.isCreating && !!currentRerunTaskId"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="handleRerunPreflight"
-    @submitted="handleRerunSubmitted"
-    @cancel="handleRerunCancel"
-  />
 </template>

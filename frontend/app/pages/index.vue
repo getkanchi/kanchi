@@ -108,19 +108,6 @@
       :failed="Boolean(recent.error.value)"
       class="mb-6 mt-7"
     />
-
-    <RerunReviewDrawer
-      v-model:open="rerunOpen"
-      :task-ids="rerunTaskId ? [rerunTaskId] : []"
-      :preflight="rerunPreflight"
-      :is-loading="taskActionsStore.isCreating && Boolean(rerunTaskId)"
-      :is-preflighting="taskActionsStore.isPreflighting"
-      @preflight="preflightRerun"
-      @submitted="closeRerun"
-      @cancel="closeRerun"
-    />
-
-    <TaskActionActivityDrawer />
   </div>
 </template>
 
@@ -135,9 +122,8 @@ import FailingTasks from '~/components/dashboard/FailingTasks.vue'
 import SegmentedControl from '~/components/common/SegmentedControl.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import FirstRunChecklist from '~/components/FirstRunChecklist.vue'
-import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
-import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import type { FailingTaskOverview, RerunPreflightResponse } from '~/services/apiClient'
+import type { FailingTaskOverview } from '~/services/apiClient'
+import { taskListPath } from '~/components/shell/navigation'
 import { useDashboardOverview } from '~/composables/useDashboardOverview'
 import {
   JUDGED_RANGE,
@@ -259,27 +245,12 @@ const isFirstRun = computed(() => {
     && Boolean(data.value) && data.value!.tasks.length === 0
 })
 
-// Rerun one: the latest failed (or orphaned) run of the task, through the same review as
-// everywhere else.
-const rerunOpen = ref(false)
-const rerunTaskId = ref<string | null>(null)
-const rerunPreflight = ref<RerunPreflightResponse | null>(null)
-
+// Rerun one, as the design does it: the task's latest failed (or orphaned) run opens in the
+// task list and its panel reruns it, then follows the rerun.
+const reruns = useRerunsStore()
 function openRerun(task: FailingTaskOverview) {
-  rerunTaskId.value = task.latest_task_id
-  rerunPreflight.value = null
-  rerunOpen.value = true
-}
-
-async function preflightRerun() {
-  if (!rerunTaskId.value) return
-  rerunPreflight.value = await taskActionsStore.preflightRerun([rerunTaskId.value])
-}
-
-function closeRerun() {
-  rerunOpen.value = false
-  rerunTaskId.value = null
-  rerunPreflight.value = null
+  reruns.request(task.latest_task_id)
+  void navigateTo({ path: taskListPath, query: { task: task.latest_task_id } })
 }
 
 /** Everything the dashboard shows, fetched quietly (no loading flicker). */

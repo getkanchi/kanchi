@@ -13,8 +13,7 @@ import { formatClock } from '~/composables/useDateTimeFormatters'
 import { useStillList } from '~/composables/useStillList'
 import { useFilterParser, type ParsedFilter } from '~/composables/useFilterParser'
 import type { TimeRange } from '~/components/TimeRangeFilter.vue'
-import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
-import type { RerunPreflightResponse, TaskEvent } from '~/services/apiClient'
+import type { TaskEvent } from '~/services/apiClient'
 import { Button } from '~/components/ui/button'
 import { Checkbox } from '~/components/ui/checkbox'
 import { Sheet, SheetContent, SheetTitle } from '~/components/ui/sheet'
@@ -24,8 +23,7 @@ import TimeRangeFilter from '~/components/TimeRangeFilter.vue'
 import TaskStatus from '~/components/TaskStatus.vue'
 import RunDetail from '~/components/tasks/RunDetail.vue'
 import TaskActionSelectionBar from '~/components/tasks/TaskActionSelectionBar.vue'
-import TaskActionActivityButton from '~/components/tasks/TaskActionActivityButton.vue'
-import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
+import RerunStrip from '~/components/tasks/RerunStrip.vue'
 import { formatRowTime, formatRuntime, splitTaskName } from '~/utils/taskFormat'
 
 interface Pagination { total?: number, total_pages?: number }
@@ -229,12 +227,6 @@ function onRowKeydown(event: KeyboardEvent, row: TaskEvent, index: number) {
 /* ---------- selection and bulk actions ---------- */
 
 const selectedTaskIds = ref(new Set<string>())
-const bulkAction = ref<BulkTaskAction>('rerun')
-const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponse | null>(null)
-const singleRerunTask = ref<TaskEvent | null>(null)
-const singleRerunOpen = ref(false)
-const singleRerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const visibleTaskIds = computed(() => rows.value.map(row => row.task_id).filter(Boolean))
 const selectedCount = computed(() => selectedTaskIds.value.size)
@@ -271,37 +263,6 @@ const toggleVisibleSelection = (checked: boolean | 'indeterminate') => {
   }
   selectedTaskIds.value = next
 }
-const executeBulkAction = async () => {
-  if (selectedTaskIds.value.size === 0) return
-  if (bulkAction.value === 'rerun') {
-    rerunDialogOpen.value = true
-    return
-  }
-  await taskActionsStore.createAction(bulkAction.value, Array.from(selectedTaskIds.value))
-  clearSelection()
-}
-const preflightSelectedRerun = async () => {
-  rerunPreflight.value = await taskActionsStore.preflightRerun(Array.from(selectedTaskIds.value))
-}
-const handleSelectedRerunSubmitted = () => {
-  rerunDialogOpen.value = false
-  rerunPreflight.value = null
-  clearSelection()
-}
-const openSingleRerun = (task: TaskEvent) => {
-  singleRerunTask.value = task
-  singleRerunPreflight.value = null
-  singleRerunOpen.value = true
-}
-const preflightSingleRerun = async () => {
-  if (!singleRerunTask.value) return
-  singleRerunPreflight.value = await taskActionsStore.preflightRerun([singleRerunTask.value.task_id])
-}
-const handleSingleRerunSubmitted = () => {
-  singleRerunOpen.value = false
-  singleRerunPreflight.value = null
-  singleRerunTask.value = null
-}
 
 /* ---------- pages ---------- */
 
@@ -328,7 +289,7 @@ const nf = (n: number) => n.toLocaleString('en-US')
         @update:filters="emit('setFilters', $event)"
       />
       <div
-        class="-m-0.5 flex gap-1 overflow-x-auto p-0.5 [scrollbar-width:none]"
+        class="-m-0.5 flex gap-1 overflow-x-auto p-0.5 [scrollbar-width:none] sm:shrink-0"
         role="group"
         aria-label="Status"
       >
@@ -359,18 +320,16 @@ const nf = (n: number) => n.toLocaleString('en-US')
           <RefreshCw />
           {{ tasksStore.pendingNewCount }} new, refresh
         </Button>
-        <TaskActionActivityButton />
       </div>
     </div>
 
     <TaskActionSelectionBar
-      v-model:action="bulkAction"
+      :selected="selectedTasks"
       :selected-count="selectedCount"
       :max-selection-size="taskActionsStore.maxSelectionSize"
-      :is-loading="taskActionsStore.isCreating || taskActionsStore.isPreflighting"
-      @execute="executeBulkAction"
       @clear="clearSelection"
     />
+    <RerunStrip />
 
     <div
       class="grid items-start border-t border-line-subtle"
@@ -661,7 +620,6 @@ const nf = (n: number) => n.toLocaleString('en-US')
         <RunDetail
           :task="selected"
           @close="selectedId = null"
-          @rerun="openSingleRerun"
           @open="id => selectedId = id"
         />
       </aside>
@@ -678,35 +636,10 @@ const nf = (n: number) => n.toLocaleString('en-US')
         v-if="selected"
         :task="selected"
         @close="selectedId = null"
-        @rerun="openSingleRerun"
         @open="id => selectedId = id"
       />
     </SheetContent>
   </Sheet>
-
-  <RerunReviewDrawer
-    v-model:open="singleRerunOpen"
-    :task-ids="singleRerunTask ? [singleRerunTask.task_id] : []"
-    :tasks="singleRerunTask ? [singleRerunTask] : []"
-    :preflight="singleRerunPreflight"
-    :is-loading="taskActionsStore.isCreating"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="preflightSingleRerun"
-    @submitted="handleSingleRerunSubmitted"
-    @cancel="singleRerunPreflight = null"
-  />
-
-  <RerunReviewDrawer
-    v-model:open="rerunDialogOpen"
-    :task-ids="Array.from(selectedTaskIds)"
-    :tasks="selectedTasks"
-    :preflight="rerunPreflight"
-    :is-loading="taskActionsStore.isCreating"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="preflightSelectedRerun"
-    @submitted="handleSelectedRerunSubmitted"
-    @cancel="rerunPreflight = null"
-  />
 </template>
 
 <style scoped>

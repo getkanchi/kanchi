@@ -2,9 +2,6 @@
  * Task arguments as Python wrote them, for reading: one line when it fits in 48 characters,
  * otherwise one entry per line, indented under its bracket (the design's argument block). Typed
  * values read as the Python that builds them; a value Kanchi could not read shows Celery's text.
- *
- * Arguments Celery cut off end where the cut is: what came after it is unknown, so the text stops
- * there (`cutText`).
  */
 import { getPlaceholderOriginal, getPlaceholderReason, isPayloadPlaceholder, isTypedValue, type TypedValueType } from '~/utils/payload'
 
@@ -76,56 +73,4 @@ export function hasCut(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasCut)
   if (value && typeof value === 'object' && !isTypedValue(value)) return Object.values(value).some(hasCut)
   return false
-}
-
-/**
- * The call's arguments as one text up to Celery's cut, `(a, b)` and then `{'k': v}` as Celery
- * writes them, ending at the cut: Kanchi knows nothing after it.
- */
-export function cutText(args: unknown[], kwargs: Record<string, unknown>): string {
-  let out = ''
-  let stopped = false
-  const walk = (value: unknown): void => {
-    if (stopped) return
-    if (isPayloadPlaceholder(value) && getPlaceholderReason(value) === 'truncated') {
-      out += cutFragment(value)
-      stopped = true
-      return
-    }
-    if (Array.isArray(value)) {
-      out += '['
-      value.forEach((item, i) => {
-        if (stopped) return
-        if (i) out += ', '
-        walk(item)
-      })
-      if (!stopped) out += ']'
-      return
-    }
-    if (value && typeof value === 'object' && !isTypedValue(value) && !isPayloadPlaceholder(value)) {
-      out += '{'
-      Object.entries(value as Record<string, unknown>).forEach(([k, v], i) => {
-        if (stopped) return
-        out += `${i ? ', ' : ''}${pyString(k)}: `
-        walk(v)
-      })
-      if (!stopped) out += '}'
-      return
-    }
-    out += pyLine(value)
-  }
-  out += '('
-  args.forEach((item, i) => {
-    if (stopped) return
-    if (i) out += ', '
-    walk(item)
-  })
-  if (!stopped) {
-    out += args.length === 1 ? ',)' : ')'
-    if (Object.keys(kwargs).length) {
-      out += ' '
-      walk(kwargs)
-    }
-  }
-  return out
 }

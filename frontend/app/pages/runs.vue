@@ -41,8 +41,6 @@
       @set-filters="handleSetFilters"
       @set-time-range="handleSetTimeRange"
     />
-
-    <TaskActionActivityDrawer />
   </div>
 </template>
 
@@ -56,7 +54,6 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import DataTable from '~/components/data-table.vue'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
-import TaskActionActivityDrawer from '~/components/tasks/TaskActionActivityDrawer.vue'
 import TasksNav from '~/components/tasks/TasksNav.vue'
 import TasksSay from '~/components/tasks/TasksSay.vue'
 import LiveToggle from '~/components/tasks/LiveToggle.vue'

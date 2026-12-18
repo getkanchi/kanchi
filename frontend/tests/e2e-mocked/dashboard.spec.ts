@@ -42,7 +42,7 @@ test('a calm day says so, with what proves it, and shades the usual range', asyn
 })
 
 test('the most unusual failing task opens the page, and the others follow with their action', async ({ page, baseURL }) => {
-  const preflights: unknown[] = []
+  const reruns: unknown[] = []
   await mockKanchi(page, baseURL!, {
     '/api/health': healthy(),
     '/api/workers': [worker('celery@a')],
@@ -56,9 +56,14 @@ test('the most unusual failing task opens the page, and the others follow with t
         failingTask('mailer.send', { count: 7, record: 9 }),
       ],
     }),
-    '/api/task-actions/rerun/preflight': async (route: Route) => {
-      preflights.push(route.request().postDataJSON())
-      await route.fulfill({ json: { total: 1, ready_count: 1, unavailable_count: 0, replayable_count: 1, repairable_count: 0, blocked_count: 0, max_selection_size: 100, items: [] } })
+    '/api/events/o-1': [taskEvent('o-1', { task_name: 'sync.push', event_type: 'task-started', is_orphan: true, args: [7], kwargs: {} })],
+    '/api/task-actions': async (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ json: { data: [], max_selection_size: 100 } })
+      reruns.push(route.request().postDataJSON())
+      await route.fulfill({ json: {
+        id: 'a-1', action_type: 'rerun', status: 'completed', initiated_by_current_session: true, created_at: NOW, original_task_ids: ['o-1'],
+        items: [{ id: 1, original_task_id: 'o-1', outcome: 'created', rerun_task_id: 'o-1-rerun', rerun_task: null }], rerun_lifecycle_counts: {},
+      } })
     },
   })
   await mockSocket(page)
@@ -96,10 +101,11 @@ test('the most unusual failing task opens the page, and the others follow with t
   await expect(rows.nth(1)).toHaveAttribute('data-state', 'quiet')
   await expect(rows.nth(1)).toContainText('as usual')
 
-  // Rerun one: the latest orphaned run, through the review.
+  // Rerun one, as the design does it: the latest orphaned run opens in the task list and reruns.
   await page.getByRole('button', { name: 'Rerun one sync.push' }).click()
-  await expect.poll(() => preflights.length).toBe(1)
-  expect(preflights[0]).toMatchObject({ task_ids: ['o-1'] })
+  await expect(page).toHaveURL(/\/runs\?.*task=o-1/)
+  await expect(page.getByTestId('task-run-panel').getByTestId('rerun-line')).toContainText(/by you, running\./)
+  expect(reruns).toEqual([{ action_type: 'rerun', task_ids: ['o-1'] }])
 })
 
 test('without enough earlier days there is no band, but the named failure is red from when it began', async ({ page, baseURL }) => {

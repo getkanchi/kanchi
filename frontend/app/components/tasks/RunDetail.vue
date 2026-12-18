@@ -6,17 +6,20 @@
  * and what every run of the task shares. Kanchi shows what happened; whether to rerun is the
  * developer's call (plans/run-page.md in the design repository).
  */
-import { computed, ref, toRef, watch } from 'vue'
-import { ArrowRight, Check, ChevronDown, Copy, RotateCw, X } from 'lucide-vue-next'
+import { computed, nextTick, ref, toRef, watch } from 'vue'
+import { ArrowRight, Check, ChevronDown, CircleAlert, Copy, RotateCw, X } from 'lucide-vue-next'
 import type { TaskEvent } from '~/services/apiClient'
 import { Button } from '~/components/ui/button'
 import TaskStatus from '~/components/TaskStatus.vue'
 import RunTraceback from '~/components/tasks/RunTraceback.vue'
+import RunArguments, { type RerunReview } from '~/components/tasks/RunArguments.vue'
 import { taskListPath } from '~/components/shell/navigation'
 import { useCopy } from '~/composables/useCopy'
 import { formatRowTime, formatRuntime, formatShortTime, splitModule } from '~/utils/taskFormat'
 import { parseTraceback } from '~/utils/traceback'
-import { cutText, hasCut, pyBlock } from '~/utils/pyRepr'
+import { hasCut } from '~/utils/pyRepr'
+import { countMarkers, diffArgs, type ArgPair, type Change } from '~/utils/argTree'
+import { describeRequestError } from '~/utils/requestError'
 import { runTimeline } from '~/utils/runTimeline'
 
 const props = withDefaults(defineProps<{
@@ -32,7 +35,6 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   close: []
-  rerun: [task: TaskEvent]
   /** Show another run (a rerun, or the run this one reran). */
   open: [taskId: string]
 }>()
@@ -50,15 +52,110 @@ const idCopied = computed(() => isCopied(`run-id-${props.task.task_id}`))
 /* ---- what happened already ---- */
 
 const hms = (t: string | null | undefined) => formatRowTime(t)
-const lastRerun = computed(() => {
-  const reruns = props.task.rerun_by || []
-  return reruns.length ? reruns[reruns.length - 1]! : null
+const reruns = useRerunsStore()
+const taskActions = useTaskActionsStore()
+
+/**
+ * The latest rerun, as the design's line says it: "Rerun at 19:52 by you, with 2 changed values,
+ * worked." A rerun sent from this tab is followed live; one Kanchi recorded comes from the run's
+ * data, with who sent it when the task actions list knows.
+ */
+const rerunLine = computed(() => {
+  const local = reruns.records[props.task.task_id]
+  const runs = props.task.rerun_by || []
+  const server = runs.length ? runs[runs.length - 1]! : null
+  if (local && (!server || local.state === 'sending' || local.state === 'not-sent' || local.rerunId === server.task_id || Date.parse(local.at) >= Date.parse(server.timestamp))) {
+    if (local.state === 'not-sent') return { failed: true, text: `Kanchi did not rerun it: ${local.reason}` } as const
+    return {
+      failed: false,
+      at: local.at,
+      who: 'you',
+      kind: local.kind,
+      changes: local.changes,
+      state: local.state === 'sending' ? 'running' : local.state,
+      id: local.rerunId,
+    } as const
+  }
+  if (!server) return null
+  const action = taskActions.actions.find(a => a.action_type === 'rerun' && a.original_task_ids.includes(props.task.task_id))
+  const who = action ? (action.initiated_by_current_session ? 'you' : action.initiated_by && action.initiated_by !== 'anonymous' ? action.initiated_by : null) : null
+  const kind = server.submitted_rerun_kind === 'edited_override' ? 'edited' : server.submitted_rerun_kind === 'repaired_override' ? 'repaired' : 'replay'
+  const changes: Change[] = kind === 'edited' && server.submitted_rerun_args && server.submitted_rerun_kwargs
+    ? diffArgs([props.task.args || [], props.task.kwargs || {}], [server.submitted_rerun_args, server.submitted_rerun_kwargs])
+    : []
+  return {
+    failed: false,
+    at: action?.created_at ?? server.timestamp,
+    who,
+    kind,
+    changes,
+    state: reruns.stateOf(server.task_id, server),
+    id: server.task_id,
+  } as const
 })
-function outcome(run: TaskEvent): string {
-  if (run.event_type === 'task-succeeded') return 'worked'
-  if (run.event_type === 'task-failed' || run.is_orphan) return bad.value ? 'failed again' : 'failed'
-  if (run.event_type === 'task-revoked') return 'revoked'
-  return 'running'
+const rerunText = computed(() => {
+  const r = rerunLine.value
+  if (!r || r.failed) return ''
+  const how = r.kind === 'edited' && r.changes.length
+    ? `, with ${r.changes.length} changed value${r.changes.length === 1 ? '' : 's'}`
+    : r.kind === 'repaired' ? (cut.value ? ', with the cut-off part filled in' : ', with the missing values filled in') : ''
+  const state = r.state === 'running' ? 'running' : r.state === 'failed' ? (bad.value ? 'failed again' : 'failed') : 'worked'
+  return `${r.who ? ` by ${r.who}` : ''}${how}, ${state}.`
+})
+const changesOpen = ref(false)
+
+/* ---- rerunning ---- */
+
+/** Arguments with a part Celery cut off, or a value Kanchi could not read: Rerun asks for it first. */
+const markers = computed(() => countMarkers([props.task.args || [], props.task.kwargs || {}] as ArgPair))
+const review = ref<RerunReview | null>(null)
+const preparing = ref(false)
+const rerunError = ref('')
+watch(() => props.task.task_id, () => {
+  review.value = null
+  rerunError.value = ''
+  changesOpen.value = false
+})
+
+async function rerun() {
+  if (markers.value) return edit('fix')
+  rerunError.value = ''
+  await reruns.rerun(props.task)
+}
+// Rerun pressed for this run somewhere else (the dashboard's Rerun one): as if pressed here.
+watch(() => [props.task.task_id, reruns.requested] as const, ([id]) => {
+  if (reruns.take(id)) void rerun()
+}, { immediate: true })
+
+/** Edit and rerun, or fill in the cut-off part: the arguments Kanchi would send, in place. */
+async function edit(mode: RerunReview['mode']) {
+  preparing.value = true
+  rerunError.value = ''
+  try {
+    const check = await taskActions.preflightRerun([props.task.task_id])
+    const item = check.items.find(i => i.task_id === props.task.task_id)
+    if (!item || item.review_state === 'blocked' || !item.fingerprint || !item.baseline) {
+      rerunError.value = `Kanchi cannot rerun it: ${item?.reason || 'it has no arguments Kanchi could send.'}`
+      return
+    }
+    review.value = {
+      mode: item.review_state === 'repairable' ? 'fix' : mode,
+      fingerprint: item.fingerprint,
+      base: [item.baseline.args, item.baseline.kwargs],
+    }
+    // The editor replaces the arguments where they were: bring it into view if it is not, and put
+    // the cursor in the first value to fill in (a cut-off one), or else the first value.
+    void nextTick(() => {
+      const root = argsEl.value
+      root?.scrollIntoView?.({ block: 'nearest' })
+      const field = root?.querySelector<HTMLElement>('[data-missing]') ?? root?.querySelector<HTMLElement>('input, select, textarea')
+      field?.focus({ preventScroll: true })
+    })
+  } catch (err) {
+    rerunError.value = `Kanchi could not check the rerun. ${describeRequestError(err).summary}`
+  } finally {
+    preparing.value = false
+  }
 }
 
 /* ---- traceback ---- */
@@ -66,6 +163,7 @@ function outcome(run: TaskEvent): string {
 const trace = computed(() => props.task.event_type === 'task-failed' ? parseTraceback(props.task.traceback, props.task.exception) : null)
 const raisedAt = computed(() => trace.value?.own[0] ?? trace.value?.library[0] ?? null)
 const traceOpen = ref(false)
+const argsEl = ref<HTMLElement | null>(null)
 watch(() => props.task.task_id, () => {
   traceOpen.value = false
 })
@@ -100,9 +198,6 @@ const errorText = computed(() => {
 /* ---- arguments ---- */
 
 const cut = computed(() => hasCut(props.task.args) || hasCut(props.task.kwargs))
-const cutArgs = computed(() => cut.value ? cutText(props.task.args || [], props.task.kwargs || {}) : '')
-const positional = computed(() => (props.task.args || []).map((v, i) => ({ key: `[${i}] `, text: pyBlock(v) })))
-const keywords = computed(() => Object.entries(props.task.kwargs || {}).map(([k, v]) => ({ key: `${k}=`, text: pyBlock(v, k.length + 1) })))
 
 /* ---- timeline ---- */
 
@@ -212,13 +307,24 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
         <span class="text-fg-subtle">One of {{ many.count.toLocaleString('en-US') }} failures since <span class="tabular-nums">{{ formatShortTime(many.since) }}</span></span>
       </NuxtLink>
 
-      <div class="mt-3.5 flex flex-wrap gap-1.5">
+      <div
+        v-if="!review"
+        class="mt-3.5 flex flex-wrap gap-1.5"
+      >
         <Button
           variant="primary"
-          @click="emit('rerun', task)"
+          :disabled="preparing || reruns.records[task.task_id]?.state === 'sending'"
+          @click="rerun"
         >
           <RotateCw />
           Rerun
+        </Button>
+        <Button
+          v-if="!markers"
+          :disabled="preparing"
+          @click="edit('edit')"
+        >
+          Edit and rerun
         </Button>
         <Button
           v-if="bad && !shown.resolved"
@@ -232,22 +338,50 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
 
       <!-- What happened already, before anyone reruns it again. -->
       <div
-        v-if="lastRerun || task.rerun_of || shown.resolved"
+        v-if="rerunLine || task.rerun_of || shown.resolved || rerunError"
         class="mr-2 mt-2.5 grid gap-1.5 text-fg-muted"
         data-testid="run-history"
       >
         <p
-          v-if="lastRerun"
+          v-if="rerunError || rerunLine?.failed"
           class="flex items-start gap-2"
+          role="alert"
         >
-          <RotateCw class="mt-0.5 size-4 shrink-0" />
-          <span>{{ (task.rerun_count ?? 0) > 1 ? `Rerun ${task.rerun_count} times, last at` : 'Rerun at' }} <span class="tabular-nums">{{ hms(lastRerun.timestamp) }}</span>, {{ outcome(lastRerun) }}.
-            <button
-              type="button"
-              class="text-fg underline decoration-line underline-offset-[3px]"
-              @click="emit('open', lastRerun.task_id)"
-            >Open</button></span>
+          <CircleAlert class="mt-0.5 size-4 shrink-0" />
+          <span>{{ rerunError || (rerunLine?.failed ? rerunLine.text : '') }}</span>
         </p>
+        <template v-if="rerunLine && !rerunLine.failed">
+          <p
+            class="flex items-start gap-2"
+            data-testid="rerun-line"
+          >
+            <RotateCw class="mt-0.5 size-4 shrink-0" />
+            <span>Rerun at <span class="tabular-nums">{{ hms(rerunLine.at) }}</span>{{ rerunText }}
+              <template v-if="rerunLine.changes.length"><button
+                type="button"
+                class="ml-0.5 whitespace-nowrap text-fg underline decoration-line underline-offset-[3px]"
+                @click="changesOpen = !changesOpen"
+              >{{ changesOpen ? 'Hide changes' : 'Changes' }}</button><template v-if="rerunLine.id"> · </template></template>
+              <button
+                v-if="rerunLine.id"
+                type="button"
+                class="ml-0.5 whitespace-nowrap text-fg underline decoration-line underline-offset-[3px]"
+                @click="emit('open', rerunLine.id)"
+              >Open</button></span>
+          </p>
+          <div
+            v-if="changesOpen && rerunLine.changes.length"
+            class="mb-0.5 ml-6 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 text-fg"
+          >
+            <template
+              v-for="change in rerunLine.changes.slice(0, 8)"
+              :key="change.path"
+            >
+              <span class="font-mono text-xs tracking-mono text-fg-muted">{{ change.path }}</span>
+              <span class="break-words font-mono text-xs tracking-mono">{{ change.before === 'nothing' ? `added ${change.after}` : change.after === 'nothing' ? `${change.before} removed` : `${change.before} → ${change.after}` }}</span>
+            </template>
+          </div>
+        </template>
         <p
           v-if="task.rerun_of"
           class="flex items-start gap-2"
@@ -304,136 +438,115 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
         </p>
       </div>
 
-      <!-- Its arguments -->
+      <!-- Its arguments; edited in place for a rerun -->
       <div
-        class="mb-2.5 flex justify-between font-semibold text-fg"
+        ref="argsEl"
         :class="(trace || orphanLine) && !many ? 'mt-[22px]' : ''"
       >
-        Arguments
+        <RunArguments
+          :task="task"
+          :review="review"
+          @cancel="review = null"
+          @sent="review = null"
+        />
       </div>
-      <template v-if="cut">
-        <div class="overflow-auto rounded-xl bg-sunken px-3.5 py-3 font-mono text-xs leading-5 tracking-mono shadow-[inset_0_0_0_1px_var(--border-subtle)]">
-          <pre class="m-0 whitespace-pre-wrap break-all font-[inherit]">{{ cutArgs }}…</pre>
-        </div>
-        <p class="mt-2 text-fg-subtle">
-          Celery cut the arguments at <span class="font-mono text-xs tracking-mono">app.amqp.argsrepr_maxsize</span> characters (1,024 unless the app changed it). Kanchi has only this part.
-        </p>
-      </template>
-      <div
-        v-else-if="positional.length || keywords.length"
-        class="grid gap-y-1.5 overflow-auto rounded-xl bg-sunken px-3.5 py-3 font-mono text-xs leading-5 tracking-mono shadow-[inset_0_0_0_1px_var(--border-subtle)]"
-        data-testid="run-arguments"
-      >
-        <div
-          v-for="row in [...positional, ...keywords]"
-          :key="row.key"
-          class="grid grid-cols-[max-content_minmax(0,1fr)]"
-        >
-          <span class="whitespace-pre text-fg-subtle">{{ row.key }}</span>
-          <pre class="m-0 whitespace-pre-wrap break-all font-[inherit]">{{ row.text }}</pre>
-        </div>
-      </div>
-      <p
-        v-else
-        class="text-fg-subtle"
-      >
-        No arguments
-      </p>
 
-      <!-- Its attempts -->
-      <template v-if="waterfall.length">
-        <div class="mb-2.5 mt-[22px] flex justify-between font-semibold text-fg">
-          {{ waterfall.length > 1 ? 'Attempts' : 'Timeline' }}
-          <span class="font-normal text-fg-subtle">{{ formatRuntime(timeline!.total) }} in total</span>
-        </div>
-        <div data-testid="run-timeline">
-          <div class="ml-[92px] flex justify-between pb-1 text-2xs text-fg-subtle">
-            <span>0 s</span><span>{{ formatRuntime(timeline!.total / 2) }}</span><span>{{ formatRuntime(timeline!.total) }}</span>
+      <template v-if="!review">
+        <!-- Its attempts -->
+        <template v-if="waterfall.length">
+          <div class="mb-2.5 mt-[22px] flex justify-between font-semibold text-fg">
+            {{ waterfall.length > 1 ? 'Attempts' : 'Timeline' }}
+            <span class="font-normal text-fg-subtle">{{ formatRuntime(timeline!.total) }} in total</span>
           </div>
-          <div
-            v-for="row in waterfall"
-            :key="row.label"
-            class="grid h-control-md grid-cols-[80px_1fr] items-center gap-3"
-          >
-            <span class="text-fg-muted">{{ row.label }}</span>
-            <div class="run-track relative h-full">
-              <i
-                class="absolute top-[15px] h-0.5 rounded-xs bg-[repeating-linear-gradient(90deg,var(--fg-subtle)_0_3px,transparent_3px_6px)]"
-                :style="{ left: `${row.left}%`, width: `${row.wait}%` }"
-              />
-              <i
-                v-if="row.hasRun"
-                class="absolute top-[9px] h-3.5 min-w-[3px] rounded-sm opacity-90"
-                :style="{ left: `${row.left + row.wait}%`, width: `${row.run}%`, background: row.colour }"
-              />
-              <em
-                class="absolute top-1.5 whitespace-nowrap bg-surface px-1.5 text-2xs not-italic text-fg-muted"
-                :style="row.labelStyle"
-              >{{ row.text }}</em>
+          <div data-testid="run-timeline">
+            <div class="ml-[92px] flex justify-between pb-1 text-2xs text-fg-subtle">
+              <span>0 s</span><span>{{ formatRuntime(timeline!.total / 2) }}</span><span>{{ formatRuntime(timeline!.total) }}</span>
+            </div>
+            <div
+              v-for="row in waterfall"
+              :key="row.label"
+              class="grid h-control-md grid-cols-[80px_1fr] items-center gap-3"
+            >
+              <span class="text-fg-muted">{{ row.label }}</span>
+              <div class="run-track relative h-full">
+                <i
+                  class="absolute top-[15px] h-0.5 rounded-xs bg-[repeating-linear-gradient(90deg,var(--fg-subtle)_0_3px,transparent_3px_6px)]"
+                  :style="{ left: `${row.left}%`, width: `${row.wait}%` }"
+                />
+                <i
+                  v-if="row.hasRun"
+                  class="absolute top-[9px] h-3.5 min-w-[3px] rounded-sm opacity-90"
+                  :style="{ left: `${row.left + row.wait}%`, width: `${row.run}%`, background: row.colour }"
+                />
+                <em
+                  class="absolute top-1.5 whitespace-nowrap bg-surface px-1.5 text-2xs not-italic text-fg-muted"
+                  :style="row.labelStyle"
+                >{{ row.text }}</em>
+              </div>
             </div>
           </div>
+        </template>
+
+        <!-- One of many: its traceback, folded -->
+        <template v-if="trace && many">
+          <button
+            type="button"
+            class="mb-2.5 mt-[22px] flex w-full items-baseline gap-3 text-left"
+            :aria-expanded="traceOpen"
+            @click="traceOpen = !traceOpen"
+          >
+            <span class="font-semibold text-fg">Traceback</span>
+            <span class="ml-auto inline-flex min-w-0 items-center gap-2 text-fg-subtle hover:text-fg-muted">
+              <span
+                v-if="raisedAt"
+                class="truncate font-mono text-xs tracking-mono"
+              >{{ raisedAt.file }}:{{ raisedAt.line }}</span>
+              <ChevronDown
+                class="size-3 shrink-0 transition-transform duration-base"
+                :class="traceOpen ? 'rotate-180' : ''"
+              />
+            </span>
+          </button>
+          <RunTraceback
+            v-if="traceOpen"
+            :trace="trace"
+          />
+        </template>
+
+        <!-- Progress, on the run page, for a task that reports it -->
+        <slot name="after-timeline" />
+
+        <!-- What every run of this task shares -->
+        <div class="mb-2.5 mt-[22px] font-semibold text-fg">
+          Every run of this task
         </div>
+        <dl class="grid grid-cols-[104px_minmax(0,1fr)] gap-y-2">
+          <template v-if="name.module">
+            <dt class="text-fg-subtle">
+              Module
+            </dt>
+            <dd class="break-words">
+              {{ name.module }}
+            </dd>
+          </template>
+          <template v-if="queue">
+            <dt class="text-fg-subtle">
+              Queue
+            </dt>
+            <dd class="break-words">
+              {{ queue }}
+            </dd>
+          </template>
+          <template v-if="usual !== null">
+            <dt class="text-fg-subtle">
+              Usual runtime
+            </dt>
+            <dd class="tabular-nums">
+              up to {{ formatRuntime(usual) }}
+            </dd>
+          </template>
+        </dl>
       </template>
-
-      <!-- One of many: its traceback, folded -->
-      <template v-if="trace && many">
-        <button
-          type="button"
-          class="mb-2.5 mt-[22px] flex w-full items-baseline gap-3 text-left"
-          :aria-expanded="traceOpen"
-          @click="traceOpen = !traceOpen"
-        >
-          <span class="font-semibold text-fg">Traceback</span>
-          <span class="ml-auto inline-flex min-w-0 items-center gap-2 text-fg-subtle hover:text-fg-muted">
-            <span
-              v-if="raisedAt"
-              class="truncate font-mono text-xs tracking-mono"
-            >{{ raisedAt.file }}:{{ raisedAt.line }}</span>
-            <ChevronDown
-              class="size-3 shrink-0 transition-transform duration-base"
-              :class="traceOpen ? 'rotate-180' : ''"
-            />
-          </span>
-        </button>
-        <RunTraceback
-          v-if="traceOpen"
-          :trace="trace"
-        />
-      </template>
-
-      <!-- Progress, on the run page, for a task that reports it -->
-      <slot name="after-timeline" />
-
-      <!-- What every run of this task shares -->
-      <div class="mb-2.5 mt-[22px] font-semibold text-fg">
-        Every run of this task
-      </div>
-      <dl class="grid grid-cols-[104px_minmax(0,1fr)] gap-y-2">
-        <template v-if="name.module">
-          <dt class="text-fg-subtle">
-            Module
-          </dt>
-          <dd class="break-words">
-            {{ name.module }}
-          </dd>
-        </template>
-        <template v-if="queue">
-          <dt class="text-fg-subtle">
-            Queue
-          </dt>
-          <dd class="break-words">
-            {{ queue }}
-          </dd>
-        </template>
-        <template v-if="usual !== null">
-          <dt class="text-fg-subtle">
-            Usual runtime
-          </dt>
-          <dd class="tabular-nums">
-            up to {{ formatRuntime(usual) }}
-          </dd>
-        </template>
-      </dl>
     </div>
   </section>
 </template>

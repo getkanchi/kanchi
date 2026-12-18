@@ -63,7 +63,7 @@ test('a row opens its run beside the list; Escape closes it', async ({ page, bas
   await expect(panel.getByRole('heading', { name: 'charge' })).toBeVisible()
   await expect(panel.getByTestId('run-error')).toContainText('GatewayTimeout')
   await expect(panel.getByTestId('run-error')).toContainText('upstream took 30 s')
-  await expect(panel.getByRole('button', { name: 'Rerun' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Rerun', exact: true })).toBeVisible()
   // The design's run panel: no tabs, no Details list, no link out.
   await expect(panel.getByRole('tab')).toHaveCount(0)
   await expect(panel.getByText('Details', { exact: true })).toHaveCount(0)

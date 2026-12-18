@@ -11,15 +11,17 @@ test('typing filters the commands and the highlighted command is visible', async
   const palette = page.getByTestId('command-palette')
   await expect(palette).toBeVisible()
   await expect(palette.locator('input')).toBeFocused()
-  await page.keyboard.type('rerun')
-  const rerun = palette.getByRole('option', { name: 'Rerun task by ID…' })
-  await expect(rerun).toBeVisible()
-  await expect(palette.getByRole('option', { name: 'Open task by ID…' })).toHaveCount(0)
+  await page.keyboard.type('open task')
+  const openTask = palette.getByRole('option', { name: 'Open task by ID…' })
+  await expect(openTask).toBeVisible()
+  await expect(palette.getByRole('option', { name: /theme/ })).toHaveCount(0)
   await expect(palette.getByText('No matching command.')).toHaveCount(0)
+  // A rerun starts from the run itself, as the design does; the palette has no rerun command.
+  await expect(palette.getByRole('option', { name: /Rerun/ })).toHaveCount(0)
 
   await page.keyboard.press('ArrowDown')
-  await expect(rerun).toHaveAttribute('data-highlighted', '')
-  const background = await rerun.evaluate(el => getComputedStyle(el).backgroundColor)
+  await expect(openTask).toHaveAttribute('data-highlighted', '')
+  const background = await openTask.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(background).not.toBe('rgba(0, 0, 0, 0)')
 })
 
@@ -68,7 +70,7 @@ test('the lookup is debounced and does not download recent events', async ({ pag
   const recentBefore = api.count('/api/events/recent')
 
   await page.keyboard.press('ControlOrMeta+k')
-  await page.getByTestId('command-palette').getByRole('option', { name: 'Rerun task by ID…' }).click()
+  await page.getByTestId('command-palette').getByRole('option', { name: 'Open task by ID…' }).click()
   await page.getByRole('textbox', { name: 'Task ID' }).pressSequentially('abcdef123456', { delay: 20 })
   await expect(page.getByTestId('command-palette-task')).toBeVisible()
 

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mockKanchi, mockSocket, taskEvent } from './support/kanchi'
+import { mockKanchi, mockSocket, NOW, taskEvent } from './support/kanchi'
 
 const ID = 'c0ffee00-1111-4222-8333-944455556666'
 const noProgress = { task_id: ID, latest: null, steps: [], history: [] }
@@ -93,13 +93,13 @@ test('a task that reports progress shows the Progress card', async ({ page, base
   await expect(page.getByTestId('task-progress')).toContainText('Importing rows')
 })
 
-test('typed arguments read as the Python that builds them, and a rerun with an unknown queue says what will route it', async ({ page, baseURL }) => {
+test('typed arguments read as the Python that builds them; one Kanchi could not read is filled in before a rerun', async ({ page, baseURL }) => {
   const args = [
     { __type__: 'datetime', __value__: '2024-01-02T03:04:05+00:00' },
     { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'unreadable', original: '<Order object at 0x10>', message: 'Kanchi could not rebuild this value.' },
   ]
   const failed = taskEvent(ID, { task_name: 'billing.capture', event_type: 'task-failed', exception: 'GatewayTimeout()', args, kwargs: {} })
-  const note = 'Kanchi has not seen which queue this task was sent to: Celery reports the queue only in task-sent events.'
+  const submitted: unknown[] = []
   await mockKanchi(page, baseURL!, {
     [`/api/events/${ID}`]: [failed],
     [`/api/tasks/${ID}/progress`]: noProgress,
@@ -108,23 +108,36 @@ test('typed arguments read as the Python that builds them, and a rerun with an u
       items: [{
         task_id: ID, task_name: 'billing.capture', ready: true, review_state: 'repairable', reason_code: null, reason: null, task: failed,
         baseline: { args, kwargs: {}, source: 'observed_task_inputs', source_version: null },
-        target: { task_name: 'billing.capture', queue: null, routing_key: null, exchange: null, queue_source: 'unknown', note },
+        target: { task_name: 'billing.capture', queue: null, routing_key: null, exchange: null, queue_source: 'unknown', note: null },
         required_replacements: [{ path: '$.args[1]', reason_code: 'unreadable', message: 'Replace it.' }],
         fingerprint: 'fp-1',
       }],
+    },
+    '/api/task-actions/rerun': async (route) => {
+      submitted.push(route.request().postDataJSON())
+      await route.fulfill({ json: {
+        id: 'a-1', action_type: 'rerun', status: 'completed', initiated_by_current_session: true, created_at: NOW, original_task_ids: [ID],
+        items: [{ id: 1, original_task_id: ID, outcome: 'created', rerun_task_id: 'r-1', rerun_task: null }], rerun_lifecycle_counts: {},
+      } })
     },
   })
   await mockSocket(page)
   await page.goto(`${baseURL}/tasks/${ID}`)
 
+  // Kanchi could not read one value: the arguments stay the text Celery reported.
   const argsCard = page.getByTestId('run-arguments')
   await expect(argsCard).toContainText('[0] datetime.datetime.fromisoformat(\'2024-01-02T03:04:05+00:00\')')
   await expect(argsCard).toContainText('[1] <Order object at 0x10>')
   await expect(argsCard).not.toContainText('__type__')
 
-  await page.getByRole('button', { name: 'Rerun' }).first().click()
-  const target = page.getByTestId('rerun-target')
-  await expect(target).toContainText('not known')
-  await expect(target).not.toContainText('default')
-  await expect(page.getByTestId('rerun-target-note')).toHaveText(note)
+  await page.getByRole('button', { name: 'Rerun', exact: true }).click()
+  const editor = page.getByTestId('rerun-editor')
+  await expect(editor).toContainText('Fill in what Kanchi could not read')
+  await expect(editor.getByRole('textbox', { name: '[0]' })).toHaveValue('2024-01-02T03:04:05+00:00')
+  await expect(editor.getByRole('button', { name: '1 missing value left' })).toBeDisabled()
+  await editor.getByRole('textbox', { name: '[1], not readable' }).fill('ord_10')
+  await editor.getByRole('button', { name: 'Rerun with these arguments' }).click()
+  // The typed value goes back in the backend's two-key shape.
+  await expect.poll(() => submitted).toEqual([{ items: [{ task_id: ID, decision: 'submit', fingerprint: 'fp-1', args: [args[0], 'ord_10'], kwargs: {} }] }])
+  await expect(page.getByTestId('rerun-line')).toContainText('with the missing values filled in, running.')
 })

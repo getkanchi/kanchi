@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { Activity, ExternalLink, Pause, RotateCcw } from 'lucide-vue-next'
+import { Activity, ExternalLink, Pause } from 'lucide-vue-next'
 import {
   Command,
   CommandEmpty,
@@ -14,8 +14,7 @@ import TaskStatus from '~/components/TaskStatus.vue'
 import KIcon from '~/components/icons/KIcon.vue'
 import { paletteItems } from '~/components/shell/navigation'
 import { useTheme } from '~/composables/useTheme'
-import RerunReviewDrawer from '~/components/tasks/RerunReviewDrawer.vue'
-import { useApiService, type RerunPreflightResponse, type TaskEvent } from '~/services/apiClient'
+import { useApiService, type TaskEvent } from '~/services/apiClient'
 import { describeRequestError } from '~/utils/requestError'
 
 /**
@@ -24,27 +23,20 @@ import { describeRequestError } from '~/utils/requestError'
  * the API client (with the session's auth headers), one debounced request at a
  * time.
  */
-type LookupPurpose = 'open' | 'rerun'
-
 const route = useRoute()
 const router = useRouter()
 const apiService = useApiService()
 const tasksStore = useTasksStore()
-const taskActionsStore = useTaskActionsStore()
 const { eventTypeToStatus } = useTaskStatus()
 const { resolvedTheme, toggleTheme } = useTheme()
 
 const { open } = useCommandPalette()
-const lookupPurpose = ref<LookupPurpose | null>(null)
+const looking = ref(false)
 const lookupInput = ref<HTMLInputElement | null>(null)
 const taskIdQuery = ref('')
 const lookupState = ref<'idle' | 'searching' | 'found' | 'missing' | 'error'>('idle')
 const lookupError = ref('')
 const foundTask = ref<TaskEvent | null>(null)
-
-const rerunTask = ref<TaskEvent | null>(null)
-const rerunDialogOpen = ref(false)
-const rerunPreflight = ref<RerunPreflightResponse | null>(null)
 
 const onDashboard = computed(() => route.path === '/')
 
@@ -54,15 +46,15 @@ function close() {
 }
 
 function resetLookup() {
-  lookupPurpose.value = null
+  looking.value = false
   taskIdQuery.value = ''
   lookupState.value = 'idle'
   lookupError.value = ''
   foundTask.value = null
 }
 
-function startLookup(purpose: LookupPurpose) {
-  lookupPurpose.value = purpose
+function startLookup() {
+  looking.value = true
   taskIdQuery.value = ''
   lookupState.value = 'idle'
   foundTask.value = null
@@ -116,34 +108,16 @@ async function lookupTask(raw: string) {
 const debouncedLookup = useDebounceFn(lookupTask, 250)
 
 watch(taskIdQuery, (value) => {
-  if (!lookupPurpose.value) return
+  if (!looking.value) return
   lookupState.value = value.trim().length >= 3 ? 'searching' : 'idle'
   void debouncedLookup(value)
 })
 
 async function confirmLookup() {
   const task = foundTask.value
-  if (!task || !lookupPurpose.value) return
-  if (lookupPurpose.value === 'open') {
-    close()
-    await router.push(`/tasks/${encodeURIComponent(task.task_id)}`)
-    return
-  }
-  rerunTask.value = task
-  rerunPreflight.value = null
+  if (!task || !looking.value) return
   close()
-  rerunDialogOpen.value = true
-}
-
-async function preflightRerun() {
-  if (!rerunTask.value) return
-  rerunPreflight.value = await taskActionsStore.preflightRerun([rerunTask.value.task_id])
-}
-
-function finishRerun() {
-  rerunDialogOpen.value = false
-  rerunPreflight.value = null
-  rerunTask.value = null
+  await router.push(`/tasks/${encodeURIComponent(task.task_id)}`)
 }
 
 // Opened by ⌘K here, or by the Search button in the sidebar through useCommandPalette.
@@ -163,7 +137,7 @@ function handleKeydown(event: KeyboardEvent) {
   }
   if (!open.value || event.key !== 'Escape') return
   event.preventDefault()
-  if (lookupPurpose.value) {
+  if (looking.value) {
     resetLookup()
   } else {
     close()
@@ -183,8 +157,6 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown)
 })
-
-const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a task' : 'Open a task')
 </script>
 
 <template>
@@ -203,7 +175,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
           data-testid="command-palette"
         >
           <!-- Commands -->
-          <Command v-if="!lookupPurpose">
+          <Command v-if="!looking">
             <CommandInput placeholder="Search pages and actions" />
             <CommandList class="max-h-[330px] p-1.5">
               <CommandEmpty>
@@ -212,17 +184,10 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
               <CommandGroup heading="Tasks">
                 <CommandItem
                   value="open-task"
-                  @select="startLookup('open')"
+                  @select="startLookup"
                 >
                   <ExternalLink />
                   <span>Open task by ID…</span>
-                </CommandItem>
-                <CommandItem
-                  value="rerun-task"
-                  @select="startLookup('rerun')"
-                >
-                  <RotateCcw />
-                  <span>Rerun task by ID…</span>
                 </CommandItem>
                 <CommandItem
                   v-if="onDashboard"
@@ -262,7 +227,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
           >
             <div class="border-b border-line-subtle px-4 pb-2 pt-3">
               <p class="text-sm text-fg-subtle">
-                {{ lookupTitle }} · Esc to go back
+                Open a task · Esc to go back
               </p>
               <input
                 ref="lookupInput"
@@ -314,7 +279,7 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
                   <span class="truncate text-fg">{{ foundTask.task_name || 'Unknown task' }}</span>
                 </span>
                 <span class="mt-0.5 block text-xs text-fg-subtle">
-                  {{ foundTask.hostname || 'No worker recorded' }} · Enter to {{ lookupPurpose === 'rerun' ? 'review the rerun' : 'open' }}
+                  {{ foundTask.hostname || 'No worker recorded' }} · Enter to open
                 </span>
               </button>
             </div>
@@ -323,18 +288,6 @@ const lookupTitle = computed(() => lookupPurpose.value === 'rerun' ? 'Rerun a ta
       </div>
     </Transition>
   </Teleport>
-
-  <RerunReviewDrawer
-    v-model:open="rerunDialogOpen"
-    :task-ids="rerunTask ? [rerunTask.task_id] : []"
-    :tasks="rerunTask ? [rerunTask] : []"
-    :preflight="rerunPreflight"
-    :is-loading="taskActionsStore.isCreating"
-    :is-preflighting="taskActionsStore.isPreflighting"
-    @preflight="preflightRerun"
-    @submitted="finishRerun"
-    @cancel="rerunPreflight = null"
-  />
 </template>
 
 <style scoped>
