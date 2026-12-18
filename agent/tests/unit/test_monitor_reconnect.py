@@ -2,19 +2,17 @@
 
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from monitor import (
-    CeleryEventMonitor,
+    _BROKER_HEARTBEAT_SECONDS,
     _RECONNECT_BASE_DELAY,
     _RECONNECT_MAX_DELAY,
-    _RECONNECT_MULTIPLIER,
+    CeleryEventMonitor,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_monitor(broker_url: str = "redis://localhost/0") -> CeleryEventMonitor:
     """Return a monitor with a fully mocked Celery app."""
@@ -27,6 +25,7 @@ def _make_monitor(broker_url: str = "redis://localhost/0") -> CeleryEventMonitor
 # ---------------------------------------------------------------------------
 # stop() flag
 # ---------------------------------------------------------------------------
+
 
 class TestStopFlag:
     def test_stop_sets_flag(self):
@@ -53,6 +52,7 @@ class TestStopFlag:
 # ---------------------------------------------------------------------------
 # Reconnect on error
 # ---------------------------------------------------------------------------
+
 
 class TestReconnectOnError:
     def test_reconnects_after_broker_error(self):
@@ -97,6 +97,7 @@ class TestReconnectOnError:
 # ---------------------------------------------------------------------------
 # Exponential backoff
 # ---------------------------------------------------------------------------
+
 
 class TestExponentialBackoff:
     def test_backoff_increases_on_repeated_errors(self):
@@ -178,6 +179,7 @@ class TestExponentialBackoff:
 # State reset on reconnect
 # ---------------------------------------------------------------------------
 
+
 class TestStateReset:
     def test_state_is_reset_on_each_reconnect(self):
         """self.state must be a fresh Events.State on every connection attempt."""
@@ -201,7 +203,7 @@ class TestStateReset:
 
         assert len(states_seen) == 3
         # Each attempt should have gotten a distinct State instance
-        assert len(set(id(s) for s in states_seen)) == 3, (
+        assert len({id(s) for s in states_seen}) == 3, (
             "state should be reset to a new object on each reconnect"
         )
 
@@ -209,6 +211,7 @@ class TestStateReset:
 # ---------------------------------------------------------------------------
 # KeyboardInterrupt exits cleanly
 # ---------------------------------------------------------------------------
+
 
 class TestKeyboardInterrupt:
     def test_keyboard_interrupt_exits_without_reconnect(self):
@@ -226,3 +229,64 @@ class TestKeyboardInterrupt:
 
         assert call_count["n"] == 1
         mock_sleep.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Broker heartbeats
+# ---------------------------------------------------------------------------
+
+
+class TestBrokerHeartbeat:
+    def test_event_connection_sets_a_heartbeat(self):
+        monitor = _make_monitor("amqp://guest@localhost//")
+        monitor._run_once()
+
+        kwargs = monitor.app.connection.call_args.kwargs
+        assert kwargs["heartbeat"] == _BROKER_HEARTBEAT_SECONDS > 0
+
+    def test_heartbeats_are_checked_while_events_keep_arriving(self):
+        monitor = _make_monitor("amqp://guest@localhost//")
+        receiver = monitor.app.events.Receiver.return_value
+        connection = MagicMock()
+
+        def capture(**_kwargs):
+            # What kombu's consume loop does: on_consume_ready once, then on_iteration
+            # before every drain_events call, which here never times out.
+            receiver.on_consume_ready(connection, MagicMock(), [])
+            for _ in range(5):
+                receiver.on_iteration()
+
+        receiver.capture.side_effect = capture
+        clock = iter([100.0, 100.2, 101.3, 101.4, 102.5])
+        with patch("monitor.time.monotonic", lambda: next(clock)):
+            monitor._run_once()
+
+        assert connection.heartbeat_check.call_count == 3
+
+
+class TestConsumingState:
+    def test_consuming_only_between_consume_ready_and_disconnect(self):
+        monitor = _make_monitor()
+        receiver = monitor.app.events.Receiver.return_value
+        seen = {}
+
+        def capture(**_kwargs):
+            seen["before_ready"] = monitor.is_consuming()
+            receiver.on_consume_ready(MagicMock(), MagicMock(), [])
+            seen["while_consuming"] = monitor.is_consuming()
+            raise OSError("connection reset")
+
+        receiver.capture.side_effect = capture
+        try:
+            monitor._run_once()
+        except OSError:
+            pass
+
+        assert seen == {"before_ready": False, "while_consuming": True}
+        assert monitor.is_consuming() is False
+
+    def test_every_event_stamps_last_event_at(self):
+        monitor = _make_monitor()
+        assert monitor.last_event_at is None
+        monitor._handle_worker_event({"hostname": "w"}, "worker-heartbeat")
+        assert monitor.last_event_at is not None

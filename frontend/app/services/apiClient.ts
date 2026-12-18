@@ -1,236 +1,133 @@
 /**
- * Centralized API service using auto-generated types
+ * The browser's client for the Kanchi API: the generated client from
+ * src/types/api.ts (`npm run generate:api`) plus authentication headers and a
+ * token refresh on 401. Request and response types are the generated ones;
+ * the few declared here are for endpoints whose response the backend does not
+ * describe in its schema.
  */
+import type { AxiosRequestConfig } from 'axios'
 import { Api } from '../src/types/api'
+import type { ActionResult, ActionTestRequest } from '~/types/workflow'
 import type {
   AppConfigSnapshot,
+  AppSetting,
+  AppSettingUpdate,
+  AuthConfigResponse,
   DataRetentionConfig,
+  EnvironmentCreate,
+  EnvironmentResponse,
+  EnvironmentUpdate,
+  LoginResponse,
+  RerunPreflightResponse,
+  RerunSubmitItem,
+  RetentionCleanupResponse,
+  TaskActionDetail,
+  TaskActionListResponse,
+  TaskActionType,
+  TaskDailyStatsResponse,
+  TaskEvent,
+  TaskListResponse,
+  TaskProgressSnapshot,
+  TaskRegistryResponse,
+  TaskRegistryStats,
+  TaskRegistryUpdate,
+  TaskTimelineResponse,
+  UserInfo,
+  UserSessionResponse,
+  UserSessionUpdate,
+  WorkerInfo,
+} from '../src/types/api'
+import type { HealthData } from '~/stores/health'
+import { useBackendUrls } from '~/composables/useBackendUrls'
+
+export type {
+  AppConfigSnapshot,
+  AppSetting,
+  AppSettingUpdate,
+  AuthConfigResponse,
+  AuthTokens,
+  DataRetentionConfig,
+  EnvironmentCreate,
+  EnvironmentResponse,
+  EnvironmentUpdate,
+  LoginResponse,
+  RerunInputBaseline,
+  RerunInputIssue,
+  RerunKind,
+  RerunPreflightItem,
+  RerunPreflightResponse,
+  RerunQueueSource,
+  RerunReviewState,
+  RerunSubmissionTarget,
+  RerunSubmitDecision,
+  RerunSubmitItem,
   RetentionCleanupResponse,
   RetentionCleanupResult,
   RetentionLastRun,
   RetentionScheduleConfig,
-  TaskStats,
+  StepDefinition,
+  TaskActionDetail,
+  TaskActionItem,
+  TaskActionItemOutcome,
+  TaskActionListResponse,
+  TaskActionStatus,
+  TaskActionSummary,
+  TaskActionType,
+  TaskDailyStatsResponse,
   TaskEvent,
   TaskIssueConfig,
-  WorkerInfo
+  TaskListPagination,
+  TaskListResponse,
+  TaskProgressEvent,
+  TaskProgressSnapshot,
+  TaskRegistryResponse,
+  TaskRegistryStats,
+  TaskRegistryUpdate,
+  TaskTimelineResponse,
+  TimelineBucket,
+  UserInfo,
+  UserSessionResponse,
+  UserSessionUpdate,
+  WorkerInfo,
 } from '../src/types/api'
-import { useBackendUrls } from '~/composables/useBackendUrls'
 
 export type AuthProvider = 'google' | 'github'
-export type TaskEventResponse = TaskEvent & {
-  submitted_rerun_args?: any[] | null
-  submitted_rerun_kwargs?: Record<string, any> | null
-  submitted_rerun_kind?: RerunKind | null
-}
 
-export interface UserInfoDTO {
-  id: string
-  email: string
-  provider: string
-  name?: string | null
-  avatar_url?: string | null
-}
+/** Query of GET /api/events/recent, as the generated client declares it. */
+export type TaskListQuery = NonNullable<Parameters<Api<unknown>['api']['getRecentEventsApiEventsRecentGet']>[0]>
 
-export interface AuthTokensDTO {
-  access_token: string
-  refresh_token: string
-  token_type: string
-  expires_in: number
-  refresh_expires_in: number
-  session_id: string
-}
-
-export interface AuthConfigDTO {
-  auth_enabled: boolean
-  basic_enabled: boolean
-  oauth_providers: string[]
-  allowed_email_patterns: string[]
-}
-
-export interface LoginResponseDTO {
-  user: UserInfoDTO
-  tokens: AuthTokensDTO
-  provider: string
-}
-
-export type AppSettingValueType = 'string' | 'number' | 'boolean' | 'json'
-
-export interface AppSettingDTO {
-  key: string
-  value: any
-  value_type: AppSettingValueType
-  label?: string | null
-  description?: string | null
-  category?: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface AppSettingInput {
-  value: any
-  value_type?: AppSettingValueType
-  label?: string | null
-  description?: string | null
-  category?: string | null
-}
-
-export type TaskIssueConfigDTO = TaskIssueConfig
-export type DataRetentionConfigDTO = DataRetentionConfig
-export type RetentionCleanupResultDTO = RetentionCleanupResult
-export type RetentionCleanupResponseDTO = RetentionCleanupResponse
-export type RetentionScheduleConfigDTO = RetentionScheduleConfig
-export type RetentionLastRunDTO = RetentionLastRun
-export type AppConfigSnapshotDTO = AppConfigSnapshot
-
-export interface TaskStepDefinition {
-  key: string
-  label: string
-  description?: string | null
-  total?: number | null
-  order?: number | null
-}
-
-export interface TaskProgressEventResponse {
+/** POST and DELETE /api/tasks/{task_id}/resolve (no response model in the schema). */
+export interface TaskResolution {
   task_id: string
+  resolved: boolean
+  resolved_by: string | null
+  resolved_at: string | null
+}
+
+/** GET /api/auth/oauth/{provider}/authorize (no response model in the schema). */
+export interface OAuthAuthorization {
+  authorization_url: string
+  state: string
+}
+
+/** GET /api/registry/tasks/{task_name}/trend (the schema says only "an object"). */
+export interface TaskTrendSummary {
   task_name: string
-  progress: number
-  timestamp: string
-  step_key?: string | null
-  message?: string | null
-  meta?: Record<string, any> | null
-  event_type: 'kanchi-task-progress'
+  days: number
+  start_date: string
+  end_date: string
+  total_executions: number
+  total_succeeded: number
+  total_failed: number
+  avg_success_rate: number
+  avg_failure_rate: number
+  avg_runtime?: number | null
 }
 
-export interface TaskStepsEventResponse {
-  task_id: string
-  task_name: string
-  steps: TaskStepDefinition[]
-  timestamp: string
-  event_type: 'kanchi-task-steps'
-}
+/** Path segments go into the URL as they are in the generated client; escape them here. */
+const segment = encodeURIComponent
 
-export interface TaskProgressSnapshotResponse {
-  task_id: string
-  latest?: TaskProgressEventResponse | null
-  steps: TaskStepDefinition[]
-  history: TaskProgressEventResponse[]
-}
-
-export type TaskActionType = 'rerun' | 'resolve' | 'unresolve'
-export type TaskActionStatus = 'running' | 'completed' | 'partial_success' | 'failed'
-export type TaskActionItemOutcome = 'pending' | 'changed' | 'noop' | 'created' | 'skipped_unavailable' | 'user_skipped' | 'blocked_skipped' | 'failed'
-export type RerunReviewState = 'replayable' | 'repairable' | 'blocked'
-export type RerunSubmitDecision = 'submit' | 'user_skip' | 'blocked_skip'
-export type RerunKind = 'replay' | 'edited_override' | 'repaired_override'
-
-export interface RerunInputIssueDTO {
-  path: string
-  reason_code: string
-  message: string
-}
-
-export interface RerunInputBaselineDTO {
-  args: any[]
-  kwargs: Record<string, any>
-  source: string
-  source_version?: string | null
-}
-
-export interface RerunSubmissionTargetDTO {
-  task_name?: string | null
-  queue?: string | null
-  routing_key?: string | null
-  exchange?: string | null
-}
-
-export interface RerunPreflightItemDTO {
-  task_id: string
-  task_name?: string | null
-  ready: boolean
-  review_state: RerunReviewState
-  reason_code?: string | null
-  reason?: string | null
-  task?: TaskEventResponse | null
-  baseline: RerunInputBaselineDTO
-  target: RerunSubmissionTargetDTO
-  required_replacements: RerunInputIssueDTO[]
-  fingerprint?: string | null
-}
-
-export interface RerunPreflightResponseDTO {
-  total: number
-  ready_count: number
-  unavailable_count: number
-  replayable_count: number
-  repairable_count: number
-  blocked_count: number
-  max_selection_size: number
-  items: RerunPreflightItemDTO[]
-}
-
-export interface RerunSubmitItemDTO {
-  task_id: string
-  decision: RerunSubmitDecision
-  fingerprint: string
-  args?: any[] | null
-  kwargs?: Record<string, any> | null
-}
-
-export interface TaskActionItemDTO {
-  id: number
-  action_id: string
-  original_task_id: string
-  original_task_name?: string | null
-  outcome: TaskActionItemOutcome
-  reason_code?: string | null
-  reason?: string | null
-  rerun_task_id?: string | null
-  rerun_task_name?: string | null
-  rerun_task?: TaskEventResponse | null
-  attempted_task_id?: string | null
-  submitted_args?: any[] | null
-  submitted_kwargs?: Record<string, any> | null
-  rerun_kind?: RerunKind | null
-  skip_category?: string | null
-  review_fingerprint?: string | null
-  target_queue?: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface TaskActionSummaryDTO {
-  id: string
-  action_type: TaskActionType
-  status: TaskActionStatus
-  initiated_by_user_id?: string | null
-  initiated_by?: string | null
-  initiated_session_id?: string | null
-  created_at: string
-  started_at?: string | null
-  completed_at?: string | null
-  original_task_ids: string[]
-  selection_size: number
-  item_total: number
-  item_changed: number
-  item_noop: number
-  item_created: number
-  item_skipped: number
-  item_failed: number
-  summary?: Record<string, any>
-}
-
-export interface TaskActionDetailDTO extends TaskActionSummaryDTO {
-  items: TaskActionItemDTO[]
-  rerun_lifecycle_counts: Record<string, number>
-  event_type?: 'kanchi-task-action'
-}
-
-export interface TaskActionListResponseDTO {
-  data: TaskActionSummaryDTO[]
-  max_selection_size: number
-}
-
-class ApiService {
+export class ApiService {
   private api: Api<unknown>
 
   private accessToken: string | null = null
@@ -259,12 +156,15 @@ class ApiService {
     })
 
     this.api.instance.interceptors.response.use(
-      (response) => response,
+      response => response,
       async (error) => {
         const status = error?.response?.status
-        const requestConfig = (error?.config ?? {}) as any
+        const requestConfig = (error?.config ?? {}) as AxiosRequestConfig & { __isRetryRequest?: boolean }
 
-        if (status === 401 && this.onUnauthorized && !requestConfig.__isRetryRequest) {
+        // A refused refresh must not try to refresh again: with a dead refresh token that
+        // would call /api/auth/refresh without end.
+        const isRefresh = String(requestConfig.url ?? '').includes('/api/auth/refresh')
+        if (status === 401 && this.onUnauthorized && !requestConfig.__isRetryRequest && !isRefresh) {
           requestConfig.__isRetryRequest = true
           const refreshed = await this.onUnauthorized()
           if (refreshed) {
@@ -273,7 +173,7 @@ class ApiService {
         }
 
         return Promise.reject(error)
-      }
+      },
     )
   }
 
@@ -300,365 +200,105 @@ class ApiService {
   }
 
   // Configuration endpoints
-  async getAppConfig(): Promise<AppConfigSnapshotDTO> {
-    const response = await this.api.request({
-      path: '/api/config',
-      method: 'GET'
-    })
-    return response.data
+  async getAppConfig(): Promise<AppConfigSnapshot> {
+    return (await this.api.api.getConfigSnapshotApiConfigGet()).data
   }
 
-  async listSettings(): Promise<AppSettingDTO[]> {
-    const response = await this.api.request({
-      path: '/api/config/settings',
-      method: 'GET'
-    })
-    return response.data
+  async listSettings(): Promise<AppSetting[]> {
+    return (await this.api.api.listSettingsApiConfigSettingsGet()).data
   }
 
-  async upsertSetting(key: string, payload: AppSettingInput): Promise<AppSettingDTO> {
-    const response = await this.api.request({
-      path: `/api/config/settings/${encodeURIComponent(key)}`,
-      method: 'PUT',
-      body: payload
-    })
-    return response.data
+  async upsertSetting(key: string, payload: AppSettingUpdate): Promise<AppSetting> {
+    return (await this.api.api.upsertSettingApiConfigSettingsKeyPut(segment(key), payload)).data
   }
 
   async deleteSetting(key: string): Promise<void> {
-    await this.api.request({
-      path: `/api/config/settings/${encodeURIComponent(key)}`,
-      method: 'DELETE'
-    })
+    await this.api.api.deleteSettingApiConfigSettingsKeyDelete(segment(key))
   }
 
-  async getRetentionConfig(): Promise<DataRetentionConfigDTO> {
-    const response = await this.api.request({
-      path: '/api/config/retention',
-      method: 'GET'
-    })
-    return response.data
+  async getRetentionConfig(): Promise<DataRetentionConfig> {
+    return (await this.api.api.getRetentionPolicyApiConfigRetentionGet()).data
   }
 
-  async runRetentionCleanup(dryRun = true): Promise<RetentionCleanupResponseDTO> {
-    const response = await this.api.request({
-      path: `/api/config/retention/cleanup?dry_run=${dryRun ? 'true' : 'false'}`,
-      method: 'POST'
-    })
-    return response.data
+  async runRetentionCleanup(dryRun = true): Promise<RetentionCleanupResponse> {
+    return (await this.api.api.runRetentionCleanupApiConfigRetentionCleanupPost({ dry_run: dryRun })).data
   }
 
-  async getAuthConfig(): Promise<AuthConfigDTO> {
-    const response = await this.api.instance.get<AuthConfigDTO>('/api/auth/config')
-    return response.data
+  // Authentication
+  async getAuthConfig(): Promise<AuthConfigResponse> {
+    return (await this.api.api.fetchAuthConfigApiAuthConfigGet()).data
   }
 
-  async loginWithBasic(username: string, password: string, sessionId?: string): Promise<LoginResponseDTO> {
-    const response = await this.api.instance.post<LoginResponseDTO>('/api/auth/basic/login', {
+  async loginWithBasic(username: string, password: string, sessionId?: string): Promise<LoginResponse> {
+    return (await this.api.api.basicLoginApiAuthBasicLoginPost({
       username,
       password,
       session_id: sessionId,
-    })
-    return response.data
+    })).data
   }
 
-  async refreshAuthToken(refreshToken: string): Promise<LoginResponseDTO> {
-    const response = await this.api.instance.post<LoginResponseDTO>('/api/auth/refresh', {
-      refresh_token: refreshToken,
-    })
-    return response.data
+  async refreshAuthToken(refreshToken: string): Promise<LoginResponse> {
+    return (await this.api.api.refreshTokensApiAuthRefreshPost({ refresh_token: refreshToken })).data
   }
 
   async logout(sessionId?: string): Promise<void> {
-    await this.api.instance.post('/api/auth/logout', {
-      session_id: sessionId,
-    })
+    await this.api.api.logoutApiAuthLogoutPost({ session_id: sessionId })
   }
 
-  async getCurrentUser(): Promise<UserInfoDTO> {
-    const response = await this.api.instance.get<UserInfoDTO>('/api/auth/me')
-    return response.data
+  async getCurrentUser(): Promise<UserInfo> {
+    return (await this.api.api.getCurrentUserApiAuthMeGet()).data
   }
 
   async getOAuthAuthorizationUrl(
     provider: AuthProvider,
-    params?: { redirectTo?: string; sessionId?: string }
-  ): Promise<{ authorization_url: string; state: string }> {
-    const response = await this.api.instance.get<{ authorization_url: string; state: string }>(
-      `/api/auth/oauth/${provider}/authorize`,
-      {
-        params: {
-          redirect_to: params?.redirectTo,
-          session_id: params?.sessionId,
-        },
-      }
+    params?: { redirectTo?: string, sessionId?: string },
+  ): Promise<OAuthAuthorization> {
+    const response = await this.api.api.oauthAuthorizeApiAuthOauthProviderAuthorizeGet(provider, {
+      redirect_to: params?.redirectTo,
+      session_id: params?.sessionId,
+    })
+    return response.data as OAuthAuthorization
+  }
+
+  // Tasks
+  async getRecentEvents(params?: TaskListQuery): Promise<TaskListResponse> {
+    return (await this.api.api.getRecentEventsApiEventsRecentGet(params)).data
+  }
+
+  async getTaskEvents(taskId: string): Promise<TaskEvent[]> {
+    return (await this.api.api.getTaskEventsApiEventsTaskIdGet(segment(taskId))).data
+  }
+
+  async getTaskProgress(taskId: string): Promise<TaskProgressSnapshot> {
+    return (await this.api.api.getTaskProgressApiTasksTaskIdProgressGet(segment(taskId))).data
+  }
+
+  async getActiveTasks(): Promise<TaskEvent[]> {
+    return (await this.api.api.getActiveTasksApiTasksActiveGet()).data
+  }
+
+  async resolveTask(taskId: string, resolvedBy?: string | null): Promise<TaskResolution> {
+    const response = await this.api.api.resolveTaskApiTasksTaskIdResolvePost(
+      segment(taskId),
+      resolvedBy ? { resolved_by: resolvedBy } : null,
     )
-    return response.data
+    return response.data as TaskResolution
   }
 
-  // Task-related endpoints
-  async getTaskStats(): Promise<TaskStats> {
-    // Stats endpoint removed - return empty stats
-    return {
-      total_tasks: 0,
-      succeeded: 0,
-      failed: 0,
-      pending: 0,
-      retried: 0,
-      active: 0
-    } as TaskStats
+  async clearTaskResolution(taskId: string): Promise<TaskResolution> {
+    const response = await this.api.api.clearTaskResolutionApiTasksTaskIdResolveDelete(segment(taskId))
+    return response.data as TaskResolution
   }
 
-  async getRecentEvents(params?: {
-    limit?: number
-    page?: number
-    aggregate?: boolean
-    sort_by?: string | null
-    sort_order?: string
-    search?: string | null
-    filters?: string | null
-    start_time?: string | null
-    end_time?: string | null
-    filter_state?: string | null
-    filter_worker?: string | null
-    filter_task?: string | null
-    filter_queue?: string | null
-  }): Promise<object> {
-    const response = await this.api.api.getRecentEventsApiEventsRecentGet(params)
-    return response.data
+  async getOrphanedTasks(): Promise<TaskEvent[]> {
+    return (await this.api.api.getOrphanedTasksApiTasksOrphanedGet()).data
   }
 
-  async getTaskEvents(taskId: string): Promise<TaskEventResponse[]> {
-    const response = await this.api.api.getTaskEventsApiEventsTaskIdGet(taskId)
-    return response.data
+  async getRecentFailedTasks(params?: { hours?: number, limit?: number, include_retried?: boolean }): Promise<TaskEvent[]> {
+    return (await this.api.api.getRecentFailedTasksApiTasksFailedRecentGet(params)).data
   }
 
-  async getTaskProgress(taskId: string): Promise<TaskProgressSnapshotResponse> {
-    const response = await this.api.request({
-      path: `/api/tasks/${encodeURIComponent(taskId)}/progress`,
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async getActiveTasks(): Promise<TaskEventResponse[]> {
-    const response = await this.api.api.getActiveTasksApiTasksActiveGet()
-    return response.data
-  }
-
-  async retryTask(taskId: string): Promise<any> {
-    const response = await this.rerunTask(taskId)
-    return response
-  }
-
-  async preflightTaskActionRerun(taskIds: string[]): Promise<RerunPreflightResponseDTO> {
-    const response = await this.api.request({
-      path: '/api/task-actions/rerun/preflight',
-      method: 'POST',
-      body: { task_ids: taskIds }
-    })
-    return response.data
-  }
-
-  async submitRerunReview(items: RerunSubmitItemDTO[]): Promise<TaskActionDetailDTO> {
-    const response = await this.api.request({
-      path: '/api/task-actions/rerun',
-      method: 'POST',
-      body: { items }
-    })
-    return response.data
-  }
-
-  async createTaskAction(actionType: TaskActionType, taskIds: string[]): Promise<TaskActionDetailDTO> {
-    const response = await this.api.request({
-      path: '/api/task-actions',
-      method: 'POST',
-      body: {
-        action_type: actionType,
-        task_ids: taskIds
-      }
-    })
-    return response.data
-  }
-
-  async listTaskActions(params?: { limit?: number }): Promise<TaskActionListResponseDTO> {
-    const response = await this.api.request({
-      path: '/api/task-actions',
-      method: 'GET',
-      query: params
-    })
-    return response.data
-  }
-
-  async getTaskAction(actionId: string): Promise<TaskActionDetailDTO> {
-    const response = await this.api.request({
-      path: `/api/task-actions/${encodeURIComponent(actionId)}`,
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async getTaskActionConfig(): Promise<{ max_selection_size: number }> {
-    const response = await this.api.request({
-      path: '/api/task-actions/config',
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async preflightTaskRerun(taskId: string): Promise<RerunPreflightResponseDTO> {
-    const response = await this.api.request({
-      path: `/api/tasks/${encodeURIComponent(taskId)}/rerun/preflight`,
-      method: 'POST'
-    })
-    return response.data
-  }
-
-  async rerunTask(taskId: string): Promise<TaskActionDetailDTO> {
-    const response = await this.api.request({
-      path: `/api/tasks/${encodeURIComponent(taskId)}/rerun`,
-      method: 'POST'
-    })
-    return response.data
-  }
-
-  async resolveTask(taskId: string, resolvedBy?: string | null): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/tasks/${taskId}/resolve`,
-      method: 'POST',
-      body: resolvedBy ? { resolved_by: resolvedBy } : undefined
-    })
-    return response.data
-  }
-
-  async clearTaskResolution(taskId: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/tasks/${taskId}/resolve`,
-      method: 'DELETE'
-    })
-    return response.data
-  }
-
-  async getOrphanedTasks(): Promise<TaskEventResponse[]> {
-    const response = await this.api.api.getOrphanedTasksApiTasksOrphanedGet()
-    return response.data
-  }
-
-  async getRecentFailedTasks(params?: { hours?: number; limit?: number; include_retried?: boolean }): Promise<TaskEventResponse[]> {
-    const response = await this.api.request({
-      path: '/api/tasks/failed/recent',
-      method: 'GET',
-      query: params
-    })
-    return response.data
-  }
-
-  // Worker-related endpoints
-  async getWorkers(): Promise<WorkerInfo[]> {
-    const response = await this.api.api.getWorkersApiWorkersGet()
-    return response.data
-  }
-
-  async getWorker(hostname: string): Promise<WorkerInfo> {
-    const response = await this.api.api.getWorkerApiWorkersHostnameGet(hostname)
-    return response.data
-  }
-
-  async getRecentWorkerEvents(limit = 50): Promise<any> {
-    const response = await this.api.api.getRecentWorkerEventsApiWorkersEventsRecentGet({ limit })
-    return response.data
-  }
-
-  // Health check
-  async healthCheck(): Promise<any> {
-    const response = await this.api.api.healthCheckApiHealthGet()
-    return response.data
-  }
-
-  // Health details check
-  async healthDetailsCheck(): Promise<any> {
-    const response = await this.api.api.healthDetailsApiHealthDetailsGet()
-    return response.data
-  }
-
-  // WebSocket message types
-  async getWebSocketMessageTypes(): Promise<any> {
-    const response = await this.api.api.getWebsocketMessageTypesApiWebsocketMessageTypesGet()
-    return response.data
-  }
-
-  // Registry endpoints
-  async getRegistryTasks(params?: { tag?: string; name?: string }): Promise<any> {
-    const response = await this.api.request({
-      path: '/api/registry/tasks',
-      method: 'GET',
-      query: params
-    })
-    return response.data
-  }
-
-  async getRegistryTask(taskName: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}`,
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async updateRegistryTask(taskName: string, update: any): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}`,
-      method: 'PUT',
-      body: update
-    })
-    return response.data
-  }
-
-  async getRegistryTaskStats(taskName: string, hours: number = 24): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}/stats`,
-      method: 'GET',
-      query: { hours }
-    })
-    return response.data
-  }
-
-  async getRegistryTaskTimeline(taskName: string, hours: number = 24, bucketSizeMinutes: number = 60): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}/timeline`,
-      method: 'GET',
-      query: { hours, bucket_size_minutes: bucketSizeMinutes }
-    })
-    return response.data
-  }
-
-  async getRegistryTaskDailyStats(taskName: string, params?: { start_date?: string; end_date?: string; days?: number }): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}/daily-stats`,
-      method: 'GET',
-      query: params
-    })
-    return response.data
-  }
-
-  async getRegistryTaskTrend(taskName: string, days: number = 7): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/registry/tasks/${encodeURIComponent(taskName)}/trend`,
-      method: 'GET',
-      query: { days }
-    })
-    return response.data
-  }
-
-  async getRegistryTags(): Promise<string[]> {
-    const response = await this.api.request({
-      path: '/api/registry/tags',
-      method: 'GET'
-    })
-    return response.data
-  }
-
-  async getTaskFailures(taskName: string, hours: number = 24, limit: number = 10): Promise<TaskEventResponse[]> {
+  async getTaskFailures(taskName: string, hours: number = 24, limit: number = 10): Promise<TaskEvent[]> {
     const startTime = new Date(Date.now() - hours * 3600000).toISOString()
     const response = await this.getRecentEvents({
       filters: `task:is:${taskName};state:is:FAILED`,
@@ -666,123 +306,137 @@ class ApiService {
       sort_by: 'timestamp',
       sort_order: 'desc',
       limit,
-      aggregate: false
-    })
-    return response.data?.events || response.data || []
-  }
-
-  // Environment endpoints
-  async getEnvironments(): Promise<any[]> {
-    const response = await this.api.request({
-      path: '/api/environments',
-      method: 'GET'
+      aggregate: false,
     })
     return response.data
   }
 
-  async getActiveEnvironment(): Promise<any> {
-    const response = await this.api.request({
-      path: '/api/environments/active',
-      method: 'GET'
+  // Task actions (rerun, resolve, unresolve)
+  async preflightTaskActionRerun(taskIds: string[]): Promise<RerunPreflightResponse> {
+    return (await this.api.api.preflightRerunReviewApiTaskActionsRerunPreflightPost({ task_ids: taskIds })).data
+  }
+
+  async submitRerunReview(items: RerunSubmitItem[]): Promise<TaskActionDetail> {
+    return (await this.api.api.submitRerunReviewApiTaskActionsRerunPost({ items })).data
+  }
+
+  async createTaskAction(actionType: TaskActionType, taskIds: string[]): Promise<TaskActionDetail> {
+    return (await this.api.api.createTaskActionApiTaskActionsPost({ action_type: actionType, task_ids: taskIds })).data
+  }
+
+  async listTaskActions(params?: { limit?: number }): Promise<TaskActionListResponse> {
+    return (await this.api.api.listTaskActionsApiTaskActionsGet(params)).data
+  }
+
+  async getTaskAction(actionId: string): Promise<TaskActionDetail> {
+    return (await this.api.api.getTaskActionApiTaskActionsActionIdGet(segment(actionId))).data
+  }
+
+  async getTaskActionConfig(): Promise<{ max_selection_size: number }> {
+    return (await this.api.api.getTaskActionConfigApiTaskActionsConfigGet()).data
+  }
+
+  /** Rerun one task as it ran, without review (POST /api/tasks/{task_id}/rerun). */
+  async rerunTask(taskId: string): Promise<TaskActionDetail> {
+    return (await this.api.api.rerunSingleTaskApiTasksTaskIdRerunPost(segment(taskId))).data
+  }
+
+  // Workers
+  async getWorkers(): Promise<WorkerInfo[]> {
+    return (await this.api.api.getWorkersApiWorkersGet()).data
+  }
+
+  async getWorker(hostname: string): Promise<WorkerInfo> {
+    return (await this.api.api.getWorkerApiWorkersHostnameGet(segment(hostname))).data
+  }
+
+  // Health (the backend declares no response model; see stores/health.ts)
+  async healthCheck(): Promise<HealthData> {
+    return (await this.api.api.healthCheckApiHealthGet()).data as HealthData
+  }
+
+  async healthDetailsCheck(): Promise<HealthData> {
+    return (await this.api.api.healthDetailsApiHealthDetailsGet()).data as HealthData
+  }
+
+  // Task registry
+  async getRegistryTasks(params?: { tag?: string, name?: string }): Promise<TaskRegistryResponse[]> {
+    return (await this.api.api.listTasksApiRegistryTasksGet(params)).data
+  }
+
+  async getRegistryTask(taskName: string): Promise<TaskRegistryResponse> {
+    return (await this.api.api.getTaskApiRegistryTasksTaskNameGet(segment(taskName))).data
+  }
+
+  async updateRegistryTask(taskName: string, update: TaskRegistryUpdate): Promise<TaskRegistryResponse> {
+    return (await this.api.api.updateTaskApiRegistryTasksTaskNamePut(segment(taskName), update)).data
+  }
+
+  async getRegistryTaskStats(taskName: string, hours: number = 24): Promise<TaskRegistryStats> {
+    return (await this.api.api.getTaskStatsApiRegistryTasksTaskNameStatsGet(segment(taskName), { hours })).data
+  }
+
+  async getRegistryTaskTimeline(taskName: string, hours: number = 24, bucketSizeMinutes: number = 60): Promise<TaskTimelineResponse> {
+    const response = await this.api.api.getTaskTimelineApiRegistryTasksTaskNameTimelineGet(segment(taskName), {
+      hours,
+      bucket_size_minutes: bucketSizeMinutes,
     })
     return response.data
   }
 
-  async getEnvironment(id: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/environments/${id}`,
-      method: 'GET'
-    })
-    return response.data
+  async getRegistryTaskDailyStats(taskName: string, params?: { start_date?: string, end_date?: string, days?: number }): Promise<TaskDailyStatsResponse[]> {
+    return (await this.api.api.getTaskDailyStatsApiRegistryTasksTaskNameDailyStatsGet(segment(taskName), params)).data
   }
 
-  async createEnvironment(data: any): Promise<any> {
-    const response = await this.api.request({
-      path: '/api/environments',
-      method: 'POST',
-      body: data
-    })
-    return response.data
+  async getRegistryTaskTrend(taskName: string, days: number = 7): Promise<TaskTrendSummary> {
+    const response = await this.api.api.getTaskTrendApiRegistryTasksTaskNameTrendGet(segment(taskName), { days })
+    return response.data as TaskTrendSummary
   }
 
-  async updateEnvironment(id: string, data: any): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/environments/${id}`,
-      method: 'PATCH',
-      body: data
-    })
-    return response.data
+  async getRegistryTags(): Promise<string[]> {
+    return (await this.api.api.getAllTagsApiRegistryTagsGet()).data
+  }
+
+  // Environments
+  async getEnvironments(): Promise<EnvironmentResponse[]> {
+    return (await this.api.api.listEnvironmentsApiEnvironmentsGet()).data
+  }
+
+  async createEnvironment(data: EnvironmentCreate): Promise<EnvironmentResponse> {
+    return (await this.api.api.createEnvironmentApiEnvironmentsPost(data)).data
+  }
+
+  async updateEnvironment(id: string, data: EnvironmentUpdate): Promise<EnvironmentResponse> {
+    return (await this.api.api.updateEnvironmentApiEnvironmentsEnvIdPatch(segment(id), data)).data
   }
 
   async deleteEnvironment(id: string): Promise<void> {
-    await this.api.request({
-      path: `/api/environments/${id}`,
-      method: 'DELETE'
-    })
+    await this.api.api.deleteEnvironmentApiEnvironmentsEnvIdDelete(segment(id))
   }
 
-  async activateEnvironment(id: string): Promise<any> {
-    const response = await this.api.request({
-      path: `/api/environments/${id}/activate`,
-      method: 'POST'
-    })
-    return response.data
+  // Sessions (the session ID header is sent explicitly: these run before setAuthContext knows it)
+  async initializeSession(sessionId: string): Promise<UserSessionResponse> {
+    return (await this.api.api.initializeSessionApiSessionsInitPost({ headers: { 'X-Session-Id': sessionId } })).data
   }
 
-  async deactivateAllEnvironments(): Promise<void> {
-    await this.api.request({
-      path: '/api/environments/deactivate-all',
-      method: 'POST'
-    })
+  async getCurrentSession(sessionId: string): Promise<UserSessionResponse> {
+    return (await this.api.api.getCurrentSessionApiSessionsMeGet({ headers: { 'X-Session-Id': sessionId } })).data
   }
 
-  // Session endpoints
-  async initializeSession(sessionId: string): Promise<any> {
-    const response = await this.api.api.initializeSessionApiSessionsInitPost({
-      headers: {
-        'X-Session-Id': sessionId
-      }
-    })
-    return response.data
+  async updateSession(sessionId: string, data: UserSessionUpdate): Promise<UserSessionResponse> {
+    return (await this.api.api.updateCurrentSessionApiSessionsMePatch(data, { headers: { 'X-Session-Id': sessionId } })).data
   }
 
-  async getCurrentSession(sessionId: string): Promise<any> {
-    const response = await this.api.api.getCurrentSessionApiSessionsMeGet({
-      headers: {
-        'X-Session-Id': sessionId
-      }
-    })
-    return response.data
-  }
-
-  async updateSession(sessionId: string, data: any): Promise<any> {
-    const response = await this.api.api.updateCurrentSessionApiSessionsMePatch(data, {
-      headers: {
-        'X-Session-Id': sessionId
-      }
-    })
-    return response.data
-  }
-
-  async setSessionEnvironment(sessionId: string, environmentId: string): Promise<any> {
+  async setSessionEnvironment(sessionId: string, environmentId: string): Promise<UserSessionResponse> {
     const response = await this.api.api.setSessionEnvironmentApiSessionsMeEnvironmentEnvironmentIdPost(
-      environmentId,
-      {
-        headers: {
-          'X-Session-Id': sessionId
-        }
-      }
+      segment(environmentId),
+      { headers: { 'X-Session-Id': sessionId } },
     )
     return response.data
   }
 
-  async clearSessionEnvironment(sessionId: string): Promise<any> {
-    const response = await this.api.api.clearSessionEnvironmentApiSessionsMeEnvironmentDelete({
-      headers: {
-        'X-Session-Id': sessionId
-      }
-    })
-    return response.data
+  async clearSessionEnvironment(sessionId: string): Promise<UserSessionResponse> {
+    return (await this.api.api.clearSessionEnvironmentApiSessionsMeEnvironmentDelete({ headers: { 'X-Session-Id': sessionId } })).data
   }
 
   // Workflow endpoints
@@ -795,7 +449,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -803,7 +457,7 @@ class ApiService {
   async getWorkflowMetadata(): Promise<any> {
     const response = await this.api.request({
       path: '/api/workflows/metadata',
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -811,7 +465,7 @@ class ApiService {
   async getWorkflow(workflowId: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -820,7 +474,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows',
       method: 'POST',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -829,7 +483,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}`,
       method: 'PUT',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -837,7 +491,7 @@ class ApiService {
   async deleteWorkflow(workflowId: string): Promise<void> {
     await this.api.request({
       path: `/api/workflows/${workflowId}`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
   }
 
@@ -848,7 +502,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}/executions`,
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -861,16 +515,26 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/workflows/executions/recent',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
 
-  async testWorkflow(workflowId: string, testContext: any): Promise<any> {
+  async testWorkflow(workflowId: string, testContext: any, runActions = false): Promise<any> {
     const response = await this.api.request({
       path: `/api/workflows/${workflowId}/test`,
       method: 'POST',
-      body: testContext
+      body: testContext,
+      query: runActions ? { run_actions: true } : undefined,
+    })
+    return response.data
+  }
+
+  async testWorkflowAction(data: ActionTestRequest): Promise<ActionResult> {
+    const response = await this.api.request({
+      path: '/api/workflows/actions/test',
+      method: 'POST',
+      body: data,
     })
     return response.data
   }
@@ -883,7 +547,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/action-configs',
       method: 'GET',
-      query: params
+      query: params,
     })
     return response.data
   }
@@ -891,7 +555,7 @@ class ApiService {
   async getActionConfig(configId: string): Promise<any> {
     const response = await this.api.request({
       path: `/api/action-configs/${configId}`,
-      method: 'GET'
+      method: 'GET',
     })
     return response.data
   }
@@ -900,7 +564,7 @@ class ApiService {
     const response = await this.api.request({
       path: '/api/action-configs',
       method: 'POST',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -909,7 +573,7 @@ class ApiService {
     const response = await this.api.request({
       path: `/api/action-configs/${configId}`,
       method: 'PUT',
-      body: data
+      body: data,
     })
     return response.data
   }
@@ -917,10 +581,9 @@ class ApiService {
   async deleteActionConfig(configId: string): Promise<void> {
     await this.api.request({
       path: `/api/action-configs/${configId}`,
-      method: 'DELETE'
+      method: 'DELETE',
     })
   }
-
 }
 
 let apiService: ApiService | null = null
@@ -932,31 +595,3 @@ export function useApiService(): ApiService {
   }
   return apiService
 }
-
-export type {
-  TaskStats,
-  TaskEventResponse,
-  WorkerInfo,
-  AppConfigSnapshotDTO,
-  AppSettingDTO,
-  AppSettingInput,
-  TaskIssueConfigDTO,
-  DataRetentionConfigDTO,
-  RetentionCleanupResponseDTO,
-  RetentionScheduleConfigDTO,
-  RetentionLastRunDTO
-}
-
-// Re-export session types from auto-generated API
-export type { UserSessionResponse, UserSessionUpdate } from '../src/types/api'
-
-// Re-export registry types
-export type {
-  TaskRegistryResponse,
-  TaskRegistryUpdate,
-  TaskRegistryStats,
-  TaskDailyStatsResponse,
-  TaskTimelineResponse,
-  TaskTrendSummary,
-  TimelineBucket
-} from '~/types/taskRegistry'

@@ -31,42 +31,42 @@ export const useFilterParser = () => {
       label: 'State',
       description: 'Filter by task state',
       operators: ['is', 'not', 'in', 'not_in'],
-      suggestValues: () => getAllStatuses()
+      suggestValues: () => getAllStatuses(),
     },
     {
       value: 'worker',
       label: 'Worker',
       description: 'Filter by worker hostname',
-      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in']
+      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in'],
     },
     {
       value: 'task',
       label: 'Task',
       description: 'Filter by task name',
-      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in']
+      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in'],
     },
     {
       value: 'queue',
       label: 'Queue',
       description: 'Filter by queue/routing key',
-      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in']
+      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in'],
     },
     {
       value: 'id',
       label: 'Task ID',
       description: 'Filter by task UUID',
-      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in']
-    }
+      operators: ['is', 'not', 'contains', 'starts', 'in', 'not_in'],
+    },
   ]
 
   // Operator labels and descriptions
-  const operatorLabels: Record<FilterOperator, { label: string; description: string }> = {
+  const operatorLabels: Record<FilterOperator, { label: string, description: string }> = {
     is: { label: 'is', description: 'Exact match' },
     not: { label: 'is not', description: 'Not equal to' },
     in: { label: 'is one of', description: 'Matches any of the values' },
     not_in: { label: 'is not one of', description: 'Does not match any of the values' },
     contains: { label: 'contains', description: 'Contains substring' },
-    starts: { label: 'starts with', description: 'Starts with' }
+    starts: { label: 'starts with', description: 'Starts with' },
   }
 
   /**
@@ -79,7 +79,7 @@ export const useFilterParser = () => {
     const segments = filterStr.split(':')
     if (segments.length < 2) return null
 
-    const field = segments[0].trim().toLowerCase()
+    const field = segments[0]!.trim().toLowerCase()
 
     let operator: string
     let valueStr: string
@@ -87,10 +87,10 @@ export const useFilterParser = () => {
     if (segments.length === 2) {
       // Format: field:value (default to 'is' operator)
       operator = 'is'
-      valueStr = segments[1].trim()
+      valueStr = segments[1]!.trim()
     } else {
       // Format: field:operator:value
-      operator = segments[1].trim().toLowerCase()
+      operator = segments[1]!.trim().toLowerCase()
       valueStr = segments.slice(2).join(':').trim()
     }
 
@@ -205,6 +205,6 @@ export const useFilterParser = () => {
     getOperatorsForField,
     getSuggestionsForField,
     formatOperator,
-    isUUID
+    isUUID,
   }
 }

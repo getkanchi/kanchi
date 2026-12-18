@@ -1,30 +1,26 @@
 import logging
 from datetime import datetime
-from typing import List
+from typing import Any
 
-from sqlalchemy import and_, func
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from database import TaskEventDB
-from models import TaskEvent
 from constants import NON_TERMINAL_EVENT_TYPES, EventType
+from database import TaskEventDB, TaskLatestDB
+from models import TaskEvent
+from services.daily_stats_service import DailyStatsService
 
 logger = logging.getLogger(__name__)
 
 
 class OrphanDetectionService:
-
     def __init__(self, session: Session):
         self.session = session
 
     def find_and_mark_orphaned_tasks(
-        self,
-        hostname: str,
-        orphaned_at: datetime,
-        grace_period_seconds: int = 2
-    ) -> List[TaskEventDB]:
-        latest_events_subquery = self._build_latest_events_subquery(hostname)
-        orphaned_tasks = self._find_non_terminal_tasks(latest_events_subquery)
+        self, hostname: str, orphaned_at: datetime, grace_period_seconds: int = 2
+    ) -> list[TaskLatestDB]:
+        orphaned_tasks = self._find_unfinished_tasks(hostname)
 
         if orphaned_tasks:
             self._mark_tasks_as_orphaned(orphaned_tasks, orphaned_at, grace_period_seconds)
@@ -33,40 +29,37 @@ class OrphanDetectionService:
 
         return orphaned_tasks
 
-    def _build_latest_events_subquery(self, hostname: str):
-        return self.session.query(
-            TaskEventDB.task_id,
-            func.max(TaskEventDB.timestamp).label('max_timestamp')
-        ).filter(
-            TaskEventDB.hostname == hostname
-        ).group_by(TaskEventDB.task_id).subquery()
+    def _find_unfinished_tasks(self, hostname: str) -> list[TaskLatestDB]:
+        """Tasks whose latest event is a non-terminal one from ``hostname``.
 
-    def _find_non_terminal_tasks(self, latest_events_subquery) -> List[TaskEventDB]:
+        Reads the task_latest snapshot (one row per task) filtered to non-terminal event
+        types, so the cost follows the number of unfinished tasks, not the host's whole
+        event history.
+        """
         non_terminal_values = [et.value for et in NON_TERMINAL_EVENT_TYPES]
-        return self.session.query(TaskEventDB).join(
-            latest_events_subquery,
-            and_(
-                TaskEventDB.task_id == latest_events_subquery.c.task_id,
-                TaskEventDB.timestamp == latest_events_subquery.c.max_timestamp,
-                TaskEventDB.event_type.in_(non_terminal_values),
-                TaskEventDB.is_orphan.is_(False)
+        return (
+            self.session.query(TaskLatestDB)
+            .filter(
+                TaskLatestDB.event_type.in_(non_terminal_values),
+                TaskLatestDB.hostname == hostname,
+                or_(TaskLatestDB.is_orphan.is_(False), TaskLatestDB.is_orphan.is_(None)),
             )
-        ).all()
+            .all()
+        )
 
     def _mark_tasks_as_orphaned(
-        self,
-        orphaned_tasks: List[TaskEventDB],
-        orphaned_at: datetime,
-        grace_period_seconds: int
+        self, orphaned_tasks: list[TaskLatestDB], orphaned_at: datetime, grace_period_seconds: int
     ):
         task_ids = [task.task_id for task in orphaned_tasks]
+        values: dict[Any, Any] = {"is_orphan": True, "orphaned_at": orphaned_at}
 
-        self.session.query(TaskEventDB).filter(
-            TaskEventDB.task_id.in_(task_ids)
-        ).update({
-            'is_orphan': True,
-            'orphaned_at': orphaned_at
-        }, synchronize_session=False)
+        self.session.query(TaskEventDB).filter(TaskEventDB.task_id.in_(task_ids)).update(
+            values, synchronize_session=False
+        )
+        # The task list, its state filter and the retention rules read task_latest.
+        self.session.query(TaskLatestDB).filter(TaskLatestDB.task_id.in_(task_ids)).update(
+            values, synchronize_session=False
+        )
 
         self.session.commit()
 
@@ -75,11 +68,18 @@ class OrphanDetectionService:
             f"(grace period: {grace_period_seconds}s)"
         )
 
+        try:
+            stats_service = DailyStatsService(self.session)
+            for task in orphaned_tasks:
+                stats_service.record_orphaned(task.task_name, orphaned_at)
+            self.session.commit()
+        except Exception as exc:  # pylint: disable=broad-except
+            self.session.rollback()
+            logger.error("Failed to count orphaned tasks in daily stats: %s", exc)
+
     def create_orphan_events(
-        self,
-        orphaned_tasks: List[TaskEventDB],
-        orphaned_at: datetime
-    ) -> List[TaskEvent]:
+        self, orphaned_tasks: list[TaskLatestDB], orphaned_at: datetime
+    ) -> list[TaskEvent]:
         """
         Create orphan event objects from orphaned tasks.
 
@@ -101,7 +101,9 @@ class OrphanDetectionService:
                 timestamp=orphaned_at,
                 routing_key=task.routing_key,
                 args=task.args,
-                kwargs=task.kwargs
+                kwargs=task.kwargs,
+                is_orphan=True,
+                orphaned_at=orphaned_at,
             )
             orphan_events.append(orphan_event)
 
@@ -109,10 +111,10 @@ class OrphanDetectionService:
 
     def broadcast_orphan_events(
         self,
-        orphaned_tasks: List[TaskEventDB],
+        orphaned_tasks: list[TaskLatestDB],
         orphaned_at: datetime,
         connection_manager,
-        workflow_engine
+        workflow_engine,
     ):
         """
         Broadcast orphan events to WebSocket clients and dispatch them to workflows.

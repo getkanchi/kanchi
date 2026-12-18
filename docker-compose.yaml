@@ -6,6 +6,8 @@ services:
       context: .
       dockerfile: Dockerfile
     image: kanchi:latest
+    # Published on every interface of this machine. Kanchi has no authentication unless you
+    # turn it on: set AUTH_ENABLED=true before other machines can reach these ports.
     ports:
       - "8765:8765"
       - "3000:8765"
@@ -37,9 +39,12 @@ services:
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       ALLOWED_EMAIL_PATTERNS: ${ALLOWED_EMAIL_PATTERNS:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8765,http://localhost:3000}
+      # Add your public host name here when you expose Kanchi.
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
-      SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-change-me}
-      TOKEN_SECRET_KEY: ${TOKEN_SECRET_KEY:-change-me}
+      # Empty means a random secret per start, which signs everyone out on restart.
+      # Generate them with: openssl rand -hex 32
+      SESSION_SECRET_KEY: ${SESSION_SECRET_KEY:-}
+      TOKEN_SECRET_KEY: ${TOKEN_SECRET_KEY:-}
       OAUTH_REDIRECT_BASE_URL: ${OAUTH_REDIRECT_BASE_URL:-http://localhost:8765}
     volumes:
       - kanchi_data:/data

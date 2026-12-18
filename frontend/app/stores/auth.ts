@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { useApiService, type AuthConfigDTO, type LoginResponseDTO, type UserInfoDTO } from '~/services/apiClient'
+import { useApiService, type AuthConfigResponse, type LoginResponse, type UserInfo } from '~/services/apiClient'
 import { useSessionStore } from './session'
 
 const ACCESS_TOKEN_KEY = 'kanchi_access_token'
@@ -11,11 +11,11 @@ export const useAuthStore = defineStore('auth', () => {
   const apiService = useApiService()
   const sessionStore = useSessionStore()
 
-  const config = ref<AuthConfigDTO | null>(null)
+  const config = ref<AuthConfigResponse | null>(null)
   const configLoading = ref(false)
   const configError = ref<string | null>(null)
 
-  const user = ref<UserInfoDTO | null>(null)
+  const user = ref<UserInfo | null>(null)
   const accessToken = ref<string | null>(null)
   const refreshToken = ref<string | null>(null)
   const sessionId = ref<string | null>(null)
@@ -49,7 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function persistTokens() {
-    if (!process.client) return
+    if (!import.meta.client) return
     if (accessToken.value) {
       localStorage.setItem(ACCESS_TOKEN_KEY, accessToken.value)
     } else {
@@ -73,13 +73,13 @@ export const useAuthStore = defineStore('auth', () => {
     apiService.setAuthContext(null, null)
     apiService.registerUnauthorizedHandler(null)
 
-    if (persist && process.client) {
+    if (persist && import.meta.client) {
       localStorage.removeItem(ACCESS_TOKEN_KEY)
       localStorage.removeItem(REFRESH_TOKEN_KEY)
     }
   }
 
-  async function applyLoginResponse(payload: LoginResponseDTO, options: { persistSession?: boolean } = {}) {
+  async function applyLoginResponse(payload: LoginResponse, options: { persistSession?: boolean } = {}) {
     user.value = payload.user
     accessToken.value = payload.tokens.access_token
     refreshToken.value = payload.tokens.refresh_token
@@ -112,7 +112,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       let storedSessionId: string | null = null
 
-      if (process.client) {
+      if (import.meta.client) {
         accessToken.value = localStorage.getItem(ACCESS_TOKEN_KEY)
         refreshToken.value = localStorage.getItem(REFRESH_TOKEN_KEY)
         storedSessionId = localStorage.getItem(SESSION_ID_KEY)
@@ -208,7 +208,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function handleOAuthLogin(response: LoginResponseDTO) {
+  async function handleOAuthLogin(response: LoginResponse) {
     if (!authEnabled.value) {
       console.warn('[Auth] Received OAuth response while auth disabled')
       return

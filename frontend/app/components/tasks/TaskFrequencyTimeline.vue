@@ -61,11 +61,17 @@
                   <StatusDot status="success" />
                   <span class="text-text-secondary">{{ bucket.succeeded }} succeeded</span>
                 </div>
-                <div v-if="bucket.failed > 0" class="flex items-center gap-2">
+                <div
+                  v-if="bucket.failed > 0"
+                  class="flex items-center gap-2"
+                >
                   <StatusDot status="error" />
                   <span class="text-text-secondary">{{ bucket.failed }} failed</span>
                 </div>
-                <div v-if="bucket.retried > 0" class="flex items-center gap-2">
+                <div
+                  v-if="bucket.retried > 0"
+                  class="flex items-center gap-2"
+                >
                   <StatusDot status="warning" />
                   <span class="text-text-secondary">{{ bucket.retried }} retried</span>
                 </div>

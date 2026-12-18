@@ -1,31 +1,31 @@
 <script setup lang="ts">
-import { computed } from "vue"
-import type { CheckboxRootProps } from "reka-ui"
-import type { HTMLAttributes } from "vue"
-import { reactiveOmit } from "@vueuse/core"
-import { Check, Minus } from "lucide-vue-next"
-import { CheckboxIndicator, CheckboxRoot, useForwardProps } from "reka-ui"
-import { cn } from "@/lib/utils"
+import { computed } from 'vue'
+import type { CheckboxRootProps } from 'reka-ui'
+import type { HTMLAttributes } from 'vue'
+import { reactiveOmit } from '@vueuse/core'
+import { Check, Minus } from 'lucide-vue-next'
+import { CheckboxIndicator, CheckboxRoot, useForwardProps } from 'reka-ui'
+import { cn } from '@/lib/utils'
 
-type CheckedState = boolean | "indeterminate"
+type CheckedState = boolean | 'indeterminate'
 
 const props = defineProps<CheckboxRootProps & {
-  class?: HTMLAttributes["class"]
+  class?: HTMLAttributes['class']
   checked?: CheckedState | null
 }>()
 
 const emits = defineEmits<{
-  "update:modelValue": [value: CheckedState]
-  "update:checked": [value: CheckedState]
+  'update:modelValue': [value: CheckedState]
+  'update:checked': [value: CheckedState]
 }>()
 
-const delegatedProps = reactiveOmit(props, "class", "checked", "modelValue")
+const delegatedProps = reactiveOmit(props, 'class', 'checked', 'modelValue')
 const forwarded = useForwardProps(delegatedProps)
 const checkedState = computed(() => props.checked ?? props.modelValue ?? false)
 
 function handleUpdate(value: CheckedState) {
-  emits("update:modelValue", value)
-  emits("update:checked", value)
+  emits('update:modelValue', value)
+  emits('update:checked', value)
 }
 </script>
 
@@ -40,8 +40,14 @@ function handleUpdate(value: CheckedState) {
     @update:model-value="handleUpdate"
   >
     <CheckboxIndicator class="flex h-full w-full items-center justify-center text-current">
-      <Minus v-if="checkedState === 'indeterminate'" class="h-3 w-3" />
-      <Check v-else class="h-3 w-3" />
+      <Minus
+        v-if="checkedState === 'indeterminate'"
+        class="h-3 w-3"
+      />
+      <Check
+        v-else
+        class="h-3 w-3"
+      />
     </CheckboxIndicator>
   </CheckboxRoot>
 </template>

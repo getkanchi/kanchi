@@ -43,7 +43,10 @@
           :key="index"
           class="text-text-primary"
         >
-          {{ value }}<span v-if="index < filter.values.length - 1" class="text-text-muted">,</span>
+          {{ value }}<span
+            v-if="index < filter.values.length - 1"
+            class="text-text-muted"
+          >,</span>
         </span>
       </template>
     </div>
@@ -53,8 +56,8 @@
       :icon="X"
       size="xs"
       variant="ghost"
-      @click.stop="$emit('remove')"
       class="hover:bg-status-error/10 hover:text-status-error"
+      @click.stop="$emit('remove')"
     />
   </div>
 </template>

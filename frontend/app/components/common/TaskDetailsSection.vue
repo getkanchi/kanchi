@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { Badge } from '@/components/ui/badge'
+import type { BadgeVariants } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import TimeDisplay from '~/components/TimeDisplay.vue'
 import CopyButton from '~/components/CopyButton.vue'
 import PythonValueViewer from '~/components/PythonValueViewer.vue'
 import { Hash, Database, Cpu, AlertTriangle } from 'lucide-vue-next'
 
-const props = defineProps<{
+defineProps<{
   taskName: string
   statusLabel: string
-  statusVariant: string
+  statusVariant: BadgeVariants['variant']
   startedTimestamp?: string | null
   runtimeLabel?: string | null
   retryLabel?: string | number | null
@@ -113,7 +114,6 @@ const formatResult = (result: unknown): string => {
             </template>
           </div>
         </div>
-
       </CardContent>
     </Card>
 
@@ -129,7 +129,7 @@ const formatResult = (result: unknown): string => {
             />
           </CardContent>
         </Card>
-        
+
         <Card class="w-full bg-background-surface/90 border border-border rounded-lg shadow-sm mb-4">
           <CardContent class="p-3 md:p-4 space-y-3">
             <PythonValueViewer
@@ -147,7 +147,9 @@ const formatResult = (result: unknown): string => {
         class="p-4 border border-status-success-border rounded-md bg-background-surface"
       >
         <div class="flex items-center justify-between mb-3">
-          <h4 class="text-sm font-medium text-status-success">Result:</h4>
+          <h4 class="text-sm font-medium text-status-success">
+            Result:
+          </h4>
           <CopyButton
             :text="formatResult(result)"
             :copy-key="`result-${taskId}`"
@@ -165,7 +167,9 @@ const formatResult = (result: unknown): string => {
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-1.5">
             <AlertTriangle class="h-3.5 w-3.5 text-status-error" />
-            <h4 class="text-sm font-medium text-status-error">Error Traceback:</h4>
+            <h4 class="text-sm font-medium text-status-error">
+              Error Traceback:
+            </h4>
           </div>
           <CopyButton
             :text="traceback"

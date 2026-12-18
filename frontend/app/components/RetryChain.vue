@@ -1,6 +1,8 @@
 <template>
   <div class="space-y-3">
-    <h4 class="text-sm font-medium text-gray-300 mb-1">Retry Chain</h4>
+    <h4 class="text-sm font-medium text-gray-300 mb-1">
+      Retry Chain
+    </h4>
 
     <!-- Compact Status Pills Chain -->
     <div class="flex items-center gap-1 flex-wrap text-xs font-mono">
@@ -31,11 +33,17 @@
           :label="getCurrentTaskLabel()"
           :is-current="!currentTask.has_retries"
         />
-        <ArrowRight v-if="retries.length > 0" class="h-3 w-3 text-gray-600" />
+        <ArrowRight
+          v-if="retries.length > 0"
+          class="h-3 w-3 text-gray-600"
+        />
       </div>
 
       <!-- Subsequent Retries -->
-      <template v-for="(retry, index) in retries" :key="retry.task_id">
+      <template
+        v-for="(retry, index) in retries"
+        :key="retry.task_id"
+      >
         <StatusPill
           :status="retry.status"
           :task-id="retry.task_id"
@@ -43,13 +51,22 @@
           :label="`Retry ${retry.retry_number || index + 2}`"
           :is-current="index === retries.length - 1"
         />
-        <ArrowRight v-if="index < retries.length - 1" class="h-3 w-3 text-gray-600" />
+        <ArrowRight
+          v-if="index < retries.length - 1"
+          class="h-3 w-3 text-gray-600"
+        />
       </template>
     </div>
-    
+
     <!-- Legacy details (optional, can be removed later) -->
-    <div v-if="showDetails" class="space-y-2 text-sm mt-3 pt-3 border-t border-border">
-      <div v-if="parentTask" class="flex items-center gap-2 text-gray-400">
+    <div
+      v-if="showDetails"
+      class="space-y-2 text-sm mt-3 pt-3 border-t border-border"
+    >
+      <div
+        v-if="parentTask"
+        class="flex items-center gap-2 text-gray-400"
+      >
         <ArrowUp class="h-3 w-3" />
         <span>Parent:</span>
         <UuidDisplay
@@ -59,8 +76,11 @@
           :truncate-length="12"
         />
       </div>
-      
-      <div v-if="retries.length > 0" class="space-y-1">
+
+      <div
+        v-if="retries.length > 0"
+        class="space-y-1"
+      >
         <div class="flex items-center gap-2 text-gray-400 mb-1">
           <ArrowDown class="h-3 w-3" />
           <span>{{ retries.length }} Retries</span>
@@ -71,10 +91,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { RefreshCw, ArrowRight, ArrowUp, ArrowDown } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { ArrowRight, ArrowUp, ArrowDown } from 'lucide-vue-next'
 import StatusPill from './StatusPill.vue'
-import CopyButton from './CopyButton.vue'
 import UuidDisplay from './UuidDisplay.vue'
 
 interface Task {

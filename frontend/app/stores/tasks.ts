@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useApiService } from '../services/apiClient'
+import { describeRequestError, type RequestErrorInfo } from '~/utils/requestError'
 import type {
-  TaskStats,
-  TaskEventResponse,
-  TaskProgressSnapshotResponse,
-  TaskProgressEventResponse,
-  TaskStepsEventResponse,
+  TaskEvent,
+  TaskListPagination,
+  TaskProgressSnapshot,
+  TaskProgressEvent,
 } from '../services/apiClient'
+import type { TaskStepsEvent } from '~/types/live'
 
 export interface TaskFilters {
   search?: string | null
@@ -27,42 +28,65 @@ export interface PaginationParams {
   sort_order: string
 }
 
-export interface PaginationInfo {
-  page: number
-  limit: number
-  total: number
-  total_pages: number
-  has_next: boolean
-  has_prev: boolean
+export type PaginationInfo = TaskListPagination
+
+/**
+ * How long after a live event for a task the table does not show the store
+ * waits before asking the backend for the total. The WebSocket may coalesce a
+ * task's events into its latest one, so whether a task is new cannot be told
+ * from the events; the count always comes from the API, at most this often.
+ */
+export const COUNT_REFRESH_DELAY_MS = 1_500
+
+/** The last event of each task, in the order those last events arrived. */
+function latestPerTask(events: TaskEvent[]): TaskEvent[] {
+  const latest = new Map<string, TaskEvent>()
+  for (const event of events) {
+    latest.delete(event.task_id)
+    latest.set(event.task_id, event)
+  }
+  return [...latest.values()]
 }
 
 export const useTasksStore = defineStore('tasks', () => {
   const apiService = useApiService()
 
-  const stats = ref<TaskStats | null>(null)
-  const events = ref<TaskEventResponse[]>([])
-  const activeTasks = ref<TaskEventResponse[]>([])
-  const progressSnapshots = ref<Record<string, TaskProgressSnapshotResponse>>({})
+  const events = ref<TaskEvent[]>([])
+  const progressSnapshots = ref<Record<string, TaskProgressSnapshot>>({})
   const pagination = ref<PaginationInfo>({
     page: 0,
     limit: 10,
     total: 0,
     total_pages: 0,
     has_next: false,
-    has_prev: false
+    has_prev: false,
   })
 
   const isLoading = ref(false)
   const error = ref<string | null>(null)
+  /** Why the last fetch of the table failed; null after a successful fetch. */
+  const listError = ref<RequestErrorInfo | null>(null)
+  /** When the table data last came from the backend; null until the first success. */
+  const loadedAt = ref<Date | null>(null)
   const isLiveMode = ref(false)
 
   const lastRefreshTime = ref<Date | null>(null)
+
+  /** The total of the last full fetch, and the newest total the backend reported since. */
+  const loadedTotal = ref(0)
+  const latestTotal = ref(0)
+  /**
+   * Tasks added since the table was loaded that it does not show, because it
+   * is on a later page, sorted by something other than newest first, or
+   * paused. The table offers "N new, refresh" for them.
+   */
+  const pendingNewCount = computed(() => (showsLiveInserts() ? 0 : Math.max(0, latestTotal.value - loadedTotal.value)))
 
   const filters = ref<TaskFilters>({})
   const paginationParams = ref<PaginationParams>({
     page: 0,
     limit: 10,
-    sort_order: 'desc'
+    sort_order: 'desc',
   })
 
   const hasNextPage = computed(() => pagination.value.has_next)
@@ -72,23 +96,21 @@ export const useTasksStore = defineStore('tasks', () => {
 
   const paginatedEvents = computed(() => events.value)
 
-  async function fetchStats() {
-    try {
-      isLoading.value = true
-      error.value = null
-      stats.value = await apiService.getTaskStats()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch stats'
-      throw err
-    } finally {
-      isLoading.value = false
+  let recentEventsRequest = 0
+  let countRequest = 0
+  let countTimer: ReturnType<typeof setTimeout> | null = null
+
+  function cancelCountRefresh() {
+    countRequest++
+    if (countTimer !== null) {
+      clearTimeout(countTimer)
+      countTimer = null
     }
   }
 
-  let recentEventsRequest = 0
-
   async function fetchRecentEvents(silent = false) {
     const request = ++recentEventsRequest
+    cancelCountRefresh()
     try {
       isLoading.value = !silent
       error.value = null
@@ -96,23 +118,23 @@ export const useTasksStore = defineStore('tasks', () => {
       const params = {
         ...paginationParams.value,
         ...filters.value,
-        aggregate: true
+        aggregate: true,
       }
 
       const response = await apiService.getRecentEvents(params)
       if (request !== recentEventsRequest) return
 
-      const data = response as any
-      if (data.data && Array.isArray(data.data)) {
-        events.value = data.data
-      }
-      if (data.pagination) {
-        pagination.value = data.pagination
-      }
-      
+      events.value = response.data
+      pagination.value = response.pagination
+      loadedTotal.value = response.pagination.total
+      latestTotal.value = response.pagination.total
+
       lastRefreshTime.value = new Date()
+      loadedAt.value = lastRefreshTime.value
+      listError.value = null
     } catch (err) {
       if (request !== recentEventsRequest) return
+      listError.value = describeRequestError(err)
       error.value = err instanceof Error ? err.message : 'Failed to fetch recent events'
       if (!silent) throw err
     } finally {
@@ -122,36 +144,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  async function fetchActiveTasks() {
-    try {
-      isLoading.value = true
-      error.value = null
-      activeTasks.value = await apiService.getActiveTasks()
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch active tasks'
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  async function rerunTask(taskId: string) {
-    try {
-      error.value = null
-      const result = await apiService.rerunTask(taskId)
-      await fetchRecentEvents()
-      return result
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to rerun task'
-      throw err
-    }
-  }
-
-  async function retryTask(taskId: string) {
-    return rerunTask(taskId)
-  }
-
-  async function getTaskEvents(taskId: string): Promise<TaskEventResponse[]> {
+  async function getTaskEvents(taskId: string): Promise<TaskEvent[]> {
     try {
       error.value = null
       return await apiService.getTaskEvents(taskId)
@@ -161,7 +154,7 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  async function getTaskProgress(taskId: string): Promise<TaskProgressSnapshotResponse> {
+  async function getTaskProgress(taskId: string): Promise<TaskProgressSnapshot> {
     try {
       error.value = null
       const snapshot = await apiService.getTaskProgress(taskId)
@@ -176,14 +169,14 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function getProgressSnapshot(taskId: string): TaskProgressSnapshotResponse | undefined {
+  function getProgressSnapshot(taskId: string): TaskProgressSnapshot | undefined {
     return progressSnapshots.value[taskId]
   }
 
   function setPage(page: number) {
     const maxPage = Math.max(0, (pagination.value.total_pages || 1) - 1)
     const validPage = Math.max(0, Math.min(page, maxPage))
-    
+
     paginationParams.value.page = validPage
     fetchRecentEvents()
   }
@@ -249,106 +242,161 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
-  function handleLiveEvent(event: TaskEventResponse) {
-    if (!isLiveMode.value) return
+  /** True when the table shows newest first, so a live row belongs at the top. */
+  function showsNewestFirst() {
+    const { sort_by, sort_order } = paginationParams.value
+    return (!sort_by || sort_by === 'timestamp') && sort_order === 'desc'
+  }
 
-    const environmentStore = useEnvironmentStore()
-    const { matchesEnvironment } = useEnvironmentMatcher()
-
-    if (!matchesEnvironment(event, environmentStore.activeEnvironment)) {
-      return
+  /** Pause the table, or make it follow live events again from the newest page. */
+  function toggleLiveMode() {
+    const following = !isLiveMode.value
+    setLiveMode(following)
+    if (following) {
+      setPage(0)
+    } else {
+      fetchRecentEvents().catch(() => {
+        // Recorded in listError and shown on the table.
+      })
     }
+  }
+
+  /** The table follows live events at the top: page 0, newest first, not paused. */
+  function showsLiveInserts() {
+    return isLiveMode.value && paginationParams.value.page === 0 && showsNewestFirst()
+  }
+
+  /**
+   * Ask the backend how many tasks match the table now. On a live table the
+   * total follows it; otherwise the difference to the loaded total is the
+   * "N new" count.
+   */
+  async function refreshCount() {
+    const request = ++countRequest
+    countTimer = null
+    try {
+      const response = await apiService.getRecentEvents({
+        ...filters.value,
+        sort_by: paginationParams.value.sort_by,
+        sort_order: paginationParams.value.sort_order,
+        page: 0,
+        limit: 1,
+        aggregate: true,
+      })
+      if (request !== countRequest) return
+      const total = response.pagination.total
+      latestTotal.value = total
+      if (showsLiveInserts()) {
+        const limit = paginationParams.value.limit
+        pagination.value = {
+          ...pagination.value,
+          total,
+          total_pages: Math.ceil(total / limit),
+          has_next: total > limit,
+        }
+      }
+    } catch {
+      // Only the count is stale; the next event or fetch tries again.
+    }
+  }
+
+  function scheduleCountRefresh() {
+    if (countTimer !== null) return
+    countTimer = setTimeout(() => {
+      void refreshCount()
+    }, COUNT_REFRESH_DELAY_MS)
+  }
+
+  /**
+   * Apply one batch of live task events (environment already filtered): rows
+   * on the page show their task's latest state; on a live table a task not on
+   * the page becomes the top row. One update of the list per batch.
+   */
+  function applyLiveEvents(batch: TaskEvent[]) {
+    if (!batch.length) return
 
     const { matchesFilters } = useEventMatcher()
     const { queryStringToFilters } = useFilterParser()
+    const parsedFilters = filters.value.filters ? queryStringToFilters(filters.value.filters) : []
+    const search = filters.value.search || undefined
+    const range = { start: filters.value.start_time, end: filters.value.end_time }
 
-    const parsedFilters = filters.value.filters
-      ? queryStringToFilters(filters.value.filters)
-      : []
+    const insert = showsLiveInserts()
+    const limit = paginationParams.value.limit
+    let rows = events.value
+    let changed = false
+    let notShown = false
 
-    if (!matchesFilters(
-      event,
-      parsedFilters,
-      filters.value.search || undefined,
-      { start: filters.value.start_time, end: filters.value.end_time }
-    )) {
-      return
-    }
-
-    const existingTaskIndex = events.value.findIndex(e => e.task_id === event.task_id)
-
-    if (existingTaskIndex !== -1) {
-      const newEvents = [...events.value]
-      newEvents[existingTaskIndex] = event
-      events.value = newEvents
-    } else if (paginationParams.value.page === 0) {
-      const newEvents = [event, ...events.value.slice(0, paginationParams.value.limit - 1)]
-      events.value = newEvents
-
-      pagination.value = {
-        ...pagination.value,
-        total: (pagination.value.total || 0) + 1,
-        total_pages: Math.ceil(((pagination.value.total || 0) + 1) / paginationParams.value.limit)
+    for (const event of latestPerTask(batch)) {
+      if (!matchesFilters(event, parsedFilters, search, range)) continue
+      const index = rows.findIndex(row => row.task_id === event.task_id)
+      if (isLiveMode.value && index !== -1) {
+        // The task is on this page: show its latest state in place.
+        rows = rows.map((row, i) => (i === index ? event : row))
+        changed = true
+      } else if (insert) {
+        // Newest first on page 0: the task's latest event makes it the top row.
+        rows = [event, ...rows.filter(row => row.task_id !== event.task_id)].slice(0, limit)
+        changed = true
+        notShown = true
+      } else if (index === -1) {
+        notShown = true
       }
     }
 
-    lastRefreshTime.value = new Date()
+    if (changed) {
+      events.value = rows
+      lastRefreshTime.value = new Date()
+    }
+    // A task the table did not show before may be new; the backend knows.
+    if (notShown) scheduleCountRefresh()
   }
 
-  function handleProgressLiveEvent(event: TaskProgressEventResponse | TaskStepsEventResponse) {
-    const taskId = (event as any)?.task_id
-    if (!taskId) return
+  function handleLiveEvent(event: TaskEvent) {
+    applyLiveEvents([event])
+  }
 
-    const existing = progressSnapshots.value[taskId] || {
-      task_id: taskId,
-      steps: [],
-      history: [],
-      latest: null,
-    }
-
-    if ((event as TaskProgressEventResponse).event_type === 'kanchi-task-progress') {
-      const progressEvent = event as TaskProgressEventResponse
+  /** Apply live progress and steps messages; one update of the snapshots per batch. */
+  function applyProgressEvents(batch: Array<TaskProgressEvent | TaskStepsEvent>) {
+    if (!batch.length) return
+    const snapshots = { ...progressSnapshots.value }
+    for (const event of batch) {
+      const taskId = event.task_id
+      if (!taskId) continue
+      const existing: TaskProgressSnapshot = snapshots[taskId] ?? { task_id: taskId, steps: [], history: [], latest: null }
+      if (event.event_type === 'kanchi-task-steps') {
+        snapshots[taskId] = { ...existing, steps: event.steps ?? [] }
+        continue
+      }
       const latestTs = existing.latest ? new Date(existing.latest.timestamp).getTime() : -1
-      const incomingTs = new Date(progressEvent.timestamp).getTime()
-      const history = [progressEvent, ...(existing.history || [])].slice(0, 50)
-
-      const updated = {
+      const incomingTs = new Date(event.timestamp).getTime()
+      snapshots[taskId] = {
         ...existing,
-        latest: incomingTs >= latestTs ? progressEvent : existing.latest,
-        history,
-      }
-
-      progressSnapshots.value = {
-        ...progressSnapshots.value,
-        [taskId]: updated,
+        latest: incomingTs >= latestTs ? event : existing.latest,
+        // Updates may be coalesced to the newest, so this is a sample, not every step.
+        history: [event, ...(existing.history ?? [])].slice(0, 50),
       }
     }
+    progressSnapshots.value = snapshots
+  }
 
-    if ((event as TaskStepsEventResponse).event_type === 'kanchi-task-steps') {
-      const stepsEvent = event as TaskStepsEventResponse
-      const updated = {
-        ...existing,
-        steps: stepsEvent.steps || [],
-      }
-      progressSnapshots.value = {
-        ...progressSnapshots.value,
-        [taskId]: updated,
-      }
-    }
+  function handleProgressLiveEvent(event: TaskProgressEvent | TaskStepsEvent) {
+    applyProgressEvents([event])
   }
 
   return {
-    stats,
     events,
-    activeTasks,
     progressSnapshots,
     pagination,
     isLoading,
     error,
+    listError,
+    loadedAt,
     filters,
     paginationParams,
     isLiveMode,
     lastRefreshTime,
+    pendingNewCount,
 
     hasNextPage,
     hasPrevPage,
@@ -356,11 +404,7 @@ export const useTasksStore = defineStore('tasks', () => {
     currentPage,
     paginatedEvents,
 
-    fetchStats,
     fetchRecentEvents,
-    fetchActiveTasks,
-    rerunTask,
-    retryTask,
     getTaskEvents,
     getTaskProgress,
     getProgressSnapshot,
@@ -374,7 +418,11 @@ export const useTasksStore = defineStore('tasks', () => {
     setSearchQuery,
     setTimeRange,
     setLiveMode,
+    toggleLiveMode,
+    applyLiveEvents,
     handleLiveEvent,
+    refreshCount,
+    applyProgressEvents,
     handleProgressLiveEvent,
   }
 })

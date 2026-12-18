@@ -1,8 +1,12 @@
 <template>
   <div class="mx-auto max-w-5xl space-y-10 py-6 lg:py-8">
     <section class="rounded-3xl border border-border-subtle bg-background-surface px-8 py-10 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-[0.3em] text-text-secondary">Workspace</p>
-      <h1 class="mt-3 text-3xl font-semibold text-text-primary">Workspace settings</h1>
+      <p class="text-xs font-semibold uppercase tracking-[0.3em] text-text-secondary">
+        Workspace
+      </p>
+      <h1 class="mt-3 text-3xl font-semibold text-text-primary">
+        Workspace settings
+      </h1>
       <p class="mt-4 max-w-2xl text-sm text-text-secondary">
         Configure how Kanchi behaves for everyone in this environment. Update appearance preferences,
         review resources, and manage workflow integrations.
@@ -13,7 +17,9 @@
       <section class="rounded-2xl border border-border-subtle bg-background-surface p-6 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 class="text-base font-semibold text-text-primary">Appearance</h2>
+            <h2 class="text-base font-semibold text-text-primary">
+              Appearance
+            </h2>
             <p class="mt-1 text-sm text-text-secondary">
               Toggle between light and dark themes. Theme applies instantly for your browser.
             </p>
@@ -25,18 +31,30 @@
       <section class="rounded-2xl border border-border-subtle bg-background-surface p-6 shadow-sm">
         <div class="space-y-5">
           <div>
-            <h2 class="text-base font-semibold text-text-primary">Data retention</h2>
+            <h2 class="text-base font-semibold text-text-primary">
+              Data retention
+            </h2>
             <p class="mt-1 max-w-2xl text-sm text-text-secondary">
               Keep successful task history short, and hold onto failed or retried task history longer for audit and retry analysis.
             </p>
           </div>
 
-          <Alert v-if="loadError" variant="destructive">
+          <Alert
+            v-if="loadError"
+            variant="destructive"
+          >
             <span>{{ loadError }}</span>
           </Alert>
 
-          <form class="grid gap-4 md:grid-cols-3" @submit.prevent="saveRetention">
-            <div v-for="field in retentionFields" :key="field.key" class="space-y-2">
+          <form
+            class="grid gap-4 md:grid-cols-3"
+            @submit.prevent="saveRetention"
+          >
+            <div
+              v-for="field in retentionFields"
+              :key="field.key"
+              class="space-y-2"
+            >
               <Label :for="field.key">{{ field.label }}</Label>
               <Input
                 :id="field.key"
@@ -46,7 +64,9 @@
                 max="3650"
                 :disabled="isSaving || isLoading"
               />
-              <p class="text-xs text-text-secondary">{{ field.description }}</p>
+              <p class="text-xs text-text-secondary">
+                {{ field.description }}
+              </p>
             </div>
 
             <div class="md:col-span-3 border-t border-border-subtle pt-4">
@@ -65,7 +85,9 @@
                     />
                     Automatic cleanup
                   </label>
-                  <p class="text-xs text-text-secondary">{{ scheduleSummary }}</p>
+                  <p class="text-xs text-text-secondary">
+                    {{ scheduleSummary }}
+                  </p>
                 </div>
 
                 <div class="grid gap-4 md:grid-cols-4">
@@ -77,14 +99,25 @@
                       class="w-full rounded-lg border border-border-subtle bg-background-surface px-3 py-2 text-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                       :disabled="isSaving || isLoading || !scheduleEnabled"
                     >
-                      <option value="hourly">Hourly</option>
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
-                      <option value="monthly">Monthly</option>
+                      <option value="hourly">
+                        Hourly
+                      </option>
+                      <option value="daily">
+                        Daily
+                      </option>
+                      <option value="weekly">
+                        Weekly
+                      </option>
+                      <option value="monthly">
+                        Monthly
+                      </option>
                     </select>
                   </div>
 
-                  <div v-if="scheduleForm.preset === 'weekly'" class="space-y-2">
+                  <div
+                    v-if="scheduleForm.preset === 'weekly'"
+                    class="space-y-2"
+                  >
                     <Label for="cleanup-run-weekday">Weekday</Label>
                     <select
                       id="cleanup-run-weekday"
@@ -92,11 +125,20 @@
                       class="w-full rounded-lg border border-border-subtle bg-background-surface px-3 py-2 text-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                       :disabled="isSaving || isLoading || !scheduleEnabled"
                     >
-                      <option v-for="day in weekdayOptions" :key="day.value" :value="day.value">{{ day.label }}</option>
+                      <option
+                        v-for="day in weekdayOptions"
+                        :key="day.value"
+                        :value="day.value"
+                      >
+                        {{ day.label }}
+                      </option>
                     </select>
                   </div>
 
-                  <div v-if="scheduleForm.preset === 'monthly'" class="space-y-2">
+                  <div
+                    v-if="scheduleForm.preset === 'monthly'"
+                    class="space-y-2"
+                  >
                     <Label for="cleanup-run-month-day">Day of month</Label>
                     <select
                       id="cleanup-run-month-day"
@@ -104,11 +146,20 @@
                       class="w-full rounded-lg border border-border-subtle bg-background-surface px-3 py-2 text-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                       :disabled="isSaving || isLoading || !scheduleEnabled"
                     >
-                      <option v-for="day in monthDayOptions" :key="day" :value="day">{{ day }}</option>
+                      <option
+                        v-for="day in monthDayOptions"
+                        :key="day"
+                        :value="day"
+                      >
+                        {{ day }}
+                      </option>
                     </select>
                   </div>
 
-                  <div v-if="scheduleForm.preset !== 'hourly'" class="space-y-2">
+                  <div
+                    v-if="scheduleForm.preset !== 'hourly'"
+                    class="space-y-2"
+                  >
                     <Label for="cleanup-run-hour">Hour</Label>
                     <select
                       id="cleanup-run-hour"
@@ -116,7 +167,13 @@
                       class="w-full rounded-lg border border-border-subtle bg-background-surface px-3 py-2 text-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                       :disabled="isSaving || isLoading || !scheduleEnabled"
                     >
-                      <option v-for="hour in hourOptions" :key="hour" :value="hour">{{ formatTwoDigit(hour) }}</option>
+                      <option
+                        v-for="hour in hourOptions"
+                        :key="hour"
+                        :value="hour"
+                      >
+                        {{ formatTwoDigit(hour) }}
+                      </option>
                     </select>
                   </div>
 
@@ -128,31 +185,53 @@
                       class="w-full rounded-lg border border-border-subtle bg-background-surface px-3 py-2 text-sm text-text-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                       :disabled="isSaving || isLoading || !scheduleEnabled"
                     >
-                      <option v-for="minute in minuteOptions" :key="minute" :value="minute">{{ formatTwoDigit(minute) }}</option>
+                      <option
+                        v-for="minute in minuteOptions"
+                        :key="minute"
+                        :value="minute"
+                      >
+                        {{ formatTwoDigit(minute) }}
+                      </option>
                     </select>
                   </div>
                 </div>
 
-                <p v-if="scheduleForm.preset === 'monthly'" class="text-xs text-text-secondary">
+                <p
+                  v-if="scheduleForm.preset === 'monthly'"
+                  class="text-xs text-text-secondary"
+                >
                   Days past the end of a month run on that month's final day.
                 </p>
               </div>
             </div>
 
             <div class="md:col-span-3 flex flex-wrap items-center gap-3 pt-2">
-              <Button type="submit" :disabled="isSaving || isLoading">
+              <Button
+                type="submit"
+                :disabled="isSaving || isLoading"
+              >
                 {{ isSaving ? 'Saving…' : 'Save retention settings' }}
               </Button>
-              <Button type="button" variant="outline" :disabled="isSaving || isLoading" @click="resetRetentionForm">
+              <Button
+                type="button"
+                variant="outline"
+                :disabled="isSaving || isLoading"
+                @click="resetRetentionForm"
+              >
                 Reset
               </Button>
-              <span v-if="saveMessage" :class="['text-sm', saveStatus === 'error' ? 'text-red-500' : 'text-text-secondary']">{{ saveMessage }}</span>
+              <span
+                v-if="saveMessage"
+                :class="['text-sm', saveStatus === 'error' ? 'text-red-500' : 'text-text-secondary']"
+              >{{ saveMessage }}</span>
             </div>
           </form>
 
           <div class="rounded-2xl border border-border-subtle bg-background-subtle p-4 space-y-4">
             <div>
-              <h3 class="text-sm font-semibold text-text-primary">Cleanup</h3>
+              <h3 class="text-sm font-semibold text-text-primary">
+                Cleanup
+              </h3>
               <p class="mt-1 text-sm text-text-secondary">
                 Preview cleanup using the persisted backend policy, then run cleanup when you are ready.
               </p>
@@ -162,7 +241,11 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
-              <Button variant="outline" :disabled="cleanupRunning || hasUnsavedChanges" @click="previewCleanup">
+              <Button
+                variant="outline"
+                :disabled="cleanupRunning || hasUnsavedChanges"
+                @click="previewCleanup"
+              >
                 {{ cleanupRunning && cleanupMode === 'dry' ? 'Running preview…' : 'Preview cleanup' }}
               </Button>
               <ConfirmationDialog
@@ -180,14 +263,23 @@
                   </Button>
                 </template>
               </ConfirmationDialog>
-              <span v-if="hasUnsavedChanges" class="text-sm text-text-secondary">Save changes before previewing cleanup.</span>
+              <span
+                v-if="hasUnsavedChanges"
+                class="text-sm text-text-secondary"
+              >Save changes before previewing cleanup.</span>
             </div>
 
-            <Alert v-if="cleanupError" variant="destructive">
+            <Alert
+              v-if="cleanupError"
+              variant="destructive"
+            >
               <span>{{ cleanupError }}</span>
             </Alert>
 
-            <div v-if="cleanupResult" class="space-y-3">
+            <div
+              v-if="cleanupResult"
+              class="space-y-3"
+            >
               <p class="text-sm text-text-primary">
                 {{ cleanupResult.dry_run ? 'Preview' : 'Cleanup complete' }} — {{ cleanupResult.total_deleted }} rows
                 {{ cleanupResult.dry_run ? 'would be removed' : 'removed' }}.
@@ -201,16 +293,32 @@
                 <table class="min-w-full text-sm">
                   <thead>
                     <tr class="border-b border-border-subtle text-left text-text-secondary">
-                      <th class="py-2 pr-4 font-medium">Target</th>
-                      <th class="py-2 pr-4 font-medium">Days</th>
-                      <th class="py-2 font-medium">Rows</th>
+                      <th class="py-2 pr-4 font-medium">
+                        Target
+                      </th>
+                      <th class="py-2 pr-4 font-medium">
+                        Days
+                      </th>
+                      <th class="py-2 font-medium">
+                        Rows
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="result in cleanupResult.results" :key="result.key" class="border-b border-border-subtle last:border-0">
-                      <td class="py-2 pr-4 text-text-primary">{{ result.label }}</td>
-                      <td class="py-2 pr-4 text-text-secondary">{{ result.retention_days }}</td>
-                      <td class="py-2 text-text-secondary">{{ result.deleted }}</td>
+                    <tr
+                      v-for="result in cleanupResult.results"
+                      :key="result.key"
+                      class="border-b border-border-subtle last:border-0"
+                    >
+                      <td class="py-2 pr-4 text-text-primary">
+                        {{ result.label }}
+                      </td>
+                      <td class="py-2 pr-4 text-text-secondary">
+                        {{ result.retention_days }}
+                      </td>
+                      <td class="py-2 text-text-secondary">
+                        {{ result.deleted }}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -223,8 +331,12 @@
       <section class="rounded-2xl border border-border-subtle bg-background-surface p-6 shadow-sm">
         <div class="space-y-4">
           <div>
-            <h2 class="text-base font-semibold text-text-primary">Resources</h2>
-            <p class="mt-1 text-sm text-text-secondary">Stay aligned with releases and contribute to Kanchi.</p>
+            <h2 class="text-base font-semibold text-text-primary">
+              Resources
+            </h2>
+            <p class="mt-1 text-sm text-text-secondary">
+              Stay aligned with releases and contribute to Kanchi.
+            </p>
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <Button
@@ -257,12 +369,17 @@
 
       <section class="rounded-2xl border border-border-subtle bg-background-surface p-6 shadow-sm">
         <div class="mb-6">
-          <h2 class="text-base font-semibold text-text-primary">Slack webhooks</h2>
+          <h2 class="text-base font-semibold text-text-primary">
+            Slack webhooks
+          </h2>
           <p class="mt-1 text-sm text-text-secondary">
             Configure reusable Slack webhook destinations for workflow notifications and alerts.
           </p>
         </div>
-        <WorkflowSlackConfigPanel :active="true" :enable-selection="false" />
+        <WorkflowSlackConfigPanel
+          :active="true"
+          :enable-selection="false"
+        />
       </section>
     </div>
   </div>
@@ -280,11 +397,11 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Input } from '~/components/ui/input'
 import { Label } from '~/components/ui/label'
 import { useConfigStore } from '~/stores/config'
-import type { DataRetentionConfigDTO, RetentionCleanupResponseDTO, RetentionScheduleConfigDTO } from '~/services/apiClient'
+import type { DataRetentionConfig, RetentionCleanupResponse, RetentionScheduleConfig } from '~/services/apiClient'
 
 const configStore = useConfigStore()
 
-const retentionFields: Array<{ key: keyof DataRetentionConfigDTO; label: string; description: string }> = [
+const retentionFields: Array<{ key: keyof DataRetentionConfig, label: string, description: string }> = [
   {
     key: 'task_successful_days',
     label: 'Successful task history',
@@ -302,7 +419,7 @@ const retentionFields: Array<{ key: keyof DataRetentionConfigDTO; label: string;
   },
 ]
 
-const retentionForm = reactive<DataRetentionConfigDTO>({
+const retentionForm = reactive<DataRetentionConfig>({
   task_successful_days: 14,
   task_unsuccessful_days: 30,
   worker_events_days: 30,
@@ -310,7 +427,7 @@ const retentionForm = reactive<DataRetentionConfigDTO>({
   task_daily_stats_days: 365,
   inactive_sessions_days: 30,
 })
-const scheduleForm = reactive<RetentionScheduleConfigDTO>({
+const scheduleForm = reactive<RetentionScheduleConfig>({
   enabled: false,
   preset: 'daily',
   hour: 3,
@@ -325,7 +442,7 @@ const saveMessage = ref('')
 const saveStatus = ref<'success' | 'error' | ''>('')
 const cleanupRunning = ref(false)
 const cleanupMode = ref<'dry' | 'live' | null>(null)
-const cleanupResult = ref<RetentionCleanupResponseDTO | null>(null)
+const cleanupResult = ref<RetentionCleanupResponse | null>(null)
 const cleanupError = ref('')
 const savedRetentionSnapshot = ref('')
 const savedScheduleSnapshot = ref('')
@@ -382,7 +499,7 @@ function syncFormFromStore() {
   Object.assign(retentionForm, configStore.dataRetention)
   retentionForm.workflow_executions_days = retentionForm.worker_events_days
   Object.assign(scheduleForm, configStore.retentionSchedule)
-  scheduleEnabled.value = configStore.retentionSchedule.enabled
+  scheduleEnabled.value = configStore.retentionSchedule.enabled ?? false
   markFormSaved()
 }
 
@@ -396,7 +513,7 @@ function formatTwoDigit(value: number) {
   return String(value).padStart(2, '0')
 }
 
-function normalizeRetentionConfig(config: DataRetentionConfigDTO): Required<DataRetentionConfigDTO> {
+function normalizeRetentionConfig(config: DataRetentionConfig): Required<DataRetentionConfig> {
   const workerEventsDays = Number(config.worker_events_days ?? 30)
   return {
     task_successful_days: Number(config.task_successful_days ?? 14),
@@ -408,7 +525,7 @@ function normalizeRetentionConfig(config: DataRetentionConfigDTO): Required<Data
   }
 }
 
-function normalizeScheduleConfig(config: RetentionScheduleConfigDTO): Record<string, boolean | number | string> {
+function normalizeScheduleConfig(config: RetentionScheduleConfig): Record<string, boolean | number | string> {
   const enabled = Boolean(config.enabled)
   const preset = config.preset ?? 'daily'
   const normalized: Record<string, boolean | number | string> = {

@@ -36,4 +36,19 @@ If you want to work on something, leave a short comment to avoid duplicates.
 3. Open a PR against `main`  
 4. We'll review it together and merge when it's ready
 
+## Testing
+CI runs on every pull request. Run the same checks locally first, from the repository root:
+
+```bash
+make check   # ruff check, ruff format --check, frontend lint and typecheck
+make test    # backend pytest and frontend unit tests
+make e2e     # browser tests against a mocked API
+```
+
+If your change touches event ingest, authentication or anything that crosses the backend and
+frontend, also run `make test-e2e` (needs Docker). If it adds a migration or SQL, run
+`scripts/ci/smoke-database.sh` against a fresh database; Kanchi supports SQLite, PostgreSQL and
+MySQL. Please add or update a test with every behaviour change. [AGENTS.md](AGENTS.md) explains
+how to set up the environment and run a single test.
+
 Thanks again for contributing. Your help makes Kanchi better for everyone.

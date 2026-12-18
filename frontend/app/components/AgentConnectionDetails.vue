@@ -1,31 +1,33 @@
 <template>
   <div class="space-y-3">
-    <!-- Connection Health Section -->
+    <!-- What the browser and the backend can see; "Not known" is never shown as fine. -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">Connection Health</h4>
+      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+        Connection Health
+      </h4>
       <div class="space-y-1.5">
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Status</span>
+        <div
+          v-for="check in checks"
+          :key="check.label"
+          class="flex justify-between items-center text-xs"
+          :data-testid="`check-${check.label}`"
+        >
+          <span class="text-text-muted">{{ check.label }}</span>
           <div class="flex items-center gap-1.5">
-            <StatusDot :status="displayConnected ? 'online' : 'offline'" :pulse="displayConnected" />
-            <span class="font-mono font-medium">{{ displayConnected ? "Connected" : "Disconnected" }}</span>
+            <StatusDot :status="statusDot[check.level]" />
+            <span class="font-mono font-medium">{{ check.value }}</span>
           </div>
         </div>
         <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Active Connections</span>
-          <span class="font-mono">{{ healthData?.connections ?? 0 }}</span>
+          <span class="text-text-muted">Workers online</span>
+          <span class="font-mono">{{ healthStore.workersOnline ?? healthData?.workers ?? 'Not known' }}</span>
         </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Celery Monitor</span>
-          <div class="flex items-center gap-1.5">
-            <CheckCircle v-if="healthData?.monitor_running" class="h-3 w-3 text-status-success" />
-            <XCircle v-else class="h-3 w-3 text-status-error" />
-            <span class="font-mono">{{ healthData?.monitor_running ? "Running" : "Stopped" }}</span>
-          </div>
-        </div>
-        <div class="flex justify-between items-center text-xs">
-          <span class="text-text-muted">Workers Online</span>
-          <span class="font-mono">{{ healthData?.workers ?? 0 }}</span>
+        <div
+          v-if="healthData?.connections !== undefined"
+          class="flex justify-between items-center text-xs"
+        >
+          <span class="text-text-muted">Browser connections</span>
+          <span class="font-mono">{{ healthData.connections }}</span>
         </div>
       </div>
     </div>
@@ -34,7 +36,9 @@
 
     <!-- System Information Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">System Information</h4>
+      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+        System Information
+      </h4>
       <div class="space-y-1.5">
         <div class="flex justify-between items-center text-xs">
           <span class="text-text-muted">Uptime</span>
@@ -46,7 +50,10 @@
         </div>
         <div class="flex justify-between items-center text-xs">
           <span class="text-text-muted">Platform</span>
-          <span class="font-mono truncate max-w-[200px]" :title="healthData?.platform">{{ healthData?.system ?? 'N/A' }}</span>
+          <span
+            class="font-mono truncate max-w-[200px]"
+            :title="healthData?.platform"
+          >{{ healthData?.system ?? 'N/A' }}</span>
         </div>
         <div class="flex justify-between items-center text-xs">
           <span class="text-text-muted">API Version</span>
@@ -59,7 +66,9 @@
 
     <!-- Configuration Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">Configuration</h4>
+      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+        Configuration
+      </h4>
       <div class="space-y-2">
         <div class="text-xs">
           <div class="flex items-center gap-1.5 mb-1">
@@ -92,7 +101,9 @@
 
     <!-- Statistics Section -->
     <div>
-      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">Statistics</h4>
+      <h4 class="text-xs font-semibold text-text-secondary uppercase tracking-wide mb-2">
+        Statistics
+      </h4>
       <div class="space-y-1.5">
         <div class="flex justify-between items-center text-xs">
           <span class="text-text-muted">Total Tasks Processed</span>
@@ -100,7 +111,10 @@
         </div>
         <div class="flex justify-between items-center text-xs">
           <span class="text-text-muted">First Task</span>
-          <span class="font-mono text-xs" :title="healthData?.first_task_at">
+          <span
+            class="font-mono text-xs"
+            :title="healthData?.first_task_at ?? undefined"
+          >
             {{ formattedFirstTask }}
           </span>
         </div>
@@ -115,40 +129,37 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { CheckCircle, XCircle, Database, Server } from 'lucide-vue-next'
+import { formatClock } from '~/composables/useDateTimeFormatters'
+import { computed, onMounted } from 'vue'
+import { Database, Server } from 'lucide-vue-next'
+import { statusDot } from '~/composables/useSystemStatus'
 import StatusDot from '~/components/StatusDot.vue'
 import SecretField from '~/components/SecretField.vue'
 import { Separator } from '@/components/ui/separator'
+import type { HealthData } from '~/stores/health'
 
-const wsStore = useWebSocketStore()
 const healthStore = useHealthStore()
+const { checks } = useSystemStatus()
 
 const authStore = useAuthStore()
 const { isAuthenticated } = storeToRefs(authStore)
 
-const healthData = ref<HealthData | null>(null)
-const lastUpdated = ref<string>('')
-const isClientSide = ref(false)
+const healthData = computed<HealthData | null>(() => healthStore.health)
+const lastUpdated = computed(() => healthStore.fetchedAt ? formatClock(healthStore.fetchedAt) : 'never')
 
 onMounted(async () => {
-  isClientSide.value = true
   await fetchHealthData()
 })
 
-const displayConnected = computed(() => isClientSide.value && wsStore.isConnected)
-
 const fetchHealthData = async () => {
   try {
-    if (! isAuthenticated.value) {
+    if (!isAuthenticated.value) {
       await healthStore.fetchHealth()
     } else {
       await healthStore.fetchHealthDetails()
     }
-    healthData.value = healthStore.health
-    lastUpdated.value = new Date().toLocaleTimeString()
-  } catch (error) {
-    console.error('Failed to fetch health data:', error)
+  } catch {
+    // Recorded in healthStore.fetchError; the checks above show it.
   }
 }
 
@@ -192,6 +203,6 @@ const formattedFirstTask = computed(() => {
 
 // Expose refresh function for parent
 defineExpose({
-  refresh: fetchHealthData
+  refresh: fetchHealthData,
 })
 </script>

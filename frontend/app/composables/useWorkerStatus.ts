@@ -26,7 +26,7 @@ export const useWorkerStatus = () => {
       info: 'heartbeat',
       warning: 'warning',
       error: 'failed',
-      success: 'success'
+      success: 'success',
     }
     return variantMap[statusType] || 'offline'
   }
@@ -45,6 +45,6 @@ export const useWorkerStatus = () => {
   return {
     getWorkerStatusType,
     getWorkerBadgeVariant,
-    getWorkerDotColor
+    getWorkerDotColor,
   }
 }

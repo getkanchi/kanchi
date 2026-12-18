@@ -79,7 +79,7 @@ let logger: Logger | null = null
 
 export function useLogger(): Logger {
   if (!logger) {
-    const isDevelopment = process.dev || import.meta.env.DEV || false
+    const isDevelopment = import.meta.dev || import.meta.env.DEV || false
     const { apiUrl } = useBackendUrls()
     logger = new Logger(apiUrl, isDevelopment)
   }

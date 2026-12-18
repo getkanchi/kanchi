@@ -5,19 +5,19 @@
 
 // ==================== Condition Types ====================
 
-export type ConditionOperator =
-  | 'equals'
-  | 'not_equals'
-  | 'in'
-  | 'not_in'
-  | 'matches'
-  | 'gt'
-  | 'lt'
-  | 'gte'
-  | 'lte'
-  | 'contains'
-  | 'starts_with'
-  | 'ends_with'
+export type ConditionOperator
+  = | 'equals'
+    | 'not_equals'
+    | 'in'
+    | 'not_in'
+    | 'matches'
+    | 'gt'
+    | 'lt'
+    | 'gte'
+    | 'lte'
+    | 'contains'
+    | 'starts_with'
+    | 'ends_with'
 
 export interface Condition {
   field: string
@@ -91,7 +91,7 @@ export interface WorkflowCreateRequest {
   description?: string
   enabled: boolean
   trigger: TriggerConfig
-  conditions?: ConditionGroup
+  conditions?: ConditionGroup | null
   actions: ActionConfig[]
   priority?: number
   max_executions_per_hour?: number
@@ -114,13 +114,13 @@ export interface WorkflowUpdateRequest {
 
 // ==================== Workflow Execution Types ====================
 
-export type WorkflowExecutionStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'rate_limited'
-  | 'circuit_open'
+export type WorkflowExecutionStatus
+  = | 'pending'
+    | 'running'
+    | 'completed'
+    | 'failed'
+    | 'rate_limited'
+    | 'circuit_open'
 
 export interface WorkflowExecutionRecord {
   id: number
@@ -173,16 +173,49 @@ export interface TriggerMetadata {
   label: string
   description: string
   category: 'task' | 'worker' | 'schedule'
-  contextFields: string[]
+}
+
+/** One parameter of an action, as GET /api/workflows/metadata describes it. */
+export interface ActionParamMetadata {
+  name: string
+  label: string
+  kind: 'config' | 'string' | 'template' | 'number' | 'boolean' | 'select'
+  required?: boolean
+  default?: string | number | boolean | null
+  help?: string
+  placeholder?: string
+  options?: { value: string, label: string }[]
+  /** For kind "config": the action type of the stored destination it refers to. */
+  config_type?: string
+  minimum?: number
+  maximum?: number
+  integer?: boolean
+  advanced?: boolean
 }
 
 export interface ActionTypeMetadata {
   type: string
   label: string
-  description: string
-  category: string
-  requiredParams: string[]
-  optionalParams: string[]
+  description?: string
+  category?: string
+  /** Whether the action can be sent once from the builder with a sample event. */
+  testable?: boolean
+  params?: ActionParamMetadata[]
+}
+
+export interface ConditionFieldMetadata {
+  field: string
+  label: string
+  type: 'string' | 'number'
+  triggers: string[]
+  note?: string
+}
+
+export interface WorkflowMetadata {
+  triggers: TriggerMetadata[]
+  actions: ActionTypeMetadata[]
+  condition_fields?: ConditionFieldMetadata[]
+  operators?: { string: ConditionOperator[], number: ConditionOperator[] }
 }
 
 // ==================== UI Helper Types ====================
@@ -199,4 +232,12 @@ export interface WorkflowTestResponse {
   conditions_met: boolean
   would_execute: boolean
   actions: string[]
+  /** Present when the test ran the actions (run_actions=true) and the conditions matched. */
+  action_results?: ActionResult[]
+}
+
+export interface ActionTestRequest {
+  type: string
+  params: ActionConfig['params']
+  trigger_type?: string
 }

@@ -2,34 +2,11 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { useApiService } from '~/services/apiClient'
 import { useSessionStore } from '~/stores/session'
+import type { EnvironmentCreate, EnvironmentResponse, EnvironmentUpdate } from '~/services/apiClient'
 
-export interface Environment {
-  id: string
-  name: string
-  description?: string
-  queue_patterns: string[]
-  worker_patterns: string[]
-  is_active: boolean
-  is_default: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface EnvironmentCreate {
-  name: string
-  description?: string
-  queue_patterns: string[]
-  worker_patterns: string[]
-  is_default?: boolean
-}
-
-export interface EnvironmentUpdate {
-  name?: string
-  description?: string
-  queue_patterns?: string[]
-  worker_patterns?: string[]
-  is_default?: boolean
-}
+/** An environment as GET /api/environments returns it. */
+export type Environment = EnvironmentResponse
+export type { EnvironmentCreate, EnvironmentUpdate }
 
 export const useEnvironmentStore = defineStore('environment', () => {
   const environments = ref<Environment[]>([])
@@ -42,7 +19,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
 
   const hasActiveEnvironment = computed(() => activeEnvironment.value !== null)
   const defaultEnvironment = computed(() =>
-    environments.value.find(env => env.is_default) || null
+    environments.value.find(env => env.is_default) || null,
   )
 
   watch(
@@ -56,7 +33,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
       } else {
         activeEnvironment.value = null
       }
-    }
+    },
   )
 
   async function fetchEnvironments() {
@@ -79,21 +56,6 @@ export const useEnvironmentStore = defineStore('environment', () => {
       console.error('Error fetching environments:', err)
     } finally {
       loading.value = false
-    }
-  }
-
-  async function fetchActiveEnvironment() {
-    try {
-      const data = await apiService.getActiveEnvironment()
-      activeEnvironment.value = data
-
-      if (data) {
-        localStorage.setItem('kanchi_active_environment', data.id)
-      } else {
-        localStorage.removeItem('kanchi_active_environment')
-      }
-    } catch (err: any) {
-      console.error('Error fetching active environment:', err)
     }
   }
 
@@ -194,7 +156,7 @@ export const useEnvironmentStore = defineStore('environment', () => {
 
     if (sessionStore.session?.active_environment_id) {
       const env = environments.value.find(
-        e => e.id === sessionStore.session?.active_environment_id
+        e => e.id === sessionStore.session?.active_environment_id,
       )
       if (env) {
         activeEnvironment.value = env
@@ -212,12 +174,11 @@ export const useEnvironmentStore = defineStore('environment', () => {
     defaultEnvironment,
 
     fetchEnvironments,
-    fetchActiveEnvironment,
     createEnvironment,
     updateEnvironment,
     deleteEnvironment,
     activateEnvironment,
     deactivateAll,
-    initialize
+    initialize,
   }
 })

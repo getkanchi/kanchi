@@ -10,7 +10,6 @@ start: ## Start all services with Docker Compose
 	docker compose up -d
 	@echo "Services started!"
 	@echo "RabbitMQ Management: http://localhost:15672 (guest/guest)"
-	@echo "Flower: http://localhost:5555"
 	@echo "Redis: localhost:6379"
 
 stop: ## Stop all services
@@ -58,10 +57,8 @@ test-resource: ## Generate resource intensive tasks
 test-workflow: ## Generate workflow tasks
 	docker compose run --rm -e REDIS_URL=redis://redis:6379/0 -e CELERY_BROKER_URL=amqp://guest:guest@rabbitmq:5672// worker1 python test_producer.py --mode workflow --count 5
 
-monitor: ## Open monitoring UIs
-	@echo "Opening monitoring UIs..."
+monitor: ## Open the RabbitMQ management UI
 	@open http://localhost:15672 2>/dev/null || xdg-open http://localhost:15672 2>/dev/null || echo "RabbitMQ: http://localhost:15672"
-	@open http://localhost:5555 2>/dev/null || xdg-open http://localhost:5555 2>/dev/null || echo "Flower: http://localhost:5555"
 
 worker-local: ## Run a local worker (requires local RabbitMQ/Redis)
 	poetry run python run_worker.py --queues celery-test,high_priority --events --hostname local-worker@%h

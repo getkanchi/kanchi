@@ -6,7 +6,10 @@
       <Search class="h-4 w-4 text-muted-foreground flex-shrink-0 mx-2" />
 
       <!-- Filter badges -->
-      <div v-if="activeFilters.length > 0 || currentFilter.field" class="flex items-center gap-1 flex-shrink-0 flex-wrap py-1">
+      <div
+        v-if="activeFilters.length > 0 || currentFilter.field"
+        class="flex items-center gap-1 flex-shrink-0 flex-wrap py-1"
+      >
         <!-- Completed filters -->
         <FilterBadge
           v-for="(filter, index) in activeFilters"
@@ -69,12 +72,22 @@
               </template>
               <!-- Regular text values -->
               <template v-else>
-                <span v-for="(value, index) in currentFilter.values" :key="index" class="text-text-primary">
-                  {{ value }}<span v-if="index < currentFilter.values.length - 1" class="text-text-muted">,</span>
+                <span
+                  v-for="(value, index) in currentFilter.values"
+                  :key="index"
+                  class="text-text-primary"
+                >
+                  {{ value }}<span
+                    v-if="index < currentFilter.values.length - 1"
+                    class="text-text-muted"
+                  >,</span>
                 </span>
               </template>
             </template>
-            <span v-else class="text-text-muted animate-pulse">...</span>
+            <span
+              v-else
+              class="text-text-muted animate-pulse"
+            >...</span>
           </div>
         </div>
       </div>
@@ -90,8 +103,11 @@
         @keydown="handleKeydown"
         @focus="handleFocus"
         @blur="handleBlur"
+      >
+      <FilterEditor
+        :filters="activeFilters"
+        @update:filters="activeFilters = $event; emit('update:filters', $event)"
       />
-      <FilterEditor :filters="activeFilters" @update:filters="activeFilters = $event; emit('update:filters', $event)" />
     </div>
 
     <!-- Autocomplete dropdown -->
@@ -107,10 +123,10 @@
         <Button
           v-for="(field, index) in filteredFieldSuggestions"
           :key="field.value"
-          @mousedown.prevent="selectField(field.value)"
           variant="ghost"
           class="w-full justify-between"
           :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+          @mousedown.prevent="selectField(field.value)"
         >
           <span>
             <span class="text-gray-300">{{ field.label }}</span>
@@ -127,10 +143,10 @@
         <Button
           v-for="(op, index) in filteredOperatorSuggestions"
           :key="op.value"
-          @mousedown.prevent="selectOperator(op.value)"
           variant="ghost"
           class="w-full justify-between"
           :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+          @mousedown.prevent="selectOperator(op.value)"
         >
           <span class="text-gray-300">{{ op.label }}</span>
           <span class="text-xs text-gray-500">{{ op.description }}</span>
@@ -142,15 +158,15 @@
         <!-- Show suggestions if we have them -->
         <div v-if="filteredValueSuggestions.length > 0">
           <div class="px-3 py-2 text-xs text-gray-500 border-b border-border-subtle sticky top-0 bg-background-surface">
-            Select value{{currentFilter.operator === 'in' || currentFilter.operator === 'not_in' ? 's' : ''}} for <span class="text-gray-300">{{ currentFilter.field }}</span>
+            Select value{{ currentFilter.operator === 'in' || currentFilter.operator === 'not_in' ? 's' : '' }} for <span class="text-gray-300">{{ currentFilter.field }}</span>
           </div>
           <Button
             v-for="(value, index) in filteredValueSuggestions"
             :key="value"
-            @mousedown.prevent="selectValue(value)"
             variant="ghost"
             class="w-full justify-start"
             :class="{ 'bg-background-hover-subtle': index === selectedSuggestionIndex }"
+            @mousedown.prevent="selectValue(value)"
           >
             <Badge
               v-if="currentFilter.field === 'state'"
@@ -159,13 +175,24 @@
             >
               {{ formatStatus(value) }}
             </Badge>
-            <span v-else class="text-gray-300">{{ value }}</span>
+            <span
+              v-else
+              class="text-gray-300"
+            >{{ value }}</span>
           </Button>
         </div>
         <!-- Show hint if no suggestions available -->
-        <div v-else class="px-3 py-2 text-xs text-gray-400">
-          <div class="mb-1">Type a value and press <kbd class="px-1.5 py-0.5 text-[10px] bg-gray-700 rounded border border-gray-600">Enter</kbd> to add filter</div>
-          <div v-if="currentFilter.operator === 'in' || currentFilter.operator === 'not_in'" class="text-gray-500">
+        <div
+          v-else
+          class="px-3 py-2 text-xs text-gray-400"
+        >
+          <div class="mb-1">
+            Type a value and press <kbd class="px-1.5 py-0.5 text-[10px] bg-gray-700 rounded border border-gray-600">Enter</kbd> to add filter
+          </div>
+          <div
+            v-if="currentFilter.operator === 'in' || currentFilter.operator === 'not_in'"
+            class="text-gray-500"
+          >
             Use commas to separate multiple values
           </div>
         </div>
@@ -218,7 +245,7 @@ const currentFilter = ref<{
   field: null,
   operator: null,
   values: [],
-  partial: ''
+  partial: '',
 })
 
 // Determine what stage of filter building we're in
@@ -236,8 +263,7 @@ const {
   filtersToQueryString,
   getOperatorsForField,
   getSuggestionsForField,
-  isUUID,
-  formatOperator
+  formatOperator,
 } = useFilterParser()
 
 const { getStatusVariant, formatStatus } = useTaskStatus()
@@ -246,8 +272,8 @@ const filteredFieldSuggestions = computed(() => {
   const input = currentFilter.value.partial.toLowerCase()
   if (!input) return filterFields
   return filterFields.filter(f =>
-    f.value.toLowerCase().includes(input) ||
-    f.label.toLowerCase().includes(input)
+    f.value.toLowerCase().includes(input)
+    || f.label.toLowerCase().includes(input),
   )
 })
 
@@ -259,13 +285,13 @@ const filteredOperatorSuggestions = computed(() => {
   const opsList = operators.map(op => ({
     value: op,
     label: operatorLabels[op].label,
-    description: operatorLabels[op].description
+    description: operatorLabels[op].description,
   }))
 
   if (!input) return opsList
   return opsList.filter(op =>
-    op.value.toLowerCase().includes(input) ||
-    op.label.toLowerCase().includes(input)
+    op.value.toLowerCase().includes(input)
+    || op.label.toLowerCase().includes(input),
   )
 })
 
@@ -307,11 +333,11 @@ const handleInput = (event: Event) => {
       field: null,
       operator: null,
       values: [],
-      partial: parts[0].trim()
+      partial: parts[0]!.trim(),
     }
   } else if (parts.length === 2) {
     // Field entered, typing operator or value (if operator is default 'is')
-    const field = parts[0].trim().toLowerCase() as FilterField
+    const field = parts[0]!.trim().toLowerCase() as FilterField
     const fieldExists = filterFields.find(f => f.value === field)
 
     if (fieldExists) {
@@ -319,13 +345,13 @@ const handleInput = (event: Event) => {
         field,
         operator: null,
         values: [],
-        partial: parts[1].trim()
+        partial: parts[1]!.trim(),
       }
     }
   } else if (parts.length >= 3) {
     // Field and operator entered, typing value
-    const field = parts[0].trim().toLowerCase() as FilterField
-    const operator = parts[1].trim().toLowerCase() as FilterOperator
+    const field = parts[0]!.trim().toLowerCase() as FilterField
+    const operator = parts[1]!.trim().toLowerCase() as FilterOperator
     const valueStr = parts.slice(2).join(':').trim()
 
     const fieldExists = filterFields.find(f => f.value === field)
@@ -334,7 +360,7 @@ const handleInput = (event: Event) => {
         field,
         operator,
         values: [],
-        partial: valueStr
+        partial: valueStr,
       }
     }
   }
@@ -353,10 +379,12 @@ const handleKeydown = (event: KeyboardEvent) => {
   }
 
   if (showSuggestions.value) {
-    const suggestions =
-      filterStage.value === 'field' ? filteredFieldSuggestions.value :
-      filterStage.value === 'operator' ? filteredOperatorSuggestions.value :
-      filteredValueSuggestions.value
+    const suggestions
+      = filterStage.value === 'field'
+        ? filteredFieldSuggestions.value
+        : filterStage.value === 'operator'
+          ? filteredOperatorSuggestions.value
+          : filteredValueSuggestions.value
 
     if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -373,11 +401,11 @@ const handleKeydown = (event: KeyboardEvent) => {
       } else if (suggestions.length > 0) {
         // Select highlighted suggestion
         if (filterStage.value === 'field') {
-          selectField(filteredFieldSuggestions.value[selectedSuggestionIndex.value].value)
+          selectField(filteredFieldSuggestions.value[selectedSuggestionIndex.value]!.value)
         } else if (filterStage.value === 'operator') {
-          selectOperator(filteredOperatorSuggestions.value[selectedSuggestionIndex.value].value)
+          selectOperator(filteredOperatorSuggestions.value[selectedSuggestionIndex.value]!.value)
         } else if (filterStage.value === 'value') {
-          selectValue(filteredValueSuggestions.value[selectedSuggestionIndex.value])
+          selectValue(filteredValueSuggestions.value[selectedSuggestionIndex.value]!)
         }
       } else if (currentFilter.value.field && currentFilter.value.operator && currentFilter.value.partial) {
         // No suggestions but we have a complete filter, add it
@@ -407,7 +435,7 @@ const handleKeydown = (event: KeyboardEvent) => {
           field: null,
           operator: null,
           values: [],
-          partial: ''
+          partial: '',
         }
         currentInput.value = ''
       }
@@ -439,7 +467,7 @@ const selectField = (field: FilterField) => {
     field,
     operator: null,
     values: [],
-    partial: ''
+    partial: '',
   }
   selectedSuggestionIndex.value = 0
   showSuggestions.value = true
@@ -455,7 +483,7 @@ const selectOperator = (operator: FilterOperator) => {
   currentFilter.value = {
     ...currentFilter.value,
     operator,
-    partial: ''
+    partial: '',
   }
   selectedSuggestionIndex.value = 0
   showSuggestions.value = true
@@ -507,16 +535,16 @@ const addFilter = () => {
       field: currentFilter.value.field,
       operator: currentFilter.value.operator,
       values,
-      raw: ''
-    }])
+      raw: '',
+    }]),
   }
 
   if (!parseFilter(newFilter.raw)) return
 
   const exists = activeFilters.value.some(f =>
-    f.field === newFilter.field &&
-    f.operator === newFilter.operator &&
-    JSON.stringify(f.values.sort()) === JSON.stringify(newFilter.values.sort())
+    f.field === newFilter.field
+    && f.operator === newFilter.operator
+    && JSON.stringify(f.values.sort()) === JSON.stringify(newFilter.values.sort()),
   )
 
   if (!exists) {
@@ -530,7 +558,7 @@ const addFilter = () => {
     field: null,
     operator: null,
     values: [],
-    partial: ''
+    partial: '',
   }
   selectedSuggestionIndex.value = 0
   showSuggestions.value = false

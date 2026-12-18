@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import logging
 import threading
-from typing import Callable, List
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, not_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, inspect, not_, or_, select
+from sqlalchemy.orm import Query, Session
 
 from constants import EventType
 from database import (
@@ -30,6 +30,10 @@ from services.app_config_service import AppConfigService
 
 logger = logging.getLogger(__name__)
 _cleanup_lock = threading.Lock()
+
+# Rows deleted per transaction. Each chunk commits, so a large cleanup never holds the
+# write lock (SQLite) or a huge transaction for long, and ingest keeps going in between.
+DELETE_CHUNK_SIZE = 5000
 
 
 @dataclass(frozen=True)
@@ -56,8 +60,8 @@ class RetentionService:
 
         try:
             policy = self.get_policy()
-            now = datetime.now(timezone.utc)
-            results: List[RetentionCleanupResult] = []
+            now = datetime.now(UTC)
+            results: list[RetentionCleanupResult] = []
             logger.info(
                 "Retention cleanup started: dry_run=%s now=%s "
                 "task_successful_days=%s task_unsuccessful_days=%s worker_events_days=%s "
@@ -116,21 +120,41 @@ class RetentionService:
             _cleanup_lock.release()
 
 
+def _delete_in_chunks(session: Session, query: Query, dry_run: bool) -> int:
+    """Count (dry run) or delete the rows ``query`` selects, committing every chunk.
+
+    The primary keys of a chunk are read first and deleted by key, which works the same
+    on SQLite, PostgreSQL and MySQL (MySQL rejects LIMIT inside an IN subquery).
+    """
+    if dry_run:
+        return query.count()
+
+    model = query.column_descriptions[0]["entity"]
+    primary_key = inspect(model).primary_key[0]
+    deleted = 0
+    while True:
+        ids = [row[0] for row in query.with_entities(primary_key).limit(DELETE_CHUNK_SIZE)]
+        if not ids:
+            break
+        session.query(model).filter(primary_key.in_(ids)).delete(synchronize_session=False)
+        session.commit()
+        deleted += len(ids)
+        if len(ids) < DELETE_CHUNK_SIZE:
+            break
+    return deleted
+
+
 def _delete_by_datetime(model, column_name: str):
     def apply(session: Session, cutoff: datetime, dry_run: bool) -> int:
         query = session.query(model).filter(getattr(model, column_name) < cutoff)
-        if dry_run:
-            return query.count()
-        return query.delete(synchronize_session=False)
+        return _delete_in_chunks(session, query, dry_run)
 
     return apply
 
 
 def _delete_daily_stats(session: Session, cutoff: datetime, dry_run: bool) -> int:
     query = session.query(TaskDailyStatsDB).filter(TaskDailyStatsDB.date < cutoff.date())
-    if dry_run:
-        return query.count()
-    return query.delete(synchronize_session=False)
+    return _delete_in_chunks(session, query, dry_run)
 
 
 def _successful_task_filter(model):
@@ -153,9 +177,7 @@ def _expired_task_family_cleanup(model, time_column: str, successful: bool):
             getattr(model, time_column) < cutoff,
             model.task_id.in_(select(expired_task_ids.c.task_id)),
         )
-        if dry_run:
-            return query.count()
-        return query.delete(synchronize_session=False)
+        return _delete_in_chunks(session, query, dry_run)
 
     return apply
 
@@ -167,9 +189,7 @@ def _expired_task_latest_cleanup(successful: bool):
             query = query.filter(_successful_task_filter(TaskLatestDB))
         else:
             query = query.filter(not_(_successful_task_filter(TaskLatestDB)))
-        if dry_run:
-            return query.count()
-        return query.delete(synchronize_session=False)
+        return _delete_in_chunks(session, query, dry_run)
 
     return apply
 
@@ -184,9 +204,7 @@ def _orphaned_task_action_items_cleanup(session: Session, cutoff: datetime, dry_
             TaskActionItemDB.rerun_task_id.notin_(live_task_ids),
         ),
     )
-    if dry_run:
-        return query.count()
-    return query.delete(synchronize_session=False)
+    return _delete_in_chunks(session, query, dry_run)
 
 
 def _empty_task_actions_cleanup(session: Session, cutoff: datetime, dry_run: bool) -> int:
@@ -195,12 +213,10 @@ def _empty_task_actions_cleanup(session: Session, cutoff: datetime, dry_run: boo
         TaskActionDB.created_at < cutoff,
         TaskActionDB.id.notin_(action_ids_with_items),
     )
-    if dry_run:
-        return query.count()
-    return query.delete(synchronize_session=False)
+    return _delete_in_chunks(session, query, dry_run)
 
 
-RETENTION_TARGETS: List[RetentionTarget] = [
+RETENTION_TARGETS: list[RetentionTarget] = [
     RetentionTarget(
         key="task_events_successful",
         label="Successful task events",

@@ -12,11 +12,28 @@ import {
 } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
-import { isPayloadPlaceholder } from '~/utils/payload'
+import {
+  PLACEHOLDER_REASON_LABELS,
+  TYPED_VALUE_EXAMPLES,
+  TYPED_VALUE_TYPES,
+  getPlaceholderMessage,
+  getPlaceholderOriginal,
+  getPlaceholderReason,
+  isPayloadPlaceholder,
+  isTypedValue,
+  typedValue,
+  typedValueHint,
+  type TypedValueType,
+} from '~/utils/payload'
 
 defineOptions({ name: 'JsonValueEditor' })
 
-type JsonKind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object'
+/**
+ * The JSON kinds, the typed values the backend turns back into Python objects
+ * (sent as {"__type__", "__value__"}), and a value Kanchi could not rebuild,
+ * which must be replaced.
+ */
+type JsonKind = 'string' | 'number' | 'boolean' | 'null' | 'array' | 'object' | TypedValueType | 'placeholder'
 
 const props = withDefaults(defineProps<{
   modelValue: any
@@ -38,11 +55,11 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: any]
-  remove: []
-  duplicate: []
-  moveUp: []
-  moveDown: []
-  rename: [key: string]
+  'remove': []
+  'duplicate': []
+  'moveUp': []
+  'moveDown': []
+  'rename': [key: string]
 }>()
 
 const open = ref(true)
@@ -50,6 +67,8 @@ const keyDraft = ref(String(props.label ?? ''))
 const numberDraft = ref('')
 
 const kind = computed<JsonKind>(() => {
+  if (isPayloadPlaceholder(props.modelValue)) return 'placeholder'
+  if (isTypedValue(props.modelValue)) return props.modelValue.__type__
   if (Array.isArray(props.modelValue)) return 'array'
   if (props.modelValue === null) return 'null'
   if (typeof props.modelValue === 'object') return 'object'
@@ -59,6 +78,15 @@ const kind = computed<JsonKind>(() => {
 })
 
 const isComplex = computed(() => kind.value === 'array' || kind.value === 'object')
+const typedKind = computed<TypedValueType | null>(() => (isTypedValue(props.modelValue) ? props.modelValue.__type__ : null))
+const typedText = computed(() => (isTypedValue(props.modelValue) ? String(props.modelValue.__value__ ?? '') : ''))
+const typedHint = computed(() => (typedKind.value ? typedValueHint(typedKind.value, typedText.value) : null))
+const placeholderLabel = computed(() => PLACEHOLDER_REASON_LABELS[getPlaceholderReason(props.modelValue)])
+const placeholderOriginal = computed(() => getPlaceholderOriginal(props.modelValue))
+
+function isTypedKind(value: JsonKind): value is TypedValueType {
+  return (TYPED_VALUE_TYPES as readonly string[]).includes(value)
+}
 const entries = computed(() => {
   if (Array.isArray(props.modelValue)) {
     return props.modelValue.map((value, index) => ({ key: index, value }))
@@ -71,7 +99,7 @@ const entries = computed(() => {
 
 const issueHere = computed(() => props.issuePaths.includes(props.path))
 const descendantIssue = computed(() =>
-  props.issuePaths.some(path => path !== props.path && path.startsWith(props.path))
+  props.issuePaths.some(path => path !== props.path && path.startsWith(props.path)),
 )
 
 const searchText = computed(() => props.search.trim().toLowerCase())
@@ -139,8 +167,7 @@ function removeChild(key: string | number) {
     emit('update:modelValue', props.modelValue.filter((_: any, index: number) => index !== key))
     return
   }
-  const next = { ...(props.modelValue || {}) }
-  delete next[String(key)]
+  const { [String(key)]: _removed, ...next } = props.modelValue || {}
   emit('update:modelValue', next)
 }
 
@@ -205,8 +232,14 @@ function addChild() {
 }
 
 function setKind(nextKind: JsonKind) {
-  if (props.disabled || nextKind === kind.value) return
-  const nextValueByKind: Record<JsonKind, any> = {
+  if (props.disabled || nextKind === kind.value || nextKind === 'placeholder') return
+  if (isTypedKind(nextKind)) {
+    // Keep text the user already has (a string, or another typed value's text).
+    const text = typeof props.modelValue === 'string' ? props.modelValue : typedText.value
+    emit('update:modelValue', typedValue(nextKind, text))
+    return
+  }
+  const nextValueByKind: Record<'string' | 'number' | 'boolean' | 'null' | 'array' | 'object', any> = {
     string: '',
     number: 0,
     boolean: false,
@@ -217,7 +250,7 @@ function setKind(nextKind: JsonKind) {
   emit('update:modelValue', nextValueByKind[nextKind])
 }
 
-function setNumber(value: string | number) {
+function setNumber(value: string | number | undefined) {
   if (props.disabled) return
   numberDraft.value = String(value)
   const parsed = Number(value)
@@ -252,9 +285,15 @@ function resetValue() {
         class="flex h-6 w-6 items-center justify-center rounded text-text-muted hover:bg-background-hover-subtle hover:text-text-primary"
         @click="open = !open"
       >
-        <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': !open }" />
+        <ChevronDown
+          class="h-3.5 w-3.5 transition-transform"
+          :class="{ '-rotate-90': !open }"
+        />
       </button>
-      <span v-else class="h-6 w-6" />
+      <span
+        v-else
+        class="h-6 w-6"
+      />
 
       <Input
         v-if="typeof label === 'string' && !root"
@@ -263,10 +302,16 @@ function resetValue() {
         class="h-7 w-36 shrink-0 font-mono text-xs"
         @change="emit('rename', keyDraft)"
       />
-      <div v-else-if="label !== undefined && !root" class="w-16 shrink-0 font-mono text-xs text-text-muted">
+      <div
+        v-else-if="label !== undefined && !root"
+        class="w-16 shrink-0 font-mono text-xs text-text-muted"
+      >
         [{{ label }}]
       </div>
-      <div v-else class="min-w-24 shrink-0 text-xs font-medium text-text-secondary">
+      <div
+        v-else
+        class="min-w-24 shrink-0 text-xs font-medium text-text-secondary"
+      >
         {{ label || 'value' }}
       </div>
 
@@ -276,16 +321,70 @@ function resetValue() {
         class="h-7 rounded border border-border-subtle bg-background-base px-2 text-xs text-text-primary"
         @change="setKind(($event.target as HTMLSelectElement).value as JsonKind)"
       >
-        <option value="string">string</option>
-        <option value="number">number</option>
-        <option value="boolean">boolean</option>
-        <option value="null">null</option>
-        <option value="array">array</option>
-        <option value="object">object</option>
+        <option value="string">
+          string
+        </option>
+        <option value="number">
+          number
+        </option>
+        <option value="boolean">
+          boolean
+        </option>
+        <option value="null">
+          null
+        </option>
+        <option value="array">
+          array
+        </option>
+        <option value="object">
+          object
+        </option>
+        <optgroup label="Python value">
+          <option
+            v-for="type in TYPED_VALUE_TYPES"
+            :key="type"
+            :value="type"
+          >
+            {{ type }}
+          </option>
+        </optgroup>
+        <option
+          v-if="kind === 'placeholder'"
+          value="placeholder"
+          disabled
+        >
+          needs a value
+        </option>
       </select>
 
       <Input
-        v-if="kind === 'string'"
+        v-if="typedKind"
+        :model-value="typedText"
+        :disabled="disabled"
+        :placeholder="TYPED_VALUE_EXAMPLES[typedKind]"
+        :aria-label="`${typedKind} value`"
+        class="h-7 min-w-0 flex-1 font-mono text-xs"
+        @update:model-value="emit('update:modelValue', typedValue(typedKind, String($event)))"
+      />
+      <div
+        v-else-if="kind === 'placeholder'"
+        class="flex min-w-0 flex-1 items-baseline gap-2 text-xs"
+        :title="getPlaceholderMessage(modelValue)"
+        data-testid="editor-placeholder"
+      >
+        <span class="shrink-0 text-status-warning">{{ placeholderLabel }}</span>
+        <code
+          v-if="placeholderOriginal"
+          class="min-w-0 truncate text-text-muted"
+          :title="placeholderOriginal"
+        >{{ placeholderOriginal }}</code>
+        <span
+          v-else
+          class="text-text-muted"
+        >choose a type to replace it</span>
+      </div>
+      <Input
+        v-else-if="kind === 'string'"
         :model-value="modelValue"
         :disabled="disabled"
         class="h-7 min-w-0 flex-1 font-mono text-xs"
@@ -299,23 +398,35 @@ function resetValue() {
         inputmode="decimal"
         @update:model-value="setNumber"
       />
-      <label v-else-if="kind === 'boolean'" class="flex items-center gap-2 text-xs text-text-secondary">
+      <label
+        v-else-if="kind === 'boolean'"
+        class="flex items-center gap-2 text-xs text-text-secondary"
+      >
         <input
           type="checkbox"
           :checked="Boolean(modelValue)"
           :disabled="disabled"
           class="h-4 w-4 rounded border-border-subtle"
           @change="emit('update:modelValue', ($event.target as HTMLInputElement).checked)"
-        />
+        >
         {{ modelValue ? 'true' : 'false' }}
       </label>
-      <code v-else-if="kind === 'null'" class="text-xs text-text-muted">null</code>
-      <code v-else class="text-xs text-text-muted">
+      <code
+        v-else-if="kind === 'null'"
+        class="text-xs text-text-muted"
+      >null</code>
+      <code
+        v-else
+        class="text-xs text-text-muted"
+      >
         {{ kind === 'array' ? `${entries.length} items` : `${entries.length} keys` }}
       </code>
 
       <div class="ml-auto flex shrink-0 items-center gap-1">
-        <AlertTriangle v-if="issueHere || isPayloadPlaceholder(modelValue)" class="h-3.5 w-3.5 text-status-warning" />
+        <AlertTriangle
+          v-if="issueHere || isPayloadPlaceholder(modelValue)"
+          class="h-3.5 w-3.5 text-status-warning"
+        />
         <Button
           v-if="typeof label === 'number'"
           type="button"
@@ -349,17 +460,43 @@ function resetValue() {
         >
           <RotateCcw class="h-3.5 w-3.5" />
         </Button>
-        <Button v-if="!root" type="button" variant="ghost" size="icon" :disabled="disabled" title="Duplicate value" @click="emit('duplicate')">
+        <Button
+          v-if="!root"
+          type="button"
+          variant="ghost"
+          size="icon"
+          :disabled="disabled"
+          title="Duplicate value"
+          @click="emit('duplicate')"
+        >
           <CopyPlus class="h-3.5 w-3.5" />
         </Button>
-        <Button v-if="!root" type="button" variant="ghost" size="icon" :disabled="disabled" title="Remove value" @click="emit('remove')">
+        <Button
+          v-if="!root"
+          type="button"
+          variant="ghost"
+          size="icon"
+          :disabled="disabled"
+          title="Remove value"
+          @click="emit('remove')"
+        >
           <Trash2 class="h-3.5 w-3.5" />
         </Button>
       </div>
     </div>
 
-    <div v-if="issueHere" class="px-10 pb-2 text-xs text-status-warning">
-      Replace this value
+    <div
+      v-if="issueHere || kind === 'placeholder'"
+      class="px-10 pb-2 text-xs text-status-warning"
+    >
+      Replace this value: choose its type and enter what the task should receive.
+    </div>
+    <div
+      v-else-if="typedHint"
+      class="px-10 pb-2 text-xs text-status-warning"
+      data-testid="typed-value-hint"
+    >
+      {{ typedHint }}
     </div>
 
     <div v-if="isComplex && open">
@@ -383,7 +520,13 @@ function resetValue() {
         />
 
         <div class="flex items-center gap-1 px-2 py-2">
-          <Button type="button" variant="outline" size="xs" :disabled="disabled" @click="addChild">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            :disabled="disabled"
+            @click="addChild"
+          >
             <Plus class="h-3.5 w-3.5" />
             Add value
           </Button>

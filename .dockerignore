@@ -1,0 +1,48 @@
+# The image needs only agent/ (minus local state) and frontend/ sources; see Dockerfile.
+# Without this file a local build sent ~860 MB of context, copied the host's node_modules
+# over the image's and baked agent/kanchi.db into the image.
+
+# VCS, CI and local-only state
+.git
+.github
+.local
+.idea
+.vscode
+**/.DS_Store
+**/.env
+**/.env.*
+
+# Not used by the image
+k8s-manifests
+scripts
+agent/tests
+
+# Python environments and caches
+agent/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+# Local databases and logs
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+
+# Frontend dependencies and build output (rebuilt inside the image)
+agent/ui
+frontend/node_modules
+frontend/.nuxt
+frontend/.nuxt-local
+frontend/.output
+frontend/.data
+frontend/.nitro
+frontend/.cache
+frontend/dist
+frontend/playwright-report
+frontend/test-results

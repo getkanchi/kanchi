@@ -1,7 +1,6 @@
 import unittest
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
-from unittest.mock import Mock
+import uuid
+from datetime import UTC, datetime, timedelta
 
 from database import (
     TaskActionDB,
@@ -10,6 +9,7 @@ from database import (
     TaskResolutionDB,
 )
 from models import (
+    RerunQueueSource,
     RerunReviewState,
     RerunSubmitDecision,
     RerunSubmitItem,
@@ -20,15 +20,15 @@ from models import (
 from services.task_action_service import TaskActionService, TaskActionValidationError
 from services.task_service import TaskService
 from tests.base import DatabaseTestCase
+from tests.dispatch import fake_dispatcher
 
 
 class TestTaskActionService(DatabaseTestCase):
     def setUp(self):
         super().setUp()
-        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-        self.send_task = Mock()
-        self.monitor = SimpleNamespace(app=SimpleNamespace(send_task=self.send_task))
-        self.service = TaskActionService(self.session, monitor_instance=self.monitor)
+        self.base_time = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
+        dispatcher, self.send_task = fake_dispatcher()
+        self.service = TaskActionService(self.session, dispatcher=dispatcher)
 
     def test_preflight_rerun_accepts_reconstructable_payload(self):
         self.create_task_event_db(
@@ -85,6 +85,81 @@ class TestTaskActionService(DatabaseTestCase):
         self.assertEqual(relationship.original_task_id, "task-1")
         self.assertEqual(relationship.rerun_task_id, action.items[0].rerun_task_id)
         self.assertEqual(relationship.action_id, action.id)
+
+    def test_preflight_with_unknown_queue_says_so_and_sends_without_one(self):
+        self.create_task_event_db(
+            task_id="task-1",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.base_time,
+            args="[1]",
+            kwargs="{}",
+        )
+
+        item = self.service.preflight_rerun(["task-1"]).items[0]
+        self.assertTrue(item.ready)
+        self.assertIsNone(item.target.queue)
+        self.assertIsNone(item.target.routing_key)
+        self.assertEqual(item.target.queue_source, RerunQueueSource.UNKNOWN)
+        self.assertIn("task_send_sent_event", item.target.note)
+
+        action = self.service.create_action(action_type=TaskActionType.RERUN, task_ids=["task-1"])
+
+        _, kwargs = self.send_task.call_args
+        self.assertNotIn("queue", kwargs)
+        self.assertIsNone(action.items[0].target_queue)
+
+    def test_datetime_and_uuid_arguments_are_rerun_with_their_types(self):
+        self.create_task_event_db(
+            task_id="task-1",
+            task_name="tasks.example",
+            event_type="task-received",
+            timestamp=self.base_time,
+            args="(datetime.datetime(2024, 1, 2, 0, 0, tzinfo=datetime.timezone.utc), "
+            "UUID('00000000-0000-0000-0000-000000000005'))",
+            kwargs="{}",
+        )
+
+        item = self.service.preflight_rerun(["task-1"]).items[0]
+        self.assertEqual(item.review_state, RerunReviewState.REPLAYABLE)
+        self.assertEqual(item.baseline.args[0]["__type__"], "datetime")
+
+        self.service.create_action(action_type=TaskActionType.RERUN, task_ids=["task-1"])
+
+        _, kwargs = self.send_task.call_args
+        self.assertEqual(kwargs["args"], [datetime(2024, 1, 2, tzinfo=UTC), uuid.UUID(int=5)])
+
+    def test_unreadable_argument_keeps_its_text_and_needs_review(self):
+        self.create_task_event_db(
+            task_id="task-1",
+            task_name="tasks.example",
+            event_type="task-received",
+            timestamp=self.base_time,
+            args="(1, <app.User object at 0x1>)",
+            kwargs="{}",
+        )
+
+        item = self.service.preflight_rerun(["task-1"]).items[0]
+
+        self.assertEqual(item.review_state, RerunReviewState.REPAIRABLE)
+        self.assertEqual(item.baseline.args[0], 1)
+        self.assertEqual(item.baseline.args[1]["original"], "<app.User object at 0x1>")
+        issue = item.required_replacements[0]
+        self.assertEqual((issue.path, issue.reason_code), ("$.args[1]", "unparseable_payload"))
+        self.assertIn("<app.User object at 0x1>", issue.message)
+        with self.assertRaises(TaskActionValidationError):
+            self.service.submit_rerun_review(
+                items=[
+                    RerunSubmitItem(
+                        task_id="task-1",
+                        decision=RerunSubmitDecision.SUBMIT,
+                        fingerprint=item.fingerprint,
+                        args=item.baseline.args,
+                        kwargs={},
+                    )
+                ]
+            )
+        self.send_task.assert_not_called()
 
     def test_preflight_marks_truncated_payload_repairable(self):
         self.create_task_event_db(
@@ -245,7 +320,7 @@ class TestTaskActionService(DatabaseTestCase):
             args="[1]",
             kwargs="{}",
         )
-        service = TaskActionService(self.session, monitor_instance=None)
+        service = TaskActionService(self.session, dispatcher=None)
 
         with self.assertRaises(TaskActionValidationError):
             service.create_action(action_type=TaskActionType.RERUN, task_ids=["task-1"])
@@ -297,11 +372,13 @@ class TestTaskActionService(DatabaseTestCase):
             event_type="task-succeeded",
             timestamp=self.base_time + timedelta(seconds=5),
         )
-        self.session.add(TaskRerunRelationshipDB(
-            original_task_id="original-1",
-            rerun_task_id="rerun-1",
-            created_by="tester",
-        ))
+        self.session.add(
+            TaskRerunRelationshipDB(
+                original_task_id="original-1",
+                rerun_task_id="rerun-1",
+                created_by="tester",
+            )
+        )
         self.session.commit()
 
         task_service = TaskService(self.session)

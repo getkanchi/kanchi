@@ -108,5 +108,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="container" class="min-h-[420px]" />
+  <div
+    ref="container"
+    class="min-h-[420px]"
+  />
 </template>
