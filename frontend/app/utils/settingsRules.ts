@@ -50,6 +50,20 @@ export function rowsWords(count: number): string {
 }
 
 /**
+ * What the last automatic cleanup did, or null before the first one (and after a failure, which
+ * cleanupLine says in red): "One is running now.", "The last one removed 1,204 rows, at 03:00.",
+ * "The last one, at 03:00, found nothing old enough to remove." Standing alone, `noun` is
+ * 'cleanup': "The last cleanup, at 03:00, …".
+ */
+export function lastCleanupWords(lastRun: RetentionLastRun, now = new Date(), noun: 'one' | 'cleanup' = 'one'): string | null {
+  if (lastRun.status === 'running') return noun === 'one' ? 'One is running now.' : 'A cleanup is running now.'
+  if (lastRun.status !== 'success' || !lastRun.finished_at) return null
+  return lastRun.total_deleted > 0
+    ? `The last ${noun} removed ${rowsWords(lastRun.total_deleted)}, at ${formatShortTime(lastRun.finished_at, now)}.`
+    : `The last ${noun}, at ${formatShortTime(lastRun.finished_at, now)}, found nothing old enough to remove.`
+}
+
+/**
  * The opening sentence. Red only when the last automatic cleanup failed: then history grows past
  * its windows until someone looks. Otherwise one quiet sentence says when cleanup runs and what
  * the last one did, or that it is off.
@@ -63,13 +77,7 @@ export function cleanupLine(schedule: RetentionScheduleConfig, lastRun: Retentio
       at: formatShortTime(lastRun.finished_at ?? lastRun.started_at, now),
     }
   }
-  const last = lastRun.status === 'running'
-    ? 'One is running now.'
-    : lastRun.status === 'success' && lastRun.finished_at
-      ? lastRun.total_deleted > 0
-        ? `The last one removed ${rowsWords(lastRun.total_deleted)}, at ${formatShortTime(lastRun.finished_at, now)}.`
-        : `The last one, at ${formatShortTime(lastRun.finished_at, now)}, found nothing old enough to remove.`
-      : null
+  const last = lastCleanupWords(lastRun, now)
   if (!schedule.enabled) {
     return {
       tone: 'quiet',

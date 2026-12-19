@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RetentionLastRun, RetentionScheduleConfig } from '~/services/apiClient'
-import { cleanupLine, rowsWords, scheduleWords, utcTimeWords } from '~/utils/settingsRules'
+import { cleanupLine, lastCleanupWords, rowsWords, scheduleWords, utcTimeWords } from '~/utils/settingsRules'
 
 const schedule = (overrides: Partial<RetentionScheduleConfig> = {}): RetentionScheduleConfig => ({
   enabled: true, preset: 'daily', hour: 3, minute: 0, weekday: 0, month_day: 1, timezone: 'UTC', ...overrides,
@@ -24,6 +24,16 @@ describe('scheduleWords', () => {
     expect(scheduleWords(schedule({ preset: 'weekly', weekday: 6 }), now)).toBe(`every Sunday at ${time}`)
     expect(scheduleWords(schedule({ preset: 'monthly', month_day: 31 }), now)).toBe(`on day 31 of every month at ${time}`)
     expect(scheduleWords(schedule({ preset: 'hourly', minute: 5 }), now)).toBe('every hour at minute 05')
+  })
+})
+
+describe('lastCleanupWords', () => {
+  it('stands alone in the automatic cleanup row with "cleanup" as its noun', () => {
+    expect(lastCleanupWords({ ...never, status: 'success', finished_at: '2026-12-18T13:00:02Z', total_deleted: 0 }, now, 'cleanup'))
+      .toMatch(/^The last cleanup, at .+, found nothing old enough to remove\.$/)
+    expect(lastCleanupWords({ ...never, status: 'running' }, now, 'cleanup')).toBe('A cleanup is running now.')
+    expect(lastCleanupWords(never, now, 'cleanup')).toBeNull()
+    expect(lastCleanupWords({ ...never, status: 'error', error: 'x' }, now, 'cleanup')).toBeNull()
   })
 })
 

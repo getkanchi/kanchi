@@ -1,12 +1,18 @@
 <script setup lang="ts">
 /**
- * Settings: how long Kanchi keeps history and when it cleans up, a cleanup on demand (counted
- * first, then removed: rule 13), the Slack webhooks workflows post through, and the theme. The
- * page opens with one sentence on cleanup, red only when the last automatic one failed.
+ * Settings, in sections: environments, how long Kanchi keeps history and when it cleans up (a
+ * cleanup on demand is counted first, then removed: rule 13), the Slack webhooks workflows post
+ * through, the connection, and the theme. Each section has its title and purpose on the left and
+ * its controls on the right. Nothing on the page opens a dialog. The page is red only when the
+ * last automatic cleanup failed.
  */
 import { ArrowUpRight } from 'lucide-vue-next'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import StatusIcon from '~/components/StatusIcon.vue'
+import AgentConnectionDetails from '~/components/AgentConnectionDetails.vue'
+import EnvironmentsPanel from '~/components/settings/EnvironmentsPanel.vue'
+import SettingRow from '~/components/settings/SettingRow.vue'
+import SettingsSection from '~/components/settings/SettingsSection.vue'
 import SegmentedControl from '~/components/common/SegmentedControl.vue'
 import Select from '~/components/common/Select.vue'
 import WorkflowSlackConfigPanel from '~/components/workflows/WorkflowSlackConfigPanel.vue'
@@ -17,27 +23,28 @@ import { useConfigStore } from '~/stores/config'
 import { useTheme, type Theme } from '~/composables/useTheme'
 import { useAppVersion } from '~/composables/useAppVersion'
 import type { DataRetentionConfig, RetentionCleanupResponse, RetentionScheduleConfig } from '~/services/apiClient'
-import { WEEKDAYS, cleanupLine, rowsWords, utcTimeWords } from '~/utils/settingsRules'
+import { WEEKDAYS, cleanupLine, lastCleanupWords, rowsWords, utcTimeWords } from '~/utils/settingsRules'
 
 const configStore = useConfigStore()
+const { status } = useSystemStatus()
 const { theme, setTheme } = useTheme()
 const { displayVersion, changelogUrl } = useAppVersion()
 
-/** The windows, each as the sentence "Keep … for [n] days". */
+/** The windows: what is kept, and for how many days. */
 const retentionFields: Array<{ key: keyof DataRetentionConfig, label: string, help: string }> = [
   {
     key: 'task_successful_days',
-    label: 'Keep successful task history for',
-    help: 'Runs that succeeded, with their events, progress and steps.',
+    label: 'Successful runs',
+    help: 'With their events, progress and steps.',
   },
   {
     key: 'task_unsuccessful_days',
-    label: 'Keep failed task history for',
-    help: 'Runs that failed, were retried, revoked or orphaned. Kept longer, for looking back at what broke.',
+    label: 'Failed runs',
+    help: 'Failed, retried, revoked or orphaned. Usually kept longer, for looking back at what broke.',
   },
   {
     key: 'worker_events_days',
-    label: 'Keep worker events and workflow runs for',
+    label: 'Worker events and workflow runs',
     help: 'Workers coming and going, and every workflow run.',
   },
 ]
@@ -94,6 +101,14 @@ const localTime = computed(() => {
   const words = utcTimeWords(Number(scheduleForm.hour ?? 0), Number(scheduleForm.minute ?? 0))
   const here = words.match(/\((.+) here\)/)
   return here ? `${here[1]} here` : null
+})
+/** The automatic cleanup row's help: what on and off mean, and what the last cleanup did. */
+const automaticHelp = computed(() => {
+  const what = scheduleEnabled.value
+    ? 'Removes history older than these windows.'
+    : 'Off: history stays until someone cleans it up.'
+  const last = configStore.config ? lastCleanupWords(configStore.retentionLastRun, new Date(), 'cleanup') : null
+  return last ? `${what} ${last}` : what
 })
 const hasUnsavedChanges = computed(() => {
   return retentionSnapshot() !== savedRetentionSnapshot.value
@@ -221,7 +236,15 @@ async function runCleanup() {
   await executeCleanup(false)
 }
 
+// The environment menu's "Manage environments" opens #environments, from any page or this one.
+const route = useRoute()
+function showSection() {
+  if (route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView({ block: 'start' })
+}
+watch(() => route.hash, showSection)
+
 onMounted(async () => {
+  showSection()
   if (!configStore.config) {
     await configStore.fetchConfig()
   }
@@ -230,134 +253,117 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="max-w-3xl pb-10">
+  <div class="max-w-[880px] pb-10">
     <header class="flex min-h-[52px] items-center first:-mt-6">
       <h1 class="text-base font-semibold tracking-title text-fg">
         Settings
       </h1>
     </header>
 
-    <!-- One sentence on cleanup: red only when the last automatic one failed. -->
+    <!-- Red only when the last automatic cleanup failed: history then grows until someone looks. -->
     <section
-      v-if="line"
+      v-if="line?.tone === 'red'"
       aria-label="Cleanup"
       data-testid="settings-state"
-      class="mt-2"
+      class="mb-4 mt-3 grid grid-cols-[22px_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[22px_minmax(0,1fr)_auto]"
     >
-      <div
-        v-if="line.tone === 'red'"
-        class="mt-3 grid grid-cols-[22px_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[22px_minmax(0,1fr)_auto]"
-      >
-        <span class="mt-[3px] [&_svg]:size-[22px]"><StatusIcon status="failed" /></span>
-        <div class="min-w-0">
-          <p class="text-lg font-medium text-fg">
-            {{ line.title }}<span
-              v-if="line.at"
-              class="font-normal text-fg-muted"
-            > at {{ line.at }}</span>
-          </p>
-          <p
-            v-if="line.why"
-            class="mt-0.5 break-words text-sm text-fg-muted"
-          >
-            {{ line.why }}
-          </p>
-        </div>
-        <Button
-          class="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:mt-0"
-          variant="primary"
-          :disabled="cleanupRunning || hasUnsavedChanges"
-          @click="previewCleanup"
+      <span class="mt-[3px] [&_svg]:size-[22px]"><StatusIcon status="failed" /></span>
+      <div class="min-w-0">
+        <p class="text-lg font-medium text-fg">
+          {{ line.title }}<span
+            v-if="line.at"
+            class="font-normal text-fg-muted"
+          > at {{ line.at }}</span>
+        </p>
+        <p
+          v-if="line.why"
+          class="mt-0.5 break-words text-sm text-fg-muted"
         >
-          Preview a cleanup
-        </Button>
+          {{ line.why }}
+        </p>
       </div>
-      <p
-        v-else
-        class="text-sm text-fg-muted"
+      <Button
+        class="col-start-2 mt-3 justify-self-start sm:col-start-3 sm:mt-0"
+        variant="primary"
+        :disabled="cleanupRunning || hasUnsavedChanges"
+        @click="previewCleanup"
       >
-        {{ line.title }}
-      </p>
+        Preview a cleanup
+      </Button>
     </section>
 
     <p
       v-if="loadError"
-      class="mt-4 text-sm text-danger"
+      class="mt-3 text-sm text-danger"
       role="alert"
     >
       Kanchi could not load the settings: {{ loadError }}
     </p>
 
-    <!-- How long history is kept, and when Kanchi cleans up. -->
-    <section
-      aria-labelledby="settings-history"
-      class="mt-8"
-    >
-      <h2
-        id="settings-history"
-        class="mb-2.5 text-sm font-medium text-fg"
+    <div>
+      <SettingsSection
+        id="environments"
+        title="Environments"
       >
-        History
-      </h2>
-      <form
-        class="rounded-2xl bg-raised p-[18px] shadow-raised"
-        @submit.prevent="saveRetention"
+        <template #description>
+          Each shows only the queues and workers its patterns match. Pick one at the top of the sidebar.
+        </template>
+        <EnvironmentsPanel />
+      </SettingsSection>
+
+      <SettingsSection
+        id="history"
+        title="History"
       >
-        <div class="space-y-4">
-          <div
-            v-for="field in retentionFields"
-            :key="field.key"
-          >
-            <div class="flex flex-wrap items-center gap-2 text-sm text-fg">
-              <label :for="field.key">{{ field.label }}</label>
-              <!-- The number and its unit wrap together. -->
-              <span class="inline-flex items-center gap-2 whitespace-nowrap">
-                <Input
-                  :id="field.key"
-                  v-model.number="retentionForm[field.key]"
-                  type="number"
-                  min="1"
-                  max="3650"
-                  class="w-20"
-                  :disabled="isSaving || isLoading"
-                />
-                days
-              </span>
-            </div>
-            <p class="mt-1 text-xs text-fg-subtle">
-              {{ field.help }}
-            </p>
-          </div>
-        </div>
+        <template #description>
+          How long Kanchi keeps what it records, and when it removes what is older.
+        </template>
 
-        <div class="mt-5 border-t border-line-subtle pt-4">
-          <div class="flex items-start gap-3">
-            <Switch
-              id="automatic-cleanup"
-              class="mt-0.5"
-              :model-value="scheduleEnabled"
-              :disabled="isSaving || isLoading"
-              @update:model-value="scheduleEnabled = $event"
-            />
-            <div class="min-w-0">
-              <label
-                for="automatic-cleanup"
-                class="text-sm text-fg"
-              >Clean up automatically</label>
-              <p class="text-xs text-fg-subtle">
-                {{ scheduleEnabled
-                  ? 'On: Kanchi removes history older than these windows at this time.'
-                  : 'Off: history older than these windows stays until someone cleans it up.' }}
-              </p>
-            </div>
-          </div>
+        <form
+          class="overflow-hidden rounded-2xl bg-raised shadow-raised"
+          @submit.prevent="saveRetention"
+        >
+          <div class="divide-y divide-line-subtle">
+            <SettingRow
+              v-for="field in retentionFields"
+              :key="field.key"
+              :label="field.label"
+              :for="field.key"
+              :help="field.help"
+            >
+              <Input
+                :id="field.key"
+                v-model.number="retentionForm[field.key]"
+                type="number"
+                min="1"
+                max="3650"
+                class="w-[72px] text-right tabular-nums"
+                :disabled="isSaving || isLoading"
+              />
+              <span class="w-8">days</span>
+            </SettingRow>
 
-          <!-- The schedule as one sentence, in UTC as it is stored. -->
-          <div
-            v-if="scheduleEnabled"
-            class="mt-3 sm:pl-[46px]"
-          >
-            <div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+            <SettingRow
+              label="Clean up automatically"
+              for="automatic-cleanup"
+              :help="automaticHelp"
+            >
+              <Switch
+                id="automatic-cleanup"
+                :model-value="scheduleEnabled"
+                :disabled="isSaving || isLoading"
+                @update:model-value="scheduleEnabled = $event"
+              />
+            </SettingRow>
+
+            <!-- The schedule as one sentence, in UTC as it is stored. -->
+            <SettingRow
+              v-if="scheduleEnabled"
+              label="When"
+              short-label
+              for="cleanup-schedule"
+              :help="scheduleForm.preset === 'monthly' ? 'Days past the end of a month run on that month\'s last day.' : null"
+            >
               <span>Every</span>
               <Select
                 id="cleanup-schedule"
@@ -445,189 +451,180 @@ onMounted(async () => {
                 </option>
               </Select>
               <span v-if="scheduleForm.preset !== 'hourly'">UTC<template v-if="localTime">, {{ localTime }}</template></span>
-            </div>
-            <p
-              v-if="scheduleForm.preset === 'monthly'"
-              class="mt-1 text-xs text-fg-subtle"
+            </SettingRow>
+          </div>
+
+          <!-- Save shows only with something to save, at the panel's foot. -->
+          <div
+            v-if="hasUnsavedChanges || saveMessage"
+            class="flex flex-wrap items-center justify-end gap-2 border-t border-line-subtle px-[18px] py-2.5"
+          >
+            <span
+              v-if="saveMessage"
+              role="status"
+              :class="['mr-auto text-sm', saveStatus === 'error' ? 'text-danger' : 'text-fg-muted']"
+            >{{ saveMessage }}</span>
+            <span
+              v-else
+              class="mr-auto text-sm text-fg-muted"
+            >Not saved yet.</span>
+            <Button
+              v-if="hasUnsavedChanges"
+              type="button"
+              variant="ghost"
+              :disabled="isSaving || isLoading"
+              @click="resetRetentionForm"
             >
-              Days past the end of a month run on that month's last day.
+              Undo changes
+            </Button>
+            <Button
+              v-if="hasUnsavedChanges"
+              type="submit"
+              variant="primary"
+              :disabled="isSaving || isLoading"
+            >
+              {{ isSaving ? 'Saving…' : 'Save' }}
+            </Button>
+          </div>
+        </form>
+
+        <!-- A cleanup now: counted first, then removed. Nothing asks whether you are sure. -->
+        <div
+          ref="cleanupSection"
+          class="mt-3 scroll-mt-6 overflow-hidden rounded-2xl bg-raised shadow-raised"
+        >
+          <SettingRow
+            label="Clean up now"
+            :help="hasUnsavedChanges ? 'Save your changes first: a cleanup uses the saved windows.' : 'Counts what is older than the saved windows. Nothing is removed until you remove it.'"
+          >
+            <Button
+              variant="outline"
+              :disabled="cleanupRunning || hasUnsavedChanges"
+              @click="previewCleanup"
+            >
+              {{ cleanupRunning && cleanupMode === 'dry' ? 'Counting…' : cleanupResult?.dry_run ? 'Count again' : 'Preview cleanup' }}
+            </Button>
+          </SettingRow>
+
+          <p
+            v-if="cleanupError"
+            class="border-t border-line-subtle px-[18px] py-3 text-sm text-danger"
+            role="alert"
+          >
+            {{ cleanupError }}
+          </p>
+
+          <div
+            v-if="cleanupResult"
+            class="border-t border-line-subtle px-[18px] py-3"
+            data-testid="cleanup-result"
+          >
+            <p class="text-sm text-fg">
+              <template v-if="cleanupResult.dry_run">
+                {{ cleanupResult.total_deleted ? `A cleanup now would remove ${rowsWords(cleanupResult.total_deleted)}.` : 'Nothing is old enough to remove.' }}
+              </template>
+              <template v-else>
+                Removed {{ rowsWords(cleanupResult.total_deleted) }}.
+              </template>
             </p>
+            <table
+              v-if="cleanupResult.total_deleted"
+              class="mt-3 w-full text-sm"
+            >
+              <thead>
+                <tr class="text-left text-xs text-fg-subtle">
+                  <th class="pb-1.5 pr-4 font-normal">
+                    What
+                  </th>
+                  <th class="pb-1.5 pr-4 font-normal">
+                    Older than
+                  </th>
+                  <th class="pb-1.5 text-right font-normal">
+                    Rows
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="result in cleanupResult.results"
+                  :key="result.key"
+                  class="border-t border-line-subtle"
+                >
+                  <td class="py-1.5 pr-4 text-fg">
+                    {{ result.label }}
+                  </td>
+                  <td class="py-1.5 pr-4 tabular-nums text-fg-muted">
+                    {{ result.retention_days }} days
+                  </td>
+                  <td class="py-1.5 text-right tabular-nums text-fg-muted">
+                    {{ rowsWords(result.deleted).replace(/ rows?$/, '') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div
+              v-if="cleanupResult.dry_run && cleanupResult.total_deleted"
+              class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1"
+            >
+              <Button
+                variant="destructive"
+                :disabled="cleanupRunning"
+                @click="runCleanup"
+              >
+                {{ cleanupRunning && cleanupMode === 'live' ? 'Removing…' : `Remove ${rowsWords(cleanupResult.total_deleted)}` }}
+              </Button>
+              <span class="text-xs text-fg-subtle">Removed rows cannot be brought back. A few more may have aged out since the count.</span>
+            </div>
           </div>
         </div>
+      </SettingsSection>
 
-        <div class="mt-5 flex flex-wrap items-center gap-2">
-          <Button
-            type="submit"
-            variant="primary"
-            :disabled="isSaving || isLoading || !hasUnsavedChanges"
-          >
-            {{ isSaving ? 'Saving…' : 'Save' }}
-          </Button>
-          <Button
-            v-if="hasUnsavedChanges"
-            type="button"
-            variant="ghost"
-            :disabled="isSaving || isLoading"
-            @click="resetRetentionForm"
-          >
-            Undo changes
-          </Button>
-          <span
-            v-if="saveMessage"
-            role="status"
-            :class="['text-sm', saveStatus === 'error' ? 'text-danger' : 'text-fg-muted']"
-          >{{ saveMessage }}</span>
-        </div>
-      </form>
-    </section>
-
-    <!-- A cleanup now: counted first, then removed. Nothing asks whether you are sure. -->
-    <section
-      ref="cleanupSection"
-      aria-labelledby="settings-cleanup"
-      class="mt-8 scroll-mt-6"
-    >
-      <h2
-        id="settings-cleanup"
-        class="mb-2.5 text-sm font-medium text-fg"
+      <SettingsSection
+        id="slack"
+        title="Slack"
       >
-        Clean up now
-      </h2>
-      <div class="rounded-2xl bg-raised p-[18px] shadow-raised">
-        <p class="text-sm text-fg-muted">
-          A preview counts what is older than the saved windows. Nothing is removed until you remove it.
-        </p>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            :disabled="cleanupRunning || hasUnsavedChanges"
-            @click="previewCleanup"
-          >
-            {{ cleanupRunning && cleanupMode === 'dry' ? 'Counting…' : cleanupResult?.dry_run ? 'Count again' : 'Preview cleanup' }}
-          </Button>
-          <span
-            v-if="hasUnsavedChanges"
-            class="text-sm text-fg-muted"
-          >Save your changes first: a cleanup uses the saved windows.</span>
-        </div>
-
-        <p
-          v-if="cleanupError"
-          class="mt-3 break-words text-sm text-danger"
-          role="alert"
-        >
-          {{ cleanupError }}
-        </p>
-
-        <div
-          v-if="cleanupResult"
-          class="mt-4 border-t border-line-subtle pt-4"
-          data-testid="cleanup-result"
-        >
-          <p class="text-sm text-fg">
-            <template v-if="cleanupResult.dry_run">
-              {{ cleanupResult.total_deleted ? `A cleanup now would remove ${rowsWords(cleanupResult.total_deleted)}.` : 'Nothing is old enough to remove.' }}
-            </template>
-            <template v-else>
-              Removed {{ rowsWords(cleanupResult.total_deleted) }}.
-            </template>
-          </p>
-          <table
-            v-if="cleanupResult.total_deleted"
-            class="mt-3 w-full text-sm"
-          >
-            <thead>
-              <tr class="text-left text-xs text-fg-subtle">
-                <th class="pb-1.5 pr-4 font-normal">
-                  What
-                </th>
-                <th class="pb-1.5 pr-4 font-normal">
-                  Older than
-                </th>
-                <th class="pb-1.5 text-right font-normal">
-                  Rows
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="result in cleanupResult.results"
-                :key="result.key"
-                class="border-t border-line-subtle"
-              >
-                <td class="py-1.5 pr-4 text-fg">
-                  {{ result.label }}
-                </td>
-                <td class="py-1.5 pr-4 tabular-nums text-fg-muted">
-                  {{ result.retention_days }} days
-                </td>
-                <td class="py-1.5 text-right tabular-nums text-fg-muted">
-                  {{ rowsWords(result.deleted).replace(/ rows?$/, '') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <Button
-            v-if="cleanupResult.dry_run && cleanupResult.total_deleted"
-            class="mt-4"
-            variant="destructive"
-            :disabled="cleanupRunning"
-            @click="runCleanup"
-          >
-            {{ cleanupRunning && cleanupMode === 'live' ? 'Removing…' : `Remove ${rowsWords(cleanupResult.total_deleted)}` }}
-          </Button>
-          <p
-            v-if="cleanupResult.dry_run && cleanupResult.total_deleted"
-            class="mt-1.5 text-xs text-fg-subtle"
-          >
-            Removed rows cannot be brought back. A few more may have aged out since the count.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <section
-      aria-labelledby="settings-slack"
-      class="mt-8"
-    >
-      <h2
-        id="settings-slack"
-        class="text-sm font-medium text-fg"
-      >
-        Slack webhooks
-      </h2>
-      <p class="mb-2.5 mt-0.5 text-sm text-fg-muted">
-        Workflows post to Slack through these.
-      </p>
-      <WorkflowSlackConfigPanel
-        :active="true"
-        :enable-selection="false"
-      />
-    </section>
-
-    <section
-      aria-labelledby="settings-appearance"
-      class="mt-8"
-    >
-      <h2
-        id="settings-appearance"
-        class="mb-2.5 text-sm font-medium text-fg"
-      >
-        Appearance
-      </h2>
-      <div class="flex flex-wrap items-center gap-3 rounded-2xl bg-raised p-[18px] shadow-raised">
-        <span class="text-sm text-fg">Theme</span>
-        <SegmentedControl
-          label="Theme"
-          :options="THEMES"
-          :model-value="theme"
-          @update:model-value="setTheme"
+        <template #description>
+          Workflows post to Slack through these webhooks.
+        </template>
+        <WorkflowSlackConfigPanel
+          :active="true"
+          :enable-selection="false"
         />
-        <span class="w-full text-xs text-fg-subtle">For this browser only.</span>
-      </div>
-    </section>
+      </SettingsSection>
 
-    <footer class="mt-10 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-subtle">
+      <SettingsSection
+        id="connection"
+        title="Connection"
+      >
+        <template #description>
+          {{ status.detail }}
+        </template>
+        <div class="rounded-2xl bg-raised p-[18px] shadow-raised">
+          <AgentConnectionDetails wide />
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
+        id="appearance"
+        title="Appearance"
+      >
+        <template #description>
+          For this browser only.
+        </template>
+        <div class="overflow-hidden rounded-2xl bg-raised shadow-raised">
+          <SettingRow label="Theme">
+            <SegmentedControl
+              label="Theme"
+              :options="THEMES"
+              :model-value="theme"
+              @update:model-value="setTheme"
+            />
+          </SettingRow>
+        </div>
+      </SettingsSection>
+    </div>
+
+    <footer class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-subtle pt-5 text-sm text-fg-subtle">
       <span>Kanchi {{ displayVersion }}</span>
       <a
         href="https://github.com/getkanchi/kanchi"

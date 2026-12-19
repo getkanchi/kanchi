@@ -11,50 +11,88 @@
           class="flex flex-wrap items-start gap-x-4 gap-y-2 px-[18px] py-3"
           data-testid="slack-webhook"
         >
-          <div class="min-w-0 flex-[1_1_240px] text-sm">
-            <p class="font-medium text-fg">
-              {{ row.config.name }}
-            </p>
+          <!-- Deleting asks in the row, by name: the workflows that post through it. -->
+          <template v-if="configToDelete?.id === row.config.id">
             <p
-              v-if="row.config.description"
-              class="mt-0.5 text-fg-muted"
+              class="min-w-0 flex-[1_1_280px] text-sm text-fg"
+              role="group"
+              :aria-label="`Delete ${row.config.name}`"
             >
-              {{ row.config.description }}
+              Delete {{ row.config.name }}?
+              <span class="text-fg-muted">
+                <template v-if="deleteUsers.length">
+                  {{ deleteUsers.length === 1 ? 'One workflow posts' : `${deleteUsers.length} workflows post` }} through it: {{ namesWords(deleteUsers.map(w => `“${w.name}”`)) }}. Their Slack action fails until it gets another webhook.
+                </template>
+                <template v-else>
+                  No workflow posts through it. It cannot be brought back.
+                </template>
+              </span>
             </p>
-            <p class="mt-0.5 text-fg-muted">
-              {{ row.usedBy }}<template v-if="row.lastSent">
-                · Last sent {{ row.lastSent }}
-              </template>
-            </p>
-            <p class="mt-0.5 break-all font-mono text-xs tracking-mono text-fg-subtle">
-              {{ row.config.config?.webhook_url_set ? row.config.config.webhook_url : 'No webhook URL set' }}
-            </p>
-          </div>
-          <div class="-my-0.5 flex shrink-0 items-center gap-1">
-            <Button
-              v-if="selectionEnabled"
-              variant="default"
-              size="sm"
-              @click="selectConfig(row.config)"
-            >
-              Use
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              @click="startEdit(row.config)"
-            >
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              :disabled="deletingId === row.config.id"
-              @click="confirmDelete(row.config)"
-            >
-              Delete
-            </Button>
-          </div>
+            <div class="-my-0.5 flex shrink-0 items-center gap-1">
+              <Button
+                variant="destructive"
+                size="sm"
+                :disabled="!!deletingId"
+                @click="deleteConfig"
+              >
+                {{ deletingId ? 'Deleting…' : 'Delete webhook' }}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :disabled="!!deletingId"
+                @click="configToDelete = null"
+              >
+                Keep it
+              </Button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="min-w-0 flex-[1_1_240px] text-sm">
+              <p class="font-medium text-fg">
+                {{ row.config.name }}
+              </p>
+              <p
+                v-if="row.config.description"
+                class="mt-0.5 text-fg-muted"
+              >
+                {{ row.config.description }}
+              </p>
+              <p class="mt-0.5 text-fg-muted">
+                {{ row.usedBy }}<template v-if="row.lastSent">
+                  · Last sent {{ row.lastSent }}
+                </template>
+              </p>
+              <p class="mt-0.5 break-all font-mono text-xs tracking-mono text-fg-subtle">
+                {{ row.config.config?.webhook_url_set ? row.config.config.webhook_url : 'No webhook URL set' }}
+              </p>
+            </div>
+            <div class="-my-0.5 flex shrink-0 items-center gap-1">
+              <Button
+                v-if="selectionEnabled"
+                variant="default"
+                size="sm"
+                @click="selectConfig(row.config)"
+              >
+                Use
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                @click="startEdit(row.config)"
+              >
+                Edit
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :disabled="deletingId === row.config.id"
+                @click="confirmDelete(row.config)"
+              >
+                Delete
+              </Button>
+            </div>
+          </template>
         </li>
       </ul>
       <p
@@ -163,41 +201,6 @@
       <Plus />
       New webhook
     </Button>
-
-    <!-- What deleting does, by name: the workflows that post through it. -->
-    <Dialog
-      :open="!!configToDelete"
-      @update:open="val => !val && (configToDelete = null)"
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete {{ configToDelete?.name }}?</DialogTitle>
-          <DialogDescription>
-            <template v-if="deleteUsers.length">
-              {{ deleteUsers.length === 1 ? 'One workflow posts' : `${deleteUsers.length} workflows post` }} through it: {{ namesWords(deleteUsers.map(w => `“${w.name}”`)) }}. Their Slack action fails until it gets another webhook.
-            </template>
-            <template v-else>
-              No workflow posts through it. It cannot be brought back.
-            </template>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button
-            variant="ghost"
-            @click="configToDelete = null"
-          >
-            Keep it
-          </Button>
-          <Button
-            variant="destructive"
-            :disabled="!!deletingId"
-            @click="deleteConfig"
-          >
-            Delete webhook
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </div>
 </template>
 
@@ -213,14 +216,6 @@ import { Plus } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { Textarea } from '~/components/ui/textarea'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '~/components/ui/dialog'
 import type {
   ActionConfigDefinition,
   ActionConfigCreateRequest,
@@ -270,7 +265,7 @@ function usersOf(configId: string | undefined): WorkflowDefinition[] {
 const rows = computed(() => slackConfigs.value.map((config) => {
   const users = usersOf(config.id)
   const usedBy = users.length
-    ? `Used by ${namesWords(users.map(w => w.name))}`
+    ? `Used by ${namesWords(users.map(w => `“${w.name}”`))}`
     : 'No workflow uses it'
   return {
     config,
