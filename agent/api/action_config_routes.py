@@ -1,12 +1,21 @@
 """API routes for action configuration management."""
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from config import Config
-from models import ActionConfigCreateRequest, ActionConfigDefinition, ActionConfigUpdateRequest
+from models import (
+    ActionConfigCreateRequest,
+    ActionConfigDefinition,
+    ActionConfigUpdateRequest,
+    ActionResult,
+    SlackWebhookTestRequest,
+)
 from security.dependencies import get_auth_dependency
-from services.action_config_service import ActionConfigService
+from services.action_config_service import MASK, ActionConfigService
+from services.actions.slack_action import SlackActionHandler
 from services.name_conflict import DuplicateNameError
 
 
@@ -53,6 +62,30 @@ def create_router(app_state) -> APIRouter:
         config_service = ActionConfigService(session)
         configs = config_service.list_configs(action_type=action_type, limit=limit, offset=offset)
         return configs
+
+    @router.post("/test", response_model=ActionResult)
+    def test_slack_webhook(request: SlackWebhookTestRequest, session: Session = Depends(get_db)):
+        """Send a fixed test message to a Slack webhook before saving it.
+
+        `webhook_url` tests a new or changed URL; `config_id` tests a stored webhook.
+        Nothing is saved and the webhook's usage count is not changed.
+        """
+        webhook_url = (request.webhook_url or "").strip()
+        if not webhook_url and request.config_id:
+            config = ActionConfigService(session).get_config(request.config_id, reveal_secrets=True)
+            if not config:
+                raise HTTPException(status_code=404, detail="Action config not found")
+            if config.action_type != "slack.notify":
+                raise HTTPException(status_code=400, detail="Action config is not a Slack webhook")
+            webhook_url = str(config.config.get("webhook_url") or "").strip()
+
+        if not webhook_url:
+            raise HTTPException(status_code=400, detail="Webhook URL is required")
+        if MASK in webhook_url:
+            raise HTTPException(status_code=400, detail="Enter the full webhook URL to test it")
+
+        handler = SlackActionHandler(session=session, db_manager=app_state.db_manager)
+        return asyncio.run(handler.send_test(webhook_url))
 
     @router.get("/{config_id}", response_model=ActionConfigDefinition)
     def get_action_config(config_id: str, session: Session = Depends(get_db)):

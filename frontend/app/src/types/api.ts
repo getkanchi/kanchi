@@ -163,6 +163,26 @@ export interface ActionConfigUpdateRequest {
 }
 
 /**
+ * ActionResult
+ * Result of action execution.
+ */
+export interface ActionResult {
+  /** Action Type */
+  action_type: string;
+  /** Status */
+  status: "success" | "failed" | "skipped";
+  /** Result */
+  result: Record<string, any> | null;
+  /** Error Message */
+  error_message: string | null;
+  /**
+   * Duration Ms
+   * @default 0
+   */
+  duration_ms: number;
+}
+
+/**
  * ActionTestRequest
  * Send one action once, with a sample event, without saving anything.
  */
@@ -1229,6 +1249,17 @@ export interface RetentionScheduleConfig {
    * @default "UTC"
    */
   timezone: "UTC";
+}
+
+/**
+ * SlackWebhookTestRequest
+ * Send a test message to a Slack webhook before saving it.
+ */
+export interface SlackWebhookTestRequest {
+  /** Webhook Url */
+  webhook_url?: string | null;
+  /** Config Id */
+  config_id?: string | null;
 }
 
 /**
@@ -3766,6 +3797,27 @@ export class Api<
         path: `/api/action-configs`,
         method: "GET",
         query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Send a fixed test message to a Slack webhook before saving it. `webhook_url` tests a new or changed URL; `config_id` tests a stored webhook. Nothing is saved and the webhook's usage count is not changed.
+     *
+     * @tags action-configs
+     * @name TestSlackWebhookApiActionConfigsTestPost
+     * @summary Test Slack Webhook
+     * @request POST:/api/action-configs/test
+     */
+    testSlackWebhookApiActionConfigsTestPost: (
+      data: SlackWebhookTestRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<ActionResult, HTTPValidationError>({
+        path: `/api/action-configs/test`,
+        method: "POST",
+        body: data,
+        type: "application/json",
         format: "json",
         ...params,
       }),

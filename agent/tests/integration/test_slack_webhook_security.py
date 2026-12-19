@@ -184,3 +184,74 @@ def test_successful_send_masks_the_url_in_its_result(db_session, monkeypatch):
 
     assert result.status == "success"
     assert "SECRETtoken" not in result.model_dump_json()
+
+
+def test_test_endpoint_sends_the_hello_message_to_a_new_url(client, monkeypatch):
+    recorder = RecordingSession()
+    monkeypatch.setattr(slack_module.aiohttp, "ClientSession", recorder)
+
+    response = client.post("/api/action-configs/test", json={"webhook_url": SECRET})
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "success"
+    assert result["result"]["message"] == "Hello I am Kanchi"
+    assert recorder.calls[0][0] == SECRET
+    assert recorder.calls[0][1]["json"]["attachments"][0]["text"] == "Hello I am Kanchi"
+    assert "SECRETtoken" not in response.text
+
+
+def test_test_endpoint_can_use_a_stored_webhook(client, monkeypatch):
+    created = create(client, SECRET).json()
+    recorder = RecordingSession()
+    monkeypatch.setattr(slack_module.aiohttp, "ClientSession", recorder)
+
+    response = client.post("/api/action-configs/test", json={"config_id": created["id"]})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "success"
+    assert recorder.calls[0][0] == SECRET
+    assert "SECRETtoken" not in response.text
+    assert client.get(f"/api/action-configs/{created['id']}").json()["usage_count"] == 0
+
+
+def test_test_endpoint_reports_failures_without_leaking_the_response_body(client, monkeypatch):
+    recorder = RecordingSession(status=500)
+    monkeypatch.setattr(slack_module.aiohttp, "ClientSession", recorder)
+
+    response = client.post("/api/action-configs/test", json={"webhook_url": SECRET})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "failed"
+    assert response.json()["error_message"] == "Slack returned HTTP 500"
+    assert "internal secret body" not in response.text
+    assert "SECRETtoken" not in response.text
+
+
+def test_test_endpoint_requires_a_full_webhook_url(client):
+    missing = client.post("/api/action-configs/test", json={})
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "Webhook URL is required"
+
+    masked = client.post(
+        "/api/action-configs/test", json={"webhook_url": "https://hooks.slack.com/\u2026en9z"}
+    )
+    assert masked.status_code == 400
+    assert masked.json()["detail"] == "Enter the full webhook URL to test it"
+
+
+def test_test_endpoint_rejects_unknown_or_non_slack_config(client):
+    missing = client.post("/api/action-configs/test", json={"config_id": "missing"})
+    assert missing.status_code == 404
+
+    other = client.post(
+        "/api/action-configs",
+        json={
+            "name": f"other-{uuid.uuid4()}",
+            "action_type": "other",
+            "config": {},
+        },
+    ).json()
+    response = client.post("/api/action-configs/test", json={"config_id": other["id"]})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Action config is not a Slack webhook"
