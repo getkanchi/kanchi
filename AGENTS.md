@@ -191,7 +191,7 @@ date. Never edit `frontend/app/src/types/` by hand.
 | `AUTH_ENABLED` | `false` | Require sign-in for the API, WebSocket and API docs. Off on a non-loopback `WS_HOST` logs a start-up warning. |
 | `AUTH_BASIC_ENABLED` | `false` | Username and password sign-in. |
 | `BASIC_AUTH_USERNAME` | unset | Basic auth user. |
-| `BASIC_AUTH_PASSWORD_HASH` | unset | `pbkdf2_sha256$<iterations>$<salt>$<base64 hash>` (README shows how to make one). |
+| `BASIC_AUTH_PASSWORD_HASH` | unset | `pbkdf2_sha256$<iterations>$<salt>$<base64 hash>` ([Access](https://kanchi.io/docs/access/#basic-sign-in) shows how to make one). |
 | `BASIC_AUTH_PASSWORD` | unset | Plain-text password; local testing only. |
 | `AUTH_GOOGLE_ENABLED` / `AUTH_GITHUB_ENABLED` | `false` | OAuth providers. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | unset | Google OAuth app. |

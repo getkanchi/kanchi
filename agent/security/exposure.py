@@ -67,7 +67,7 @@ def unauthenticated_exposure(config: Config) -> str | None:
             "  - create workflows and webhook actions, and change or purge settings and data.",
             "Turn authentication on: AUTH_ENABLED=true, then AUTH_BASIC_ENABLED=true with",
             "BASIC_AUTH_USERNAME and BASIC_AUTH_PASSWORD_HASH, or Google or GitHub OAuth",
-            "(see 'Authentication' in README.md). To keep Kanchi private instead,",
+            "(see https://kanchi.io/docs/access/). To keep Kanchi private instead,",
             *private,
             _BANNER,
         ]

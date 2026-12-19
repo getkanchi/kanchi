@@ -76,8 +76,9 @@ def spa_csp(script_hashes: list[str], extra_connect: list[str]) -> str:
 
     - script-src: same-origin bundles plus the hashes of this page's inline scripts.
     - style-src 'unsafe-inline': the UI libraries set inline style attributes and inject
-      <style> elements at run time (see the security section of README.md). Styles cannot
-      run script, and frame-ancestors, base-uri and form-action stay locked down.
+      <style> elements at run time (https://kanchi.io/docs/access/#security-headers).
+      Styles cannot run script, and frame-ancestors, base-uri and form-action stay locked
+      down.
     - img-src https: sign-in avatars come from the OAuth provider's image hosts.
     - connect-src: same-origin API, the WebSocket on this host (named explicitly because
       older browsers do not let 'self' match ws: and wss:), and any API or WebSocket URL
