@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * Kanchi's mark with the environment being shown, at the top of the sidebar (or the start of
- * the compact bar). Choosing an environment filters every page to its queues and workers.
+ * the compact bar). Choosing an environment filters every page to its queues and workers;
+ * environments are added and changed in Settings, which the menu's last item opens.
  */
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { Check } from 'lucide-vue-next'
 import { useEnvironmentStore } from '~/stores/environment'
 import {
@@ -14,8 +15,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu'
-import EnvironmentManagementDialog from '~/components/EnvironmentManagementDialog.vue'
 import KanchiMark from '~/components/KanchiMark.vue'
+import { patternsLine } from '~/utils/environmentRules'
 
 withDefaults(defineProps<{
   /** sidebar: the full-width row; compact: the mark, and the name from 640 px. */
@@ -23,7 +24,6 @@ withDefaults(defineProps<{
 }>(), { variant: 'sidebar' })
 
 const environmentStore = useEnvironmentStore()
-const isManageDialogOpen = ref(false)
 
 const displayName = computed(() => environmentStore.activeEnvironment?.name ?? 'All environments')
 
@@ -99,14 +99,7 @@ async function deactivateAll() {
             v-if="env.description"
             class="text-xs text-fg-muted"
           >{{ env.description }}</span>
-          <span
-            v-if="env.queue_patterns.length > 0"
-            class="truncate text-xs text-fg-subtle"
-          >Queues {{ env.queue_patterns.join(', ') }}</span>
-          <span
-            v-if="env.worker_patterns.length > 0"
-            class="truncate text-xs text-fg-subtle"
-          >Workers {{ env.worker_patterns.join(', ') }}</span>
+          <span class="truncate text-xs text-fg-subtle">{{ patternsLine(env) }}</span>
         </div>
         <Check
           v-if="environmentStore.activeEnvironment?.id === env.id"
@@ -115,11 +108,9 @@ async function deactivateAll() {
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />
-      <DropdownMenuItem @select="isManageDialogOpen = true">
-        Manage environments…
+      <DropdownMenuItem @select="navigateTo('/settings/workspace#environments')">
+        {{ environmentStore.environments.length ? 'Manage environments' : 'Set up environments' }}
       </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
-
-  <EnvironmentManagementDialog v-model:open="isManageDialogOpen" />
 </template>

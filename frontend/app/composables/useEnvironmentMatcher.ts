@@ -123,7 +123,8 @@ function tokensFor(pattern: string): number[] {
   return tokens
 }
 
-function matchesAnyPattern(value: string | null, patterns: string[] | null | undefined): boolean {
+/** Does one value match any of the patterns? False for an empty value or no patterns. */
+export function matchesAnyPattern(value: string | null, patterns: string[] | null | undefined): boolean {
   if (!value || !patterns?.length) return false
   const normalized = value.trim()
   if (!normalized) return false

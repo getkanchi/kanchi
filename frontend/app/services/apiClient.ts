@@ -142,6 +142,9 @@ export interface TaskTrendSummary {
 /** Path segments go into the URL as they are in the generated client; escape them here. */
 const segment = encodeURIComponent
 
+/** A request header that tells the interceptor to leave out the session (see below). */
+const ALL_ENVIRONMENTS = 'X-Kanchi-All-Environments'
+
 export class ApiService {
   private api: Api<unknown>
 
@@ -161,7 +164,11 @@ export class ApiService {
     })
 
     this.api.instance.interceptors.request.use((config) => {
-      if (this.sessionId) {
+      // A request marked ALL_ENVIRONMENTS goes without the session, so the server applies no
+      // environment to it; the marker itself is not sent.
+      if (config.headers[ALL_ENVIRONMENTS]) {
+        config.headers.delete(ALL_ENVIRONMENTS)
+      } else if (this.sessionId) {
         config.headers['X-Session-Id'] = this.sessionId
       }
       if (this.accessToken) {
@@ -375,6 +382,11 @@ export class ApiService {
   // Queues (depth as the ingesting process last read it from the broker)
   async getQueues(): Promise<QueueListResponse> {
     return (await this.api.api.listQueuesApiQueuesGet()).data
+  }
+
+  /** Every queue Kanchi knows, whichever environment this browser shows (the environment editor matches patterns against all of them). */
+  async getAllQueues(): Promise<QueueListResponse> {
+    return (await this.api.api.listQueuesApiQueuesGet({ headers: { [ALL_ENVIRONMENTS]: '1' } })).data
   }
 
   async getQueue(name: string): Promise<QueueDetail> {
