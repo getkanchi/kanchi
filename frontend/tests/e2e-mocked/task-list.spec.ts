@@ -155,6 +155,32 @@ test('a task that reports progress shows it beside the list too', async ({ page,
   await expect(panel.getByTestId('task-progress')).toHaveCount(0)
 })
 
+test('a run that succeeded shows what it returned, wrapped as Python prints it', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': {
+      data: [
+        taskEvent('t-1', { task_name: 'media.tasks.render_thumbnail', event_type: 'task-succeeded', result: '{\'path\': \'uploads/6350f5bb.jpg\', \'sizes\': [160, 320, 640]}' }),
+        taskEvent('t-2', { task_name: 'mailer.tasks.notify', event_type: 'task-succeeded', result: 'None' }),
+      ],
+      pagination: { page: 0, limit: 10, total: 2, total_pages: 1, has_next: false, has_prev: false },
+    },
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.connected()
+
+  await page.getByRole('cell', { name: 'media.tasks.render_thumbnail', exact: true }).click()
+  const panel = page.getByTestId('task-run-panel')
+  const result = panel.getByTestId('run-result')
+  expect(await result.textContent()).toBe('{\'path\': \'uploads/6350f5bb.jpg\',\n \'sizes\': [160, 320, 640]}')
+
+  // A task that returned None has nothing to show.
+  await page.getByRole('cell', { name: 'mailer.tasks.notify', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'notify' })).toBeVisible()
+  await expect(panel.getByTestId('run-result')).toHaveCount(0)
+})
+
 test('a run that is one of many failures says so and folds its traceback; a lone one opens with it', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const traceback = 'Traceback (most recent call last):\n  File "/app/billing/gateway.py", line 88, in charge\n    response = session.post(\nGatewayTimeout: No answer after 10.0 s'

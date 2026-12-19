@@ -2,8 +2,8 @@
 /**
  * One run, the same beside the task list and on its own page (the design's run panel, no tabs):
  * its state, task, time and worker, its ID; Rerun and Resolve with what happened already under
- * them; then in a developer's order its traceback (when it failed), its arguments, its attempts,
- * its progress, and what every run of the task shares. Kanchi shows what happened; whether to rerun is the
+ * them; then in a developer's order its traceback (when it failed), its arguments, what it
+ * returned, its attempts, its progress, and what every run of the task shares. Kanchi shows what happened; whether to rerun is the
  * developer's call (plans/run-page.md in the design repository).
  */
 import { computed, nextTick, ref, toRef, watch } from 'vue'
@@ -18,7 +18,7 @@ import { taskListPath } from '~/components/shell/navigation'
 import { useCopy } from '~/composables/useCopy'
 import { formatRowTime, formatRuntime, formatShortTime, splitModule } from '~/utils/taskFormat'
 import { parseTraceback } from '~/utils/traceback'
-import { hasCut } from '~/utils/pyRepr'
+import { hasCut, pyReprBlock } from '~/utils/pyRepr'
 import { countMarkers, diffArgs, type ArgPair, type Change } from '~/utils/argTree'
 import { describeRequestError } from '~/utils/requestError'
 import { runTimeline } from '~/utils/runTimeline'
@@ -199,6 +199,22 @@ const errorText = computed(() => {
 /* ---- arguments ---- */
 
 const cut = computed(() => hasCut(props.task.args) || hasCut(props.task.kwargs))
+
+/* ---- what it returned ---- */
+
+/**
+ * What a run that succeeded returned, as Celery reported it: Python's repr of the value, cut at
+ * the task's resultrepr_maxsize (1,024 characters unless the task sets another). A task that
+ * returned None says nothing here.
+ */
+const resultText = computed(() => {
+  const value = props.task.result
+  if (props.task.event_type !== 'task-succeeded' || value === null || value === undefined) return ''
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+  return text === 'None' ? '' : text
+})
+/** Read as the arguments are: an entry per line once it is long. */
+const resultBlock = computed(() => (typeof props.task.result === 'string' ? pyReprBlock(resultText.value) : resultText.value))
 
 /* ---- timeline ---- */
 
@@ -459,6 +475,24 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
       </div>
 
       <template v-if="!review">
+        <!-- What it returned -->
+        <template v-if="resultText">
+          <div class="mb-2.5 mt-[22px] flex items-baseline justify-between gap-3 font-semibold text-fg">
+            Result
+            <button
+              type="button"
+              class="font-normal text-fg-subtle hover:text-fg-muted"
+              @click="copyToClipboard(resultText, `result-${task.task_id}`)"
+            >
+              {{ isCopied(`result-${task.task_id}`) ? 'Copied' : 'Copy' }}
+            </button>
+          </div>
+          <pre
+            class="m-0 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-sunken px-3.5 py-3 font-mono text-xs leading-5 tracking-mono text-fg shadow-[inset_0_0_0_1px_var(--border-subtle)]"
+            data-testid="run-result"
+          >{{ resultBlock }}</pre>
+        </template>
+
         <!-- Its attempts -->
         <template v-if="waterfall.length">
           <div class="mb-2.5 mt-[22px] flex justify-between font-semibold text-fg">
