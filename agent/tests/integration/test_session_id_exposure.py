@@ -37,6 +37,41 @@ def test_task_action_list_does_not_return_session_ids(make_client):
     assert "initiated_session_id" not in response.json()["data"][0]
 
 
+def test_task_action_list_and_detail_say_whether_the_callers_session_started_it(make_client):
+    from app import app_state
+
+    client = make_client()
+    with app_state.db_manager.get_session() as session:
+        session.add(
+            TaskActionDB(
+                id="action-own",
+                action_type="rerun",
+                status="completed",
+                initiated_by="anonymous",
+                initiated_session_id=SESSION,
+                created_at=datetime.now(UTC),
+                original_task_ids=["t1"],
+            )
+        )
+        session.commit()
+
+    def own(response):
+        assert response.status_code == 200, response.text
+        assert SESSION not in response.text
+        body = response.json()
+        rows = body["data"] if "data" in body else [body]
+        return next(r for r in rows if r["id"] == "action-own")["initiated_by_current_session"]
+
+    other = "4b0c2c6e-0000-4000-8000-00000000cafe"
+    assert own(client.get("/api/task-actions", headers={"X-Session-Id": SESSION})) is True
+    assert own(client.get("/api/task-actions", headers={"X-Session-Id": other})) is False
+    assert own(client.get("/api/task-actions")) is False
+    assert (
+        own(client.get("/api/task-actions/action-own", headers={"X-Session-Id": SESSION})) is True
+    )
+    assert own(client.get("/api/task-actions/action-own")) is False
+
+
 class FakeSocket:
     def __init__(self):
         self.sent = []

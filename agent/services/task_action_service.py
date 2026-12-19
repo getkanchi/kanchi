@@ -319,16 +319,18 @@ class TaskActionService:
         self._broadcast(detail)
         return detail
 
-    def list_actions(self, limit: int = 20) -> list[TaskActionSummary]:
+    def list_actions(
+        self, limit: int = 20, session_id: str | None = None
+    ) -> list[TaskActionSummary]:
         rows = (
             self.session.query(TaskActionDB)
             .order_by(TaskActionDB.created_at.desc())
             .limit(max(1, min(limit, 100)))
             .all()
         )
-        return [self._action_to_summary(row) for row in rows]
+        return [self._action_to_summary(row, session_id) for row in rows]
 
-    def get_action(self, action_id: str) -> TaskActionDetail:
+    def get_action(self, action_id: str, session_id: str | None = None) -> TaskActionDetail:
         action = self.session.query(TaskActionDB).filter(TaskActionDB.id == action_id).one_or_none()
         if not action:
             raise KeyError(action_id)
@@ -346,7 +348,7 @@ class TaskActionService:
             self._item_to_model(item, rerun_tasks.get(item.rerun_task_id or ""))
             for item in items_db
         ]
-        summary = self._action_to_summary(action)
+        summary = self._action_to_summary(action, session_id)
         return TaskActionDetail(
             **summary.model_dump(),
             items=items,
@@ -920,7 +922,10 @@ class TaskActionService:
         else:
             action.status = TaskActionStatus.FAILED.value
 
-    def _action_to_summary(self, action: TaskActionDB) -> TaskActionSummary:
+    def _action_to_summary(
+        self, action: TaskActionDB, session_id: str | None = None
+    ) -> TaskActionSummary:
+        """The action as a client sees it: whether its own session started it, never whose did."""
         return TaskActionSummary(
             id=action.id,
             action_type=TaskActionType(action.action_type),
@@ -928,6 +933,8 @@ class TaskActionService:
             initiated_by_user_id=action.initiated_by_user_id,
             initiated_by=action.initiated_by,
             initiated_session_id=action.initiated_session_id,
+            initiated_by_current_session=bool(session_id)
+            and action.initiated_session_id == session_id,
             created_at=action.created_at,
             started_at=action.started_at,
             completed_at=action.completed_at,
@@ -979,8 +986,10 @@ class TaskActionService:
     def _broadcast(self, detail: TaskActionDetail) -> None:
         if not self.connection_manager:
             return
+        # Every client gets False here; the connection manager tells the initiator it is its own.
         event = TaskActionWebSocketEvent(
-            **detail.model_dump(), initiated_session_id=detail.initiated_session_id
+            **detail.model_dump(exclude={"initiated_by_current_session"}),
+            initiated_session_id=detail.initiated_session_id,
         )
         queue_method = getattr(self.connection_manager, "queue_task_action_broadcast", None)
         if queue_method:

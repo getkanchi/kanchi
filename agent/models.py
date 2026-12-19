@@ -382,7 +382,7 @@ class TaskActionSummary(BaseModel):
     # The initiator's session ID is a credential-like value (it names an auth session), so it
     # is kept for server-side use and never serialised to clients.
     initiated_session_id: str | None = Field(default=None, exclude=True)
-    # Set per WebSocket client: true on the client whose session started the action.
+    # Set per client (its X-Session-Id, or its WebSocket): true when its session started it.
     initiated_by_current_session: bool = False
     created_at: datetime
     started_at: datetime | None = None
