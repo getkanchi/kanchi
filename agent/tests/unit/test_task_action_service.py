@@ -426,6 +426,58 @@ class TestTaskActionService(DatabaseTestCase):
         self.assertTrue(rerun.is_rerun)
         self.assertEqual(rerun.rerun_of.task_id, "original-1")
 
+    def test_a_listed_rerun_carries_what_was_sent_for_it(self):
+        # The original's line says "with 1 changed value" after a reload: rerun_by must carry
+        # the arguments that were sent, not only the rerun's own events.
+        original_db = self.create_task_event_db(
+            task_id="original-1",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.base_time,
+        )
+        self.create_task_event_db(
+            task_id="rerun-1",
+            task_name="tasks.example",
+            event_type="task-succeeded",
+            timestamp=self.base_time + timedelta(seconds=5),
+        )
+        self.session.add(
+            TaskRerunRelationshipDB(
+                original_task_id="original-1", rerun_task_id="rerun-1", created_by="tester"
+            )
+        )
+        self.session.add(
+            TaskActionDB(
+                id="action-1",
+                action_type="rerun",
+                status="completed",
+                initiated_by="tester",
+                original_task_ids=["original-1"],
+            )
+        )
+        self.session.add(
+            TaskActionItemDB(
+                action_id="action-1",
+                original_task_id="original-1",
+                outcome="created",
+                rerun_task_id="rerun-1",
+                submitted_args=["acct_1", 4900],
+                submitted_kwargs={"timeout": 30},
+                rerun_kind="edited_override",
+            )
+        )
+        self.session.commit()
+
+        task_service = TaskService(self.session)
+        original = task_service._db_to_task_event(original_db)
+        task_service._bulk_enrich_with_rerun_info([original])
+
+        listed = original.rerun_by[0]
+        self.assertEqual(listed.task_id, "rerun-1")
+        self.assertEqual(listed.submitted_rerun_kind, "edited_override")
+        self.assertEqual(listed.submitted_rerun_args, ["acct_1", 4900])
+        self.assertEqual(listed.submitted_rerun_kwargs, {"timeout": 30})
+
 
 if __name__ == "__main__":
     unittest.main()

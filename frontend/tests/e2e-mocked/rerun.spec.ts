@@ -181,6 +181,33 @@ test('Edit and rerun turns the arguments into fields in place, lists the change 
   await expect(panel).toContainText('49.5 → 52')
 })
 
+test('a rerun Kanchi recorded, opened after a reload, still says who sent it and what changed', async ({ page, baseURL }) => {
+  const rerun = taskEvent('r-1', {
+    task_name: 'billing.tasks.charge',
+    event_type: 'task-succeeded',
+    exception: null,
+    args: ['acct_1'],
+    kwargs: { amount: 52, currency: 'EUR' },
+    submitted_rerun_kind: 'edited_override',
+    submitted_rerun_args: ['acct_1'],
+    submitted_rerun_kwargs: { amount: 52, currency: 'EUR' },
+  })
+  const recorded = { ...action([{ original: 't-1', rerun: 'r-1' }]), initiated_by_current_session: true }
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': list(charge('t-1', { rerun_by: [rerun], has_reruns: true, rerun_count: 1 })),
+    '/api/task-actions': { data: [recorded], max_selection_size: 100 },
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.negotiated()
+
+  const panel = await openRun(page, 'billing.tasks.charge')
+  const line = panel.getByTestId('rerun-line')
+  await expect(line).toContainText('by you, with 1 changed value, worked.')
+  await line.getByRole('button', { name: 'Changes' }).click()
+  await expect(panel).toContainText('49.5 → 52')
+})
+
 test('cut-off arguments: Rerun asks for the cut-off part first', async ({ page, baseURL }) => {
   const cut = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '{\'id\': \'inv_9\', \'amo...' }
   const submitted: unknown[] = []
