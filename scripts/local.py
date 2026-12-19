@@ -46,9 +46,7 @@ def bootstrap():
     required = ("uv", "npm") if local_redis() else ("uv", "npm", "docker")
     for executable in required:
         if not shutil.which(executable):
-            raise RuntimeError(
-                f"Install {executable} first; see README.md's local sandbox instructions."
-            )
+            raise RuntimeError(f"Install {executable} first; see 'Development' in README.md.")
     STATE.mkdir(exist_ok=True)
     python_stamp = STATE / "python-dependencies"
     python_hash = digest([ROOT / "agent/pyproject.toml", ROOT / "agent/poetry.lock"])
