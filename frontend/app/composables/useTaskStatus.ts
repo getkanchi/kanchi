@@ -1,5 +1,3 @@
-import type { BadgeVariants } from '~/components/ui/badge'
-
 // Type aliases for task status and event types
 export type TaskStatus = 'PENDING' | 'RECEIVED' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'RETRY' | 'REVOKED' | 'ORPHANED' | 'UNKNOWN'
 export type TaskEventType = 'task-sent' | 'task-received' | 'task-started' | 'task-succeeded' | 'task-failed' | 'task-retried' | 'task-revoked' | 'task-orphaned'
@@ -64,22 +62,6 @@ export const useTaskStatus = () => {
     }
   }
 
-  const statusVariants: Record<string, BadgeVariants['variant']> = {
-    success: 'success',
-    failed: 'failed',
-    pending: 'pending',
-    running: 'running',
-    retry: 'retry',
-    revoked: 'revoked',
-    received: 'received',
-    orphaned: 'orphaned',
-  }
-
-  const getStatusVariant = (status: string): BadgeVariants['variant'] => {
-    const statusLower = status.toLowerCase()
-    return statusVariants[statusLower] || 'outline'
-  }
-
   const formatStatus = (status: string): string => {
     return status.charAt(0).toUpperCase() + status.slice(1).toLowerCase()
   }
@@ -104,8 +86,6 @@ export const useTaskStatus = () => {
 
   return {
     eventTypeToStatus,
-    statusVariants,
-    getStatusVariant,
     formatStatus,
     getAllStatuses,
     getDotColorClass,

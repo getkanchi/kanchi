@@ -195,13 +195,10 @@
             :class="{ 'bg-selected text-fg': index === selectedSuggestionIndex }"
             @mousedown.prevent="selectValue(value)"
           >
-            <Badge
+            <TaskStatus
               v-if="currentFilter.field === 'state'"
-              :variant="getStatusVariant(value)"
-              class="text-xs normal-case"
-            >
-              {{ formatStatus(value) }}
-            </Badge>
+              :status="value"
+            />
             <span
               v-else
               class="text-fg-muted"
@@ -240,7 +237,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { Badge } from '@/components/ui/badge'
+import TaskStatus from '~/components/TaskStatus.vue'
 import { Button } from '@/components/ui/button'
 import { Search, X } from 'lucide-vue-next'
 import FilterBadge from '~/components/FilterBadge.vue'
@@ -303,8 +300,6 @@ const {
   getOperatorsForField,
   getSuggestionsForField,
 } = useFilterParser()
-
-const { getStatusVariant, formatStatus } = useTaskStatus()
 
 const filteredFieldSuggestions = computed(() => {
   const input = currentFilter.value.partial.toLowerCase()
