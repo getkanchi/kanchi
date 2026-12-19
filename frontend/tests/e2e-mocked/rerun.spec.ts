@@ -244,6 +244,46 @@ test('cut-off arguments: Rerun asks for the cut-off part first', async ({ page, 
   await expect(panel.getByTestId('rerun-line')).toContainText('with the cut-off part filled in, running.')
 })
 
+test('keyword arguments Celery cut in a key read as cut off; the rerun is sent without what followed', async ({ page, baseURL }) => {
+  // Celery wrote "{'invoice': 'inv_9', 'amount': 4900, 'curr...', ...}": the entries before the
+  // cut, and "..." for what followed it.
+  const rest = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '...' }
+  const kwargs = { 'invoice': 'inv_9', 'amount': 4900, '...': rest }
+  const submitted: unknown[] = []
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': list(charge('t-1', { args: [], kwargs })),
+    '/api/task-actions/rerun/preflight': preflight([{
+      task_id: 't-1', review_state: 'repairable', ready: false, reason: 'Celery cut the arguments.', fingerprint: 'fp-3',
+      baseline: { args: [], kwargs },
+    }]),
+    '/api/task-actions/rerun': async (route: Route) => {
+      submitted.push(route.request().postDataJSON())
+      await route.fulfill({ json: action([{ original: 't-1', rerun: 'r-1' }]) })
+    },
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.negotiated()
+
+  const panel = await openRun(page, 'billing.tasks.charge')
+  const args = panel.getByTestId('run-arguments')
+  await expect(args).toContainText('\'inv_9\'')
+  await expect(args.locator('[data-path=\'[1,"..."]\']')).toContainText('Cut off by Celery')
+  await expect(panel).not.toContainText('could not read')
+  await panel.getByRole('button', { name: 'Rerun', exact: true }).click()
+
+  const editor = panel.getByTestId('rerun-editor')
+  await expect(editor).toContainText('Fill in the cut-off part')
+  await expect(editor).toContainText('Cut off by Celery. Remove this to send without what followed.')
+  // What followed the cut is no argument: nothing to type, only to remove.
+  await expect(editor.locator('[data-path=\'[1,"..."]\'] input')).toHaveCount(0)
+  await expect(editor.getByRole('button', { name: '1 cut-off value left' })).toBeDisabled()
+  await expect(editor.getByRole('button', { name: 'Remove what Celery cut off' })).toBeFocused()
+  await editor.getByRole('button', { name: 'Remove what Celery cut off' }).click()
+  await editor.getByRole('button', { name: 'Rerun with these arguments' }).click()
+  await expect.poll(() => submitted).toEqual([{ items: [{ task_id: 't-1', decision: 'submit', fingerprint: 'fp-3', args: [], kwargs: { invoice: 'inv_9', amount: 4900 } }] }])
+})
+
 test('long arguments read as a tree: folded invoices, ten at a time, a long text in three lines, copied as JSON', async ({ page, baseURL, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const invoices = Array.from({ length: 70 }, (_, i) => ({ id: `inv_${1000 + i}`, amount: 120.5 + i, lines: [{ sku: `sku_${i}`, qty: 1 }] }))

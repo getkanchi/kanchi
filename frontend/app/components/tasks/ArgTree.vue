@@ -9,6 +9,7 @@ import { computed, provide, ref, toRef, watch } from 'vue'
 import ArgNode from '~/components/tasks/ArgNode.vue'
 import { argTreeKey } from '~/components/tasks/argTreeContext'
 import { getAt, removeAt, setAt, type ArgPair, type Path } from '~/utils/argTree'
+import { isRestEntry } from '~/utils/payload'
 import { useCopy } from '~/composables/useCopy'
 
 const props = withDefaults(defineProps<{
@@ -99,7 +100,7 @@ const empty = computed(() => !props.value[0].length && !Object.keys(props.value[
       :key="`k${k}`"
       :value="item"
       :path="[1, k]"
-      :label="`${k}=`"
+      :label="isRestEntry(k, item) ? '...' : `${k}=`"
     />
   </div>
 </template>

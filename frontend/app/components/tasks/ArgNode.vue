@@ -11,7 +11,7 @@ import {
   parseInput, preview, same, startsOpen, type Path,
 } from '~/utils/argTree'
 import { pyLine } from '~/utils/pyRepr'
-import { getPlaceholderOriginal, isTypedValue, typedValueHint } from '~/utils/payload'
+import { getPlaceholderOriginal, isRestEntry, isTypedValue, typedValueHint } from '~/utils/payload'
 
 defineOptions({ name: 'ArgNode' })
 
@@ -27,6 +27,12 @@ const branch = computed(() => isBranch(props.value))
 const baseValue = computed(() => (ctx.base.value ? getAt(ctx.base.value, props.path) : undefined))
 const changed = computed(() => ctx.editing.value && ctx.base.value !== null && !same(baseValue.value, props.value))
 const inList = computed(() => props.path.length > 2 && Array.isArray(getAt(ctx.current.value, props.path.slice(0, -1))))
+/**
+ * A dict's `...` entry: Celery cut there, and what followed is missing. It is no argument, so it
+ * takes no value; for a rerun it is removed (sent without what followed) or replaced as JSON.
+ */
+const rest = computed(() => !Array.isArray(getAt(ctx.current.value, props.path.slice(0, -1)))
+  && isRestEntry(props.path[props.path.length - 1], props.value))
 
 /* ---- a list or dict ---- */
 
@@ -58,6 +64,7 @@ const childLabel = (k: string | number) => (Array.isArray(props.value) ? `[${k}]
 
 const kind = computed(() => leafKind(props.value))
 const text = computed(() => {
+  if (rest.value) return ''
   if (isCut(props.value)) return `${cutFragment(props.value)}…`
   if (isMarker(props.value)) return getPlaceholderOriginal(props.value) ?? '…'
   return pyLine(props.value)
@@ -225,10 +232,16 @@ function copyValue() {
           isMarker(value) ? 'border-dashed !border-fg-subtle text-fg-muted' : 'text-fg',
         ]"
       >
-        {{ text }}<span
-          v-if="isCut(value)"
-          class="font-sans text-fg-subtle"
-        > cut off by Celery</span>
+        <span
+          v-if="rest"
+          class="font-sans"
+        >Cut off by Celery</span>
+        <template v-else>
+          {{ text }}<span
+            v-if="isCut(value)"
+            class="font-sans text-fg-subtle"
+          > cut off by Celery</span>
+        </template>
       </div>
       <button
         v-if="clamped || showAll"
@@ -245,8 +258,14 @@ function copyValue() {
       v-else
       class="min-w-0"
     >
+      <p
+        v-if="rest"
+        class="flex min-h-control-sm items-center rounded-lg border border-dashed border-fg-subtle px-[9px] py-1 text-fg-muted"
+      >
+        Cut off by Celery. Remove this to send without what followed.
+      </p>
       <select
-        v-if="inputKind === 'bool'"
+        v-else-if="inputKind === 'bool'"
         class="h-control-sm w-full rounded-lg border border-line-control bg-sunken px-[9px] font-mono text-xs tracking-mono text-fg"
         :value="value === true ? 'True' : 'False'"
         :aria-label="label"
@@ -310,10 +329,11 @@ function copyValue() {
       <RotateCw class="size-3" />
     </button>
     <button
-      v-else-if="inList"
+      v-else-if="inList || rest"
       type="button"
       class="mt-0.5 grid size-control-xs place-items-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg"
-      :aria-label="`Remove ${label}`"
+      :aria-label="rest ? 'Remove what Celery cut off' : `Remove ${label}`"
+      :data-missing="rest ? '' : undefined"
       @click="ctx.remove(path)"
     >
       <X class="size-3" />

@@ -4,7 +4,7 @@
  * and fold to a one-line preview. A path is `[0, i, ...]` for positional and `[1, name, ...]` for
  * keyword arguments, as the design's editor keeps them.
  */
-import { getPlaceholderOriginal, getPlaceholderReason, isPayloadPlaceholder, isTypedValue, type TypedValue } from '~/utils/payload'
+import { getPlaceholderOriginal, getPlaceholderReason, isPayloadPlaceholder, isRestEntry, isTypedValue, type TypedValue } from '~/utils/payload'
 import { pyLine } from '~/utils/pyRepr'
 
 export type Path = Array<string | number>
@@ -71,11 +71,13 @@ export function setAt<T>(root: T, path: Path, value: unknown): T {
   return copy as T
 }
 
-/** A copy of `root` without the list item at `path`. */
+/** A copy of `root` without the list item or dict entry at `path`. */
 export function removeAt<T>(root: T, path: Path): T {
   const parent = getAt(root, path.slice(0, -1))
-  if (!Array.isArray(parent)) return root
-  const next = parent.filter((_, i) => i !== path[path.length - 1])
+  const last = path[path.length - 1]
+  if (Array.isArray(parent)) return setAt(root, path.slice(0, -1), parent.filter((_, i) => i !== last))
+  if (!isBranch(parent)) return root
+  const next = Object.fromEntries(Object.entries(parent).filter(([key]) => key !== String(last)))
   return setAt(root, path.slice(0, -1), next)
 }
 
@@ -98,7 +100,7 @@ export function startsOpen(path: Path, value: unknown, all: ArgPair, base?: ArgP
 export function preview(value: unknown): string {
   if (isCut(value)) return `${cutFragment(value)}…`
   if (Array.isArray(value)) return `[${value.slice(0, 12).map(preview).join(', ')}${value.length > 12 ? ', …' : ''}]`
-  if (isBranch(value)) return `{${Object.entries(value).map(([k, v]) => `${pyLine(k)}: ${preview(v)}`).join(', ')}}`
+  if (isBranch(value)) return `{${Object.entries(value).map(([k, v]) => (isRestEntry(k, v) ? '...' : `${pyLine(k)}: ${preview(v)}`)).join(', ')}}`
   return pyLine(value)
 }
 

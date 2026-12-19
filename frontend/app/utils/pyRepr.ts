@@ -3,7 +3,7 @@
  * otherwise one entry per line, indented under its bracket (the design's argument block). Typed
  * values read as the Python that builds them; a value Kanchi could not read shows Celery's text.
  */
-import { getPlaceholderOriginal, getPlaceholderReason, isPayloadPlaceholder, isTypedValue, type TypedValueType } from '~/utils/payload'
+import { getPlaceholderOriginal, getPlaceholderReason, isPayloadPlaceholder, isRestEntry, isTypedValue, type TypedValueType } from '~/utils/payload'
 
 const WIDTH = 48
 
@@ -48,7 +48,7 @@ export function pyLine(value: unknown): string {
   }
   if (Array.isArray(value)) return `[${value.map(pyLine).join(', ')}]`
   if (typeof value === 'object') {
-    return `{${Object.entries(value as Record<string, unknown>).map(([k, v]) => `${pyString(k)}: ${pyLine(v)}`).join(', ')}}`
+    return `{${Object.entries(value as Record<string, unknown>).map(([k, v]) => (isRestEntry(k, v) ? '...' : `${pyString(k)}: ${pyLine(v)}`)).join(', ')}}`
   }
   return String(value)
 }
@@ -62,6 +62,7 @@ export function pyBlock(value: unknown, indent = 0): string {
     return `[${value.map((item, i) => (i ? pad : '') + pyBlock(item, indent + 1)).join(',\n')}]`
   }
   return `{${Object.entries(value as Record<string, unknown>).map(([k, v], i) => {
+    if (isRestEntry(k, v)) return `${i ? pad : ''}...`
     const head = `${pyString(k)}: `
     return (i ? pad : '') + head + pyBlock(v, indent + 1 + head.length)
   }).join(',\n')}}`

@@ -4,6 +4,7 @@ import ArgTree from '~/components/tasks/ArgTree.vue'
 import {
   countMarkers, diffArgs, parseInput, preview, removeAt, setAt, startsOpen, type ArgPair,
 } from '~/utils/argTree'
+import { pyLine } from '~/utils/pyRepr'
 
 const cut = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '{\'id\': \'inv_61\', \'amo...' }
 const invoices = Array.from({ length: 70 }, (_, i) => ({ id: `inv_${i}`, amount: 100 + i }))
@@ -59,6 +60,20 @@ describe('argument tree rules', () => {
 
   it('counts the values someone has to type', () => {
     expect(countMarkers([['a', [1, cut]], { k: cut }])).toBe(2)
+  })
+
+  it('reads a dict Celery cut as Python wrote it, and lets its `...` entry be removed', () => {
+    const rest = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '...' }
+    const args: ArgPair = [[], { 'account': 'acc_8f2k', 'meta': { 'order': 'o_1', '...': rest }, '...': rest }]
+    expect(preview(args[1])).toBe('{\'account\': \'acc_8f2k\', \'meta\': {\'order\': \'o_1\', ...}, ...}')
+    expect(pyLine(args[1])).toBe('{\'account\': \'acc_8f2k\', \'meta\': {\'order\': \'o_1\', ...}, ...}')
+    expect(countMarkers(args)).toBe(2)
+
+    const sent = removeAt(removeAt(args, [1, '...']), [1, 'meta', '...'])
+    expect(sent).toEqual([[], { account: 'acc_8f2k', meta: { order: 'o_1' } }])
+    expect(countMarkers(sent)).toBe(0)
+    // A key that only looks like the cut is an argument like any other.
+    expect(preview({ '...': 1 })).toBe('{\'...\': 1}')
   })
 })
 

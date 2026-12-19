@@ -11,6 +11,7 @@ import { Button } from '~/components/ui/button'
 import ArgTree from '~/components/tasks/ArgTree.vue'
 import { useCopy } from '~/composables/useCopy'
 import { countMarkers, diffArgs, isUnreadable, type ArgPair } from '~/utils/argTree'
+import { isRestEntry } from '~/utils/payload'
 import { pyBlock, hasCut } from '~/utils/pyRepr'
 import { describeRequestError } from '~/utils/requestError'
 
@@ -37,7 +38,7 @@ const cut = computed(() => hasCut(props.task.args) || hasCut(props.task.kwargs))
 const unreadable = computed(() => [...given.value[0], ...Object.values(given.value[1])].some(isUnreadable))
 const block = computed(() => [
   ...given.value[0].map((v, i) => ({ key: `[${i}] `, text: pyBlock(v) })),
-  ...Object.entries(given.value[1]).map(([k, v]) => ({ key: `${k}=`, text: pyBlock(v, k.length + 1) })),
+  ...Object.entries(given.value[1]).map(([k, v]) => (isRestEntry(k, v) ? { key: '', text: '...' } : { key: `${k}=`, text: pyBlock(v, k.length + 1) })),
 ])
 
 /* ---- editing ---- */

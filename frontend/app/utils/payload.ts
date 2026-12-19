@@ -50,6 +50,17 @@ export function getPlaceholderReason(value: unknown): PlaceholderReason {
   return isPayloadPlaceholder(value) && value.reason === 'unreadable' ? 'unreadable' : 'truncated'
 }
 
+/**
+ * The entry of a dict Celery cut that stands for whatever followed the cut: Celery's `...`
+ * (agent/utils/task_payload.py, REST_KEY). The task never had an argument by this name.
+ */
+export const REST_KEY = '...'
+
+/** A dict's `...` entry: what followed Celery's cut, which Kanchi does not have. */
+export function isRestEntry(key: string | number | undefined, value: unknown): boolean {
+  return key === REST_KEY && isPayloadPlaceholder(value) && getPlaceholderReason(value) === 'truncated'
+}
+
 /** The text Celery reported for a value Kanchi could not rebuild, when it was kept. */
 export function getPlaceholderOriginal(value: unknown): string | null {
   return isPayloadPlaceholder(value) && typeof value.original === 'string' ? value.original : null
