@@ -12,6 +12,43 @@ class TestTaskRegistryServiceStats(DatabaseTestCase):
         self.service = TaskRegistryService(self.session)
         self.now = datetime.now(UTC)
 
+    def test_runtime_p95_is_the_nearest_rank_of_succeeded_runs(self):
+        # 20 succeeded runs of 1..20 s: rank ceil(0.95 * 20) = 19, so 19 s. Failures and runs
+        # of another task do not count.
+        for i in range(1, 21):
+            self.create_task_event_db(
+                task_id=f"ok-{i}",
+                task_name="tasks.example",
+                event_type="task-succeeded",
+                timestamp=self.now - timedelta(minutes=i),
+                runtime=float(i),
+            )
+        self.create_task_event_db(
+            task_id="slow-failure",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.now - timedelta(minutes=1),
+            runtime=500.0,
+        )
+        self.create_task_event_db(
+            task_id="other",
+            task_name="tasks.other",
+            event_type="task-succeeded",
+            timestamp=self.now - timedelta(minutes=1),
+            runtime=900.0,
+        )
+
+        stats = self.service.get_task_stats("tasks.example", hours=24)
+
+        self.assertEqual(stats.runtime_p95, 19.0)
+        self.assertEqual(stats.runtime_runs, 20)
+
+    def test_runtime_p95_is_unknown_without_succeeded_runs(self):
+        stats = self.service.get_task_stats("tasks.example", hours=24)
+
+        self.assertIsNone(stats.runtime_p95)
+        self.assertEqual(stats.runtime_runs, 0)
+
     def test_failed_stat_counts_unaddressed_failures(self):
         self.create_task_event_db(
             task_id="failed-unaddressed",

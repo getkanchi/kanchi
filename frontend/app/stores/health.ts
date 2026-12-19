@@ -20,9 +20,7 @@ export interface HealthData {
   connections?: number
   workers?: number
   database_url?: string
-  database_url_full?: string
   broker_url?: string
-  broker_url_full?: string
   uptime_seconds?: number
   python_version?: string
   platform?: string
@@ -99,20 +97,6 @@ export const useHealthStore = defineStore('health', () => {
     }
   }
 
-  async function fetchHealthDetails() {
-    try {
-      isLoading.value = true
-      health.value = await apiService.healthDetailsCheck()
-      fetchedAt.value = new Date()
-      fetchError.value = null
-    } catch (err) {
-      fetchError.value = describeRequestError(err)
-      throw err
-    } finally {
-      isLoading.value = false
-    }
-  }
-
   // Polling: one timer for the whole app. A page that needs fresher answers
   // (the first-run checklist) asks for fast polling while it is shown.
   let timer: ReturnType<typeof setInterval> | null = null
@@ -174,7 +158,6 @@ export const useHealthStore = defineStore('health', () => {
     degraded,
 
     fetchHealth,
-    fetchHealthDetails,
     startPolling,
     stopPolling,
     requestFastPolling,

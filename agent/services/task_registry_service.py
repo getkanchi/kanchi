@@ -22,7 +22,7 @@ from models import (
     TaskTimelineResponse,
     TimelineBucket,
 )
-from services.utils import EnvironmentFilter
+from services.utils import EnvironmentFilter, seconds_since
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +271,8 @@ class TaskRegistryService:
             addressed_task_ids = retried_task_ids | rerun_task_ids
             unretried_failures = len(failed_task_ids - addressed_task_ids)
 
+        runtime_p95, runtime_runs = self._runtime_p95(base_query)
+
         return TaskRegistryStats(
             task_name=task_name,
             total_executions=result.total_executions or 0,
@@ -279,8 +281,30 @@ class TaskRegistryService:
             pending=result.pending or 0,
             retried=result.retried or 0,
             avg_runtime=float(result.avg_runtime) if result.avg_runtime else None,
+            runtime_p95=runtime_p95,
+            runtime_runs=runtime_runs,
             last_execution=result.last_execution,
         )
+
+    @staticmethod
+    def _runtime_p95(base_query) -> tuple[float | None, int]:
+        """The nearest-rank 95th percentile of succeeded runtimes: the value at rank
+        ceil(0.95 n) in runtime order. Two plain queries, the same on every database."""
+        succeeded = base_query.filter(
+            TaskEventDB.event_type == "task-succeeded", TaskEventDB.runtime.isnot(None)
+        )
+        n = succeeded.with_entities(func.count(TaskEventDB.id)).scalar() or 0
+        if not n:
+            return None, 0
+        rank = -(-n * 95 // 100)
+        row = (
+            succeeded.with_entities(TaskEventDB.runtime)
+            .order_by(TaskEventDB.runtime.asc())
+            .offset(rank - 1)
+            .limit(1)
+            .first()
+        )
+        return (float(row[0]) if row and row[0] is not None else None), int(n)
 
     def get_all_tags(self) -> list[str]:
         """
@@ -328,28 +352,10 @@ class TaskRegistryService:
 
         base_query = EnvironmentFilter.apply(base_query, self.active_env)
 
-        from sqlalchemy import ColumnElement, Integer, cast, literal, literal_column
-        from sqlalchemy.types import DateTime as SADateTime
+        from sqlalchemy import Integer, cast
 
         dialect_name = getattr(getattr(self.session.bind, "dialect", None), "name", "sqlite")
-        start_time_literal = literal(start_time, type_=SADateTime(timezone=True))
-
-        # Whole seconds since the window start, rounded down: CAST rounds on PostgreSQL
-        # and MySQL (SQLite truncates), and MySQL has no julianday().
-        seconds_from_start_expr: ColumnElement[float]
-        if dialect_name == "postgresql":
-            seconds_from_start_expr = func.floor(
-                func.extract("epoch", TaskEventDB.timestamp)
-                - func.extract("epoch", start_time_literal)
-            )
-        elif dialect_name in ("mysql", "mariadb"):
-            seconds_from_start_expr = func.timestampdiff(
-                literal_column("SECOND"), start_time_literal, TaskEventDB.timestamp
-            )
-        else:
-            seconds_from_start_expr = (
-                func.julianday(TaskEventDB.timestamp) - func.julianday(start_time_literal)
-            ) * 86400
+        seconds_from_start_expr = seconds_since(TaskEventDB.timestamp, start_time, dialect_name)
 
         base_query_cte = base_query.add_columns(
             cast(seconds_from_start_expr, Integer).label("seconds_from_start")

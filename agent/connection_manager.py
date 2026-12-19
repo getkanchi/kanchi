@@ -36,7 +36,7 @@ from fastapi import WebSocket
 
 import ws_metrics
 from config import Config
-from models import TaskEvent, WorkerEvent
+from models import TaskEvent, WorkerEvent, WorkflowExecutionRecord, WorkflowRunWebSocketEvent
 from ws_protocol import (
     PROTOCOL_V1,
     RESYNC_CLIENT_QUEUE_FULL,
@@ -65,6 +65,7 @@ _TASK = "task"
 _WORKER = "worker"
 _PROGRESS = "progress"
 _TASK_ACTION = "task_action"
+_WORKFLOW_RUN = "workflow_run"
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,20 @@ def _prepare(kind: str, event: Any) -> _Prepared:
         # Steps and progress messages of a task are kept apart: both are needed.
         prepared.key = (prepared.event_type or _PROGRESS, getattr(event, "task_id", None))
         prepared.v1_filtered = True
+    elif kind == _WORKFLOW_RUN:
+        # A run belongs where the event that set it off belongs: a task event's queue
+        # (routing key first) and worker, or a worker event's worker.
+        prepared.key = (_WORKFLOW_RUN, event.id)
+        trigger = event.trigger_event or {}
+        hostname = trigger.get("hostname")
+        if str(event.trigger_type).startswith("worker"):
+            prepared.env_target = (None, hostname)
+        else:
+            routing_key = trigger.get("routing_key")
+            prepared.env_target = (
+                routing_key if routing_key is not None else trigger.get("queue"),
+                hostname,
+            )
     elif kind == _TASK_ACTION:
         action_id = getattr(event, "id", None)
         prepared.key = (_TASK_ACTION, action_id) if action_id else None
@@ -429,6 +444,14 @@ class ConnectionManager:
 
     def queue_task_action_broadcast(self, action_event):
         self._queue_event(_TASK_ACTION, action_event)
+
+    def queue_workflow_run_broadcast(self, run: WorkflowExecutionRecord):
+        """Send a workflow run's current state; the workflow engine calls this from its thread."""
+        if not self._clients:
+            return
+        if not isinstance(run, WorkflowRunWebSocketEvent):
+            run = WorkflowRunWebSocketEvent.model_validate(run.model_dump())
+        self._queue_event(_WORKFLOW_RUN, run)
 
     def _queue_event(self, kind: str, event: Any) -> None:
         loop = self._loop

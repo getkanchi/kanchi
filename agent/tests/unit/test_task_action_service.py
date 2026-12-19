@@ -213,6 +213,37 @@ class TestTaskActionService(DatabaseTestCase):
         self.assertEqual(kwargs["args"], [1, 99])
         self.assertEqual(kwargs["kwargs"], {"dry_run": False})
 
+    def test_submit_rerun_review_keeps_floats_the_browser_wrote_as_whole_numbers(self):
+        self.create_task_event_db(
+            task_id="task-1",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.base_time,
+            args="[{'amount': 49.0, 'ref': 'cus_1'}, 2.0]",
+            kwargs="{'rate': 1.5, 'count': 3}",
+        )
+        item = self.service.preflight_rerun(["task-1"]).items[0]
+
+        # The browser parsed 49.0 and 2.0 as 49 and 2; only the ref was changed.
+        action = self.service.submit_rerun_review(
+            items=[
+                RerunSubmitItem(
+                    task_id="task-1",
+                    decision=RerunSubmitDecision.SUBMIT,
+                    fingerprint=item.fingerprint,
+                    args=[{"amount": 49, "ref": "cus_2"}, 7],
+                    kwargs={"rate": 1.5, "count": 3},
+                )
+            ],
+        )
+
+        _, kwargs = self.send_task.call_args
+        self.assertEqual(kwargs["args"], [{"amount": 49.0, "ref": "cus_2"}, 7])
+        self.assertIsInstance(kwargs["args"][0]["amount"], float)
+        self.assertIsInstance(kwargs["args"][1], int)
+        self.assertIsInstance(kwargs["kwargs"]["count"], int)
+        self.assertEqual(action.items[0].rerun_kind.value, "edited_override")
+
     def test_submit_rerun_review_rejects_stale_fingerprint_before_send(self):
         self.create_task_event_db(
             task_id="task-1",
@@ -394,6 +425,58 @@ class TestTaskActionService(DatabaseTestCase):
         self.assertEqual(original.rerun_by[0].task_id, "rerun-1")
         self.assertTrue(rerun.is_rerun)
         self.assertEqual(rerun.rerun_of.task_id, "original-1")
+
+    def test_a_listed_rerun_carries_what_was_sent_for_it(self):
+        # The original's line says "with 1 changed value" after a reload: rerun_by must carry
+        # the arguments that were sent, not only the rerun's own events.
+        original_db = self.create_task_event_db(
+            task_id="original-1",
+            task_name="tasks.example",
+            event_type="task-failed",
+            timestamp=self.base_time,
+        )
+        self.create_task_event_db(
+            task_id="rerun-1",
+            task_name="tasks.example",
+            event_type="task-succeeded",
+            timestamp=self.base_time + timedelta(seconds=5),
+        )
+        self.session.add(
+            TaskRerunRelationshipDB(
+                original_task_id="original-1", rerun_task_id="rerun-1", created_by="tester"
+            )
+        )
+        self.session.add(
+            TaskActionDB(
+                id="action-1",
+                action_type="rerun",
+                status="completed",
+                initiated_by="tester",
+                original_task_ids=["original-1"],
+            )
+        )
+        self.session.add(
+            TaskActionItemDB(
+                action_id="action-1",
+                original_task_id="original-1",
+                outcome="created",
+                rerun_task_id="rerun-1",
+                submitted_args=["acct_1", 4900],
+                submitted_kwargs={"timeout": 30},
+                rerun_kind="edited_override",
+            )
+        )
+        self.session.commit()
+
+        task_service = TaskService(self.session)
+        original = task_service._db_to_task_event(original_db)
+        task_service._bulk_enrich_with_rerun_info([original])
+
+        listed = original.rerun_by[0]
+        self.assertEqual(listed.task_id, "rerun-1")
+        self.assertEqual(listed.submitted_rerun_kind, "edited_override")
+        self.assertEqual(listed.submitted_rerun_args, ["acct_1", 4900])
+        self.assertEqual(listed.submitted_rerun_kwargs, {"timeout": 30})
 
 
 if __name__ == "__main__":

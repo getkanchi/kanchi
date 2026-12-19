@@ -77,6 +77,25 @@ describe('workers store: live events', () => {
     expect(store.activeWorkersCount).toBe(0)
   })
 
+  it('notes when a worker went offline, and forgets it when the worker is heard again', async () => {
+    const store = await loadWorkers([worker('celery@a', { heartbeat_late: true })])
+    store.updateFromLiveEvent(workerEvent('worker-offline', 'celery@a'))
+    expect(store.getWorkerByHostname('celery@a')).toMatchObject({
+      offline_since: '2026-11-28T10:05:00Z',
+      // How it went comes with the next fetch.
+      offline_reason: null,
+      heartbeat_late: null,
+    })
+
+    store.updateFromLiveEvent({ ...workerEvent('worker-heartbeat', 'celery@a'), timestamp: '2026-11-28T10:06:00Z' })
+    expect(store.getWorkerByHostname('celery@a')).toMatchObject({
+      status: 'online',
+      online_since: '2026-11-28T10:06:00Z',
+      offline_since: null,
+      heartbeat_late: false,
+    })
+  })
+
   it('adds a worker it has not seen before on worker-online', async () => {
     const store = await loadWorkers([])
     store.updateFromLiveEvent(workerEvent('worker-online', 'celery@new'))

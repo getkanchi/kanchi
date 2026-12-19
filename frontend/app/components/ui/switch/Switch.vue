@@ -23,12 +23,13 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
   <SwitchRoot
     v-bind="forwarded"
     :class="cn(
-      'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background-base disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-background-hover-subtle',
+      // 30 by 18, grey when off and a stronger grey when on: a switch is not a status, so no hue.
+      'peer relative inline-flex h-[18px] w-[30px] shrink-0 cursor-pointer items-center rounded-full transition-colors duration-base disabled:cursor-not-allowed disabled:opacity-45 data-[state=checked]:bg-[var(--switch-on)] data-[state=unchecked]:bg-[var(--switch-off)]',
       props.class,
     )"
   >
     <SwitchThumb
-      :class="cn('pointer-events-none block h-4 w-4 rounded-full bg-background-base shadow-lg ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0')"
+      :class="cn('pointer-events-none absolute left-0.5 top-0.5 block h-3.5 w-3.5 rounded-full bg-[var(--switch-knob)] shadow-[var(--switch-knob-shadow)] transition-transform duration-base ease-out data-[state=checked]:translate-x-3 data-[state=unchecked]:translate-x-0')"
     >
       <slot name="thumb" />
     </SwitchThumb>

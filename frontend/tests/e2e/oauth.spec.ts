@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { openTaskList } from './support/sandbox'
 
 async function openLogin(page: Page) {
   await page.goto('/ui/login')
@@ -182,6 +183,8 @@ test('authenticated task monitoring receives worker events and live WebSocket up
   await page.reload()
   await expectAuthenticated(page)
   await expect.poll(() => frames.length, { timeout: 15_000 }).toBeGreaterThan(0)
+  // The list is open before the tasks are sent, so their rows have to arrive live.
+  await openTaskList(page)
   const taskIds = execFileSync(resolve(root, '.local/venv/bin/python'), [resolve(root, 'scripts/local/tasks.py')], {
     env: { ...process.env, CELERY_BROKER_URL: `redis://127.0.0.1:${redisPort}/0` },
     encoding: 'utf8',

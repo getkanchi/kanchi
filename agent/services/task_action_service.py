@@ -78,6 +78,28 @@ class _PlannedItem:
     record_fingerprint: bool = True
 
 
+def _keep_float_types(value: Any, baseline: Any) -> Any:
+    """``value`` with each whole number that equals a float in ``baseline`` at the same place
+    turned back into that float.
+
+    JSON in the browser cannot tell 49.0 from 49, so an edited rerun would otherwise send an int
+    where the task was called with a float. A value the developer did not change keeps its type.
+    """
+    if isinstance(baseline, float) and isinstance(value, int) and not isinstance(value, bool):
+        return baseline if value == baseline else value
+    if isinstance(value, list) and isinstance(baseline, list):
+        return [
+            _keep_float_types(item, baseline[index]) if index < len(baseline) else item
+            for index, item in enumerate(value)
+        ]
+    if isinstance(value, dict) and isinstance(baseline, dict):
+        return {
+            key: _keep_float_types(item, baseline[key]) if key in baseline else item
+            for key, item in value.items()
+        }
+    return value
+
+
 class TaskActionValidationError(ValueError):
     """Raised when a task action request is invalid."""
 
@@ -204,6 +226,8 @@ class TaskActionService:
                 )
 
             args, kwargs = self._validate_rerun_inputs(item)
+            args = _keep_float_types(args, preflight.baseline.args)
+            kwargs = _keep_float_types(kwargs, preflight.baseline.kwargs)
             planned.append(
                 _PlannedItem(
                     task_id=item.task_id,
@@ -295,16 +319,18 @@ class TaskActionService:
         self._broadcast(detail)
         return detail
 
-    def list_actions(self, limit: int = 20) -> list[TaskActionSummary]:
+    def list_actions(
+        self, limit: int = 20, session_id: str | None = None
+    ) -> list[TaskActionSummary]:
         rows = (
             self.session.query(TaskActionDB)
             .order_by(TaskActionDB.created_at.desc())
             .limit(max(1, min(limit, 100)))
             .all()
         )
-        return [self._action_to_summary(row) for row in rows]
+        return [self._action_to_summary(row, session_id) for row in rows]
 
-    def get_action(self, action_id: str) -> TaskActionDetail:
+    def get_action(self, action_id: str, session_id: str | None = None) -> TaskActionDetail:
         action = self.session.query(TaskActionDB).filter(TaskActionDB.id == action_id).one_or_none()
         if not action:
             raise KeyError(action_id)
@@ -322,7 +348,7 @@ class TaskActionService:
             self._item_to_model(item, rerun_tasks.get(item.rerun_task_id or ""))
             for item in items_db
         ]
-        summary = self._action_to_summary(action)
+        summary = self._action_to_summary(action, session_id)
         return TaskActionDetail(
             **summary.model_dump(),
             items=items,
@@ -896,7 +922,10 @@ class TaskActionService:
         else:
             action.status = TaskActionStatus.FAILED.value
 
-    def _action_to_summary(self, action: TaskActionDB) -> TaskActionSummary:
+    def _action_to_summary(
+        self, action: TaskActionDB, session_id: str | None = None
+    ) -> TaskActionSummary:
+        """The action as a client sees it: whether its own session started it, never whose did."""
         return TaskActionSummary(
             id=action.id,
             action_type=TaskActionType(action.action_type),
@@ -904,6 +933,8 @@ class TaskActionService:
             initiated_by_user_id=action.initiated_by_user_id,
             initiated_by=action.initiated_by,
             initiated_session_id=action.initiated_session_id,
+            initiated_by_current_session=bool(session_id)
+            and action.initiated_session_id == session_id,
             created_at=action.created_at,
             started_at=action.started_at,
             completed_at=action.completed_at,
@@ -955,8 +986,10 @@ class TaskActionService:
     def _broadcast(self, detail: TaskActionDetail) -> None:
         if not self.connection_manager:
             return
+        # Every client gets False here; the connection manager tells the initiator it is its own.
         event = TaskActionWebSocketEvent(
-            **detail.model_dump(), initiated_session_id=detail.initiated_session_id
+            **detail.model_dump(exclude={"initiated_by_current_session"}),
+            initiated_session_id=detail.initiated_session_id,
         )
         queue_method = getattr(self.connection_manager, "queue_task_action_broadcast", None)
         if queue_method:

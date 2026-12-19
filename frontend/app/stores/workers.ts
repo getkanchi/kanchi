@@ -106,6 +106,11 @@ export const useWorkersStore = defineStore('workers', () => {
    * active_tasks/processed_tasks. A worker the store has not loaded yet is
    * added. Events older than what the store already has for that worker are
    * ignored. The server filters by environment (version 2), or the caller does.
+   *
+   * A worker heard from is online and its heartbeat not late; it is online
+   * since a worker-online event, or since the first event after it was offline.
+   * One that goes offline gets the event's time as offline_since; how it went
+   * (offline_reason) only comes with the next fetch, so it is null until then.
    */
   function applyLiveEvents(batch: WorkerEvent[]) {
     let list = workers.value
@@ -127,6 +132,15 @@ export const useWorkersStore = defineStore('workers', () => {
           sw_sys: null,
           loadavg: null,
           freq: null,
+          queues: null,
+          tasks_per_minute: null,
+          online_since: null,
+          offline_since: null,
+          offline_reason: null,
+          heartbeat_interval_seconds: 2,
+          late_after_seconds: 15,
+          offline_after_seconds: 30,
+          heartbeat_late: null,
         }),
         hostname: event.hostname,
         status,
@@ -134,7 +148,23 @@ export const useWorkersStore = defineStore('workers', () => {
       }
       if (typeof event.active === 'number') next.active_tasks = event.active
       if (typeof event.processed === 'number') next.processed_tasks = event.processed
-      if (status === 'offline') next.active_tasks = 0
+      if (status === 'offline') {
+        next.active_tasks = 0
+        next.heartbeat_late = null
+        if (existing?.status !== 'offline') {
+          next.offline_since = next.timestamp
+          next.offline_reason = null
+        }
+        next.online_since = null
+      } else {
+        // Coming online, or heard again after going offline, as the backend counts it.
+        if (event.event_type === 'worker-online' || existing?.status === 'offline') {
+          next.online_since = next.timestamp
+        }
+        next.offline_since = null
+        next.offline_reason = null
+        next.heartbeat_late = false
+      }
       if (event.loadavg) next.loadavg = event.loadavg
       if (typeof event.freq === 'number') next.freq = event.freq
       if (event.sw_ident) next.sw_ident = event.sw_ident

@@ -9,9 +9,9 @@ const rows = (ids: string[], total = ids.length) => ({
 test('with a custom sort, new tasks are counted and offered as a refresh instead of inserted', async ({ page, baseURL }) => {
   const api = await mockKanchi(page, baseURL!, { '/api/events/recent': rows(['a', 'b']) })
   const socket = await mockSocket(page)
-  await page.goto(`${baseURL}/?sortBy=task_name&sortOrder=asc`)
+  await page.goto(`${baseURL}/runs?sortBy=task_name&sortOrder=asc`)
   await socket.connected()
-  await expect(page.getByText('jobs.a')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.a', exact: true })).toBeVisible()
 
   // Two tasks arrive. The socket may coalesce a task's events, so the count
   // comes from the API's total, not from counting events.
@@ -20,9 +20,9 @@ test('with a custom sort, new tasks are counted and offered as a refresh instead
   socket.send(taskEvent('y', { task_name: 'jobs.y', event_type: 'task-started' }))
   const refresh = page.getByTestId('pending-new-tasks')
   await expect(refresh).toHaveText(/2 new, refresh/)
-  await expect(page.getByText('jobs.z')).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: 'jobs.z', exact: true })).toHaveCount(0)
 
   await refresh.click()
-  await expect(page.getByText('jobs.z')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'jobs.z', exact: true })).toBeVisible()
   await expect(refresh).toHaveCount(0)
 })

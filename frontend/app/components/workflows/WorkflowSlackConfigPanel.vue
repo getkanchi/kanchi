@@ -1,369 +1,214 @@
 <template>
-  <div class="space-y-5">
-    <div class="rounded-2xl border border-border-subtle bg-background-surface shadow-sm">
-      <div class="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle px-6 py-5">
-        <div>
-          <h2 class="text-sm font-semibold text-text-primary">
-            Slack Webhooks
-          </h2>
-          <p class="text-xs text-text-muted">
-            Configure reusable Slack webhook destinations for your workflow notifications.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          class="shrink-0"
-          @click="startCreate"
+  <div>
+    <div class="overflow-hidden rounded-2xl bg-raised shadow-raised">
+      <ul
+        v-if="rows.length"
+        class="divide-y divide-line-subtle"
+      >
+        <li
+          v-for="row in rows"
+          :key="row.config.id"
+          class="flex flex-wrap items-start gap-x-4 gap-y-2 px-[18px] py-3"
+          data-testid="slack-webhook"
         >
-          <Plus class="h-3.5 w-3.5 mr-1" />
-          New Webhook
-        </Button>
-      </div>
-
-      <div class="px-6 py-5 space-y-5">
-        <div
-          v-if="slackConfigs.length === 0 && mode !== 'form'"
-          class="text-sm text-text-muted"
-        >
-          No Slack configurations yet. Create one to start sending workflow alerts.
-        </div>
-
-        <div
-          v-for="config in slackConfigs"
-          :key="config.id"
-          class="rounded-xl border border-border-subtle bg-background-base px-4 py-4 shadow-sm"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-2">
-              <div class="flex items-center gap-2">
-                <h3 class="text-sm font-medium text-text-primary">
-                  {{ config.name }}
-                </h3>
-                <Badge
-                  v-if="config.usage_count > 0"
-                  size="xs"
-                  variant="outline"
-                >
-                  {{ config.usage_count }} use{{ config.usage_count === 1 ? '' : 's' }}
-                </Badge>
-              </div>
-              <p
-                v-if="config.description"
-                class="text-xs text-text-muted max-w-prose"
+          <!-- Deleting asks in the row, by name: the workflows that post through it. -->
+          <template v-if="configToDelete?.id === row.config.id">
+            <p
+              class="min-w-0 flex-[1_1_280px] text-sm text-fg"
+              role="group"
+              :aria-label="`Delete ${row.config.name}`"
+            >
+              Delete {{ row.config.name }}?
+              <span class="text-fg-muted">
+                <template v-if="deleteUsers.length">
+                  {{ deleteUsers.length === 1 ? 'One workflow posts' : `${deleteUsers.length} workflows post` }} through it: {{ namesWords(deleteUsers.map(w => `“${w.name}”`)) }}. Their Slack action fails until it gets another webhook.
+                </template>
+                <template v-else>
+                  No workflow posts through it. It cannot be brought back.
+                </template>
+              </span>
+            </p>
+            <div class="-my-0.5 flex shrink-0 items-center gap-1">
+              <Button
+                variant="destructive"
+                size="sm"
+                :disabled="!!deletingId"
+                @click="deleteConfig"
               >
-                {{ config.description }}
+                {{ deletingId ? 'Deleting…' : 'Delete webhook' }}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :disabled="!!deletingId"
+                @click="configToDelete = null"
+              >
+                Keep it
+              </Button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="min-w-0 flex-[1_1_240px] text-sm">
+              <p class="font-medium text-fg">
+                {{ row.config.name }}
               </p>
-              <p class="text-[11px] text-text-secondary font-mono">
-                {{ config.config?.webhook_url_set ? config.config.webhook_url : 'No webhook URL set' }}
+              <p
+                v-if="row.config.description"
+                class="mt-0.5 text-fg-muted"
+              >
+                {{ row.config.description }}
+              </p>
+              <p class="mt-0.5 text-fg-muted">
+                {{ row.usedBy }}<template v-if="row.lastSent">
+                  · Last sent {{ row.lastSent }}
+                </template>
+              </p>
+              <p class="mt-0.5 break-all font-mono text-xs tracking-mono text-fg-subtle">
+                {{ row.config.config?.webhook_url_set ? row.config.config.webhook_url : 'No webhook URL set' }}
               </p>
             </div>
-            <div class="flex flex-col items-end gap-2 shrink-0">
+            <div class="-my-0.5 flex shrink-0 items-center gap-1">
               <Button
-                variant="outline"
-                size="xs"
-                @click="startEdit(config)"
+                variant="ghost"
+                size="sm"
+                @click="startEdit(row.config)"
               >
-                <Pencil class="h-3.5 w-3.5 mr-1" />
                 Edit
               </Button>
               <Button
                 variant="ghost"
-                size="xs"
-                class="text-status-error hover:text-status-error-hover"
-                :disabled="deletingId === config.id"
-                @click="confirmDelete(config)"
+                size="sm"
+                :disabled="deletingId === row.config.id"
+                @click="confirmDelete(row.config)"
               >
-                <Trash2 class="h-3.5 w-3.5 mr-1" />
                 Delete
               </Button>
-              <Button
-                v-if="selectionEnabled"
-                variant="secondary"
-                size="xs"
-                @click="selectConfig(config)"
-              >
-                Use
-              </Button>
             </div>
-          </div>
-        </div>
+          </template>
+        </li>
+      </ul>
+      <p
+        v-else-if="mode !== 'form'"
+        class="px-[18px] py-3 text-sm text-fg-muted"
+      >
+        No Slack webhooks yet. A workflow's Slack action posts through one.
+      </p>
 
-        <div
-          v-if="mode === 'form'"
-          class="rounded-xl border border-border-subtle bg-background-base px-5 py-5 shadow-sm space-y-5"
-        >
-          <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-text-primary">
-              {{ editingConfig?.id ? 'Edit Slack Webhook' : 'Create Slack Webhook' }}
-            </span>
-            <Button
-              variant="ghost"
-              size="xs"
-              @click="cancelForm"
-            >
-              Cancel
-            </Button>
-          </div>
-          <div class="space-y-4">
-            <div>
-              <label class="text-[11px] font-medium text-text-secondary mb-1 block">
-                Name *
-              </label>
-              <Input
-                :value="form.name"
-                placeholder="e.g., Pager Alerts"
-                @input="form.name = ($event.target as HTMLInputElement).value"
-              />
-            </div>
-            <div>
-              <label class="text-[11px] font-medium text-text-secondary mb-1 block">
-                Description
-              </label>
-              <Textarea
-                v-model="form.description"
-                rows="2"
-                placeholder="How will this webhook be used?"
-              />
-            </div>
-            <div>
-              <label class="text-[11px] font-medium text-text-secondary mb-1 block">
-                {{ keepsCurrentUrl ? 'Webhook URL' : 'Webhook URL *' }}
-              </label>
-              <Input
-                :value="form.webhook_url"
-                type="url"
-                :placeholder="keepsCurrentUrl ? 'Leave empty to keep the current webhook' : 'https://hooks.slack.com/services/...'"
-                @input="form.webhook_url = ($event.target as HTMLInputElement).value"
-              />
-              <p
-                v-if="keepsCurrentUrl"
-                class="mt-1 text-[11px] text-text-muted"
-              >
-                Current: <span class="font-mono">{{ currentMaskedUrl }}</span>. The full URL is never shown again; paste a new one to replace it.
-              </p>
-            </div>
-          </div>
-          <div class="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              :disabled="saving"
-              @click="cancelForm"
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              :disabled="!isFormValid || saving"
-              @click="saveForm"
-            >
-              {{ saving ? 'Saving...' : 'Save' }}
-            </Button>
-          </div>
-        </div>
-
-        <div
-          v-if="error"
-          class="rounded-lg border border-status-error/40 bg-status-error/5 px-4 py-3 text-xs text-status-error"
-        >
-          {{ error }}
-        </div>
-        <div
-          v-else
-          class="text-xs text-text-muted"
-        >
-          Configurations are shared across workflows that send Slack notifications.
-        </div>
-      </div>
+      <!-- Add or change one, in place. -->
+      <SlackWebhookForm
+        v-if="mode === 'form'"
+        :key="editingConfig?.id ?? 'new'"
+        :config="editingConfig"
+        class="border-t border-line-subtle px-[18px] py-4 first:border-t-0"
+        @saved="closeForm"
+        @cancel="closeForm"
+      />
     </div>
 
-    <AlertDialog
-      :open="!!configToDelete"
-      @update:open="val => !val && (configToDelete = null)"
+    <p
+      v-if="problem"
+      class="mt-2 break-words text-sm text-danger"
+      role="alert"
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete Slack Configuration</AlertDialogTitle>
-          <AlertDialogDescription>
-            This will remove "{{ configToDelete?.name }}". Workflows using it will fail until updated.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            class="bg-status-error hover:bg-status-error-hover"
-            @click="deleteConfig"
-          >
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      {{ problem }}
+    </p>
+
+    <Button
+      v-if="mode !== 'form'"
+      variant="ghost"
+      size="sm"
+      class="-ml-2.5 mt-2"
+      @click="startCreate"
+    >
+      <Plus />
+      New webhook
+    </Button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
-import { Plus, Pencil, Trash2 } from 'lucide-vue-next'
+/**
+ * The Slack webhooks workflows post through, in Settings: each says which workflows use it and
+ * when it last sent, never the stored URL (the API returns it masked). Adding, changing and
+ * deleting happen in the list. A workflow's Slack action picks one, or adds one in place.
+ */
+import { computed, onMounted, ref } from 'vue'
+import { Plus } from 'lucide-vue-next'
 
 import { Button } from '~/components/ui/button'
-import { Badge } from '~/components/ui/badge'
-import { Input } from '~/components/ui/input'
-import { Textarea } from '~/components/ui/textarea'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '~/components/ui/alert-dialog'
-import type {
-  ActionConfigDefinition,
-  ActionConfigCreateRequest,
-  ActionConfigUpdateRequest,
-} from '~/types/workflow'
+import SlackWebhookForm from '~/components/workflows/SlackWebhookForm.vue'
+import type { ActionConfigDefinition, WorkflowDefinition } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
-
-const props = defineProps<{
-  active?: boolean
-  enableSelection?: boolean
-}>()
-
-const emit = defineEmits<{
-  select: [configId: string]
-  requestClose: []
-}>()
+import { formatShortTime } from '~/utils/taskFormat'
+import { namesWords } from '~/utils/workflowRules'
 
 const workflowStore = useWorkflowsStore()
 const slackConfigs = computed(() =>
   workflowStore.actionConfigs.filter(config => config.action_type === 'slack.notify'),
 )
-const selectionEnabled = computed(() => props.enableSelection !== false)
 
 const mode = ref<'list' | 'form'>('list')
 const editingConfig = ref<ActionConfigDefinition | null>(null)
 const configToDelete = ref<ActionConfigDefinition | null>(null)
 const deletingId = ref<string | null>(null)
-const saving = ref(false)
+const problem = ref<string | null>(null)
 
-const form = reactive({
-  name: '',
-  description: '',
-  webhook_url: '',
-})
-
-const error = computed(() => workflowStore.error)
-
-// The API never returns a stored webhook URL, only a masked form and webhook_url_set.
-// Saving an edit with the URL field empty keeps the stored URL.
-const currentMaskedUrl = computed<string | null>(() => {
-  const config = editingConfig.value?.config
-  return config?.webhook_url_set ? (config.webhook_url as string) : null
-})
-
-const keepsCurrentUrl = computed(() => Boolean(editingConfig.value?.id && currentMaskedUrl.value))
-
-const isFormValid = computed(() => {
-  const hasUrl = form.webhook_url.trim().length > 0 || keepsCurrentUrl.value
-  return form.name.trim().length > 0 && hasUrl
-})
-
-async function ensureLoaded() {
-  if (!slackConfigs.value.length) {
-    try {
-      await workflowStore.fetchActionConfigs({ action_type: 'slack.notify' })
-    } catch (err) {
-      console.error('Failed to load Slack configs:', err)
-    }
-  }
+/** The workflows whose Slack action posts through a webhook. */
+function usersOf(configId: string | undefined): WorkflowDefinition[] {
+  if (!configId) return []
+  return workflowStore.workflows.filter(w => w.actions.some(a =>
+    a.type === 'slack.notify' && (a.params?.config_id ?? a.config_id) === configId))
 }
 
-const isActive = computed(() => props.active !== false)
+const rows = computed(() => slackConfigs.value.map((config) => {
+  const users = usersOf(config.id)
+  const usedBy = users.length
+    ? `Used by ${namesWords(users.map(w => `“${w.name}”`))}`
+    : 'No workflow uses it'
+  return {
+    config,
+    usedBy,
+    lastSent: config.last_used_at ? formatShortTime(config.last_used_at) : null,
+  }
+}))
+const deleteUsers = computed(() => usersOf(configToDelete.value?.id))
 
-watch(
-  () => isActive.value,
-  async (active) => {
-    if (active) {
-      await ensureLoaded()
-    } else {
-      resetState()
-    }
-  },
-  { immediate: true },
-)
+function failed(err: unknown, fallback: string) {
+  problem.value = workflowStore.error || (err instanceof Error ? err.message : fallback)
+  workflowStore.clearError()
+}
+
+onMounted(async () => {
+  try {
+    if (!slackConfigs.value.length) await workflowStore.fetchActionConfigs({ action_type: 'slack.notify' })
+    // Which workflows use each webhook.
+    if (!workflowStore.workflows.length) await workflowStore.fetchWorkflows()
+  } catch (err) {
+    failed(err, 'Kanchi could not load the Slack webhooks.')
+  }
+})
 
 function startCreate() {
   editingConfig.value = null
+  configToDelete.value = null
   mode.value = 'form'
-  resetForm()
+  problem.value = null
 }
 
 function startEdit(config: ActionConfigDefinition) {
   editingConfig.value = config
+  configToDelete.value = null
   mode.value = 'form'
-  form.name = config.name
-  form.description = config.description || ''
-  form.webhook_url = ''
+  problem.value = null
 }
 
-function cancelForm() {
+function closeForm() {
   mode.value = 'list'
   editingConfig.value = null
-  resetForm()
-  workflowStore.clearError()
-}
-
-function resetForm() {
-  form.name = ''
-  form.description = ''
-  form.webhook_url = ''
-}
-
-async function saveForm() {
-  if (!isFormValid.value) return
-
-  saving.value = true
-  try {
-    const webhookUrl = form.webhook_url.trim()
-    const payload = {
-      name: form.name.trim(),
-      description: form.description.trim() || undefined,
-    }
-
-    let result: ActionConfigDefinition
-    if (editingConfig.value && editingConfig.value.id) {
-      const updatePayload: ActionConfigUpdateRequest = webhookUrl
-        ? { ...payload, config: { webhook_url: webhookUrl } }
-        : payload
-      result = await workflowStore.updateActionConfig(editingConfig.value.id, updatePayload)
-    } else {
-      const createPayload: ActionConfigCreateRequest = {
-        ...payload,
-        config: { webhook_url: webhookUrl },
-        action_type: 'slack.notify',
-      }
-      result = await workflowStore.createActionConfig(createPayload)
-    }
-
-    mode.value = 'list'
-    editingConfig.value = null
-    resetForm()
-    if (selectionEnabled.value) {
-      emit('select', result.id!)
-    }
-    workflowStore.clearError()
-  } catch (err) {
-    console.error('Failed to save Slack config:', err)
-  } finally {
-    saving.value = false
-  }
 }
 
 function confirmDelete(config: ActionConfigDefinition) {
+  problem.value = null
   configToDelete.value = config
 }
 
@@ -374,38 +219,13 @@ async function deleteConfig() {
   deletingId.value = id
   try {
     await workflowStore.deleteActionConfig(id)
-    if (editingConfig.value?.id === id) {
-      cancelForm()
-    }
+    if (editingConfig.value?.id === id) closeForm()
     configToDelete.value = null
-    if (selectionEnabled.value) {
-      emit('select', '')
-    }
-    workflowStore.clearError()
   } catch (err) {
-    console.error('Failed to delete Slack config:', err)
+    configToDelete.value = null
+    failed(err, 'Kanchi could not delete the webhook.')
   } finally {
     deletingId.value = null
   }
-}
-
-function selectConfig(config: ActionConfigDefinition) {
-  if (!selectionEnabled.value) {
-    return
-  }
-  if (config.id) {
-    emit('select', config.id)
-    emit('requestClose')
-  }
-}
-
-function resetState() {
-  mode.value = 'list'
-  editingConfig.value = null
-  configToDelete.value = null
-  deletingId.value = null
-  saving.value = false
-  resetForm()
-  workflowStore.clearError()
 }
 </script>

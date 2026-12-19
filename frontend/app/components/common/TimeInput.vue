@@ -13,13 +13,14 @@ import { cva } from 'class-variance-authority'
 import type { VariantProps } from 'class-variance-authority'
 
 export const timeInputVariants = cva(
-  'border border-border-subtle rounded bg-background-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary font-mono transition-colors',
+  // Matches ui/input: a sunken well with a visible edge; digits are tabular, not mono.
+  'rounded-lg border border-line-control bg-sunken text-fg tabular-nums transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45',
   {
     variants: {
       size: {
-        sm: 'px-2 py-1 text-xs',
-        default: 'px-3 py-2 text-sm',
-        lg: 'px-4 py-3 text-base',
+        sm: 'h-control-sm px-2 text-sm',
+        default: 'h-control-md px-[9px] text-sm',
+        lg: 'h-control-lg px-3 text-sm',
       },
     },
     defaultVariants: {

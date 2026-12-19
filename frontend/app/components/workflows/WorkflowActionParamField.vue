@@ -7,11 +7,11 @@
       <div>
         <label
           :for="inputId"
-          class="text-xs font-medium text-text-primary"
+          class="text-sm text-fg"
         >{{ param.label }}</label>
         <p
           v-if="param.help"
-          class="text-xs text-text-muted"
+          class="text-xs text-fg-subtle"
         >
           {{ param.help }}
         </p>
@@ -27,26 +27,27 @@
     <template v-else>
       <label
         :for="inputId"
-        class="text-xs font-medium text-text-secondary mb-1.5 block"
+        class="mb-1.5 block text-sm text-fg"
       >
-        {{ param.label }}{{ param.required ? ' *' : '' }}
+        {{ param.label }}<span
+          v-if="!param.required"
+          class="text-fg-subtle"
+        > (optional)</span>
       </label>
 
-      <div
-        v-if="param.kind === 'config'"
-        class="flex items-start gap-2"
-      >
+      <!-- A saved webhook, or a new one added in place; changing and deleting them is in Settings. -->
+      <div v-if="param.kind === 'config'">
         <Select
           :id="inputId"
-          :model-value="text"
-          class="w-full h-9 text-sm"
-          @update:model-value="emit('update:modelValue', String($event))"
+          :model-value="creating ? NEW : text"
+          class="w-full"
+          @update:model-value="pickConfig(String($event))"
         >
           <option
             disabled
             value=""
           >
-            Select configuration
+            {{ configs.length ? 'Choose one' : 'None saved yet' }}
           </option>
           <option
             v-for="config in configs"
@@ -55,15 +56,31 @@
           >
             {{ config.name }}
           </option>
+          <option
+            v-if="isSlack"
+            :value="NEW"
+          >
+            New webhook…
+          </option>
         </Select>
-        <Button
-          variant="outline"
-          size="xs"
-          class="h-9"
-          @click="emit('manage')"
+        <p
+          v-if="param.help || isSlack"
+          class="mt-1 text-xs text-fg-subtle"
         >
-          Manage
-        </Button>
+          {{ param.help }}
+          <NuxtLink
+            v-if="isSlack"
+            to="/settings/workspace#slack"
+            class="whitespace-nowrap text-fg-muted underline decoration-line underline-offset-[3px] hover:text-fg"
+          >Manage webhooks in Settings</NuxtLink>
+        </p>
+        <SlackWebhookForm
+          v-if="creating"
+          compact
+          class="mt-3 space-y-3 rounded-xl px-3.5 py-3 shadow-ring"
+          @saved="created"
+          @cancel="stopCreating"
+        />
       </div>
 
       <Textarea
@@ -72,7 +89,7 @@
         :model-value="text"
         :placeholder="param.placeholder"
         :rows="4"
-        class="w-full font-mono text-xs"
+        class="w-full font-mono text-xs tracking-mono"
         @update:model-value="emit('update:modelValue', $event)"
       />
 
@@ -80,8 +97,7 @@
         v-else-if="param.kind === 'select'"
         :id="inputId"
         :model-value="text"
-        class="w-full h-8 text-xs"
-        size="sm"
+        class="w-full"
         @update:model-value="emit('update:modelValue', String($event))"
       >
         <option
@@ -116,8 +132,8 @@
       />
 
       <p
-        v-if="param.help"
-        class="text-xs text-text-muted mt-1"
+        v-if="param.help && param.kind !== 'config'"
+        class="mt-1 text-xs text-fg-subtle"
       >
         {{ param.help }}
       </p>
@@ -126,12 +142,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Button } from '~/components/ui/button'
+import { computed, nextTick, ref } from 'vue'
 import { Input } from '~/components/ui/input'
 import { Switch } from '~/components/ui/switch'
 import { Textarea } from '~/components/ui/textarea'
 import Select from '~/components/common/Select.vue'
+import SlackWebhookForm from '~/components/workflows/SlackWebhookForm.vue'
 import type { ActionConfigDefinition, ActionParamMetadata } from '~/types/workflow'
 
 const props = defineProps<{
@@ -143,14 +159,39 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: unknown]
-  'manage': []
 }>()
+
+/** The webhook select's own choice that opens the form for a new one. */
+const NEW = '__new__'
 
 const inputId = computed(() => `action-param-${props.param.name}`)
 const text = computed(() => (typeof props.modelValue === 'boolean' ? '' : props.modelValue ?? ''))
+const isSlack = computed(() => props.param.kind === 'config' && props.param.config_type === 'slack.notify')
+const creating = ref(false)
 
 function onNumber(raw: string) {
   // An empty box means "not set": the server then uses the declared default.
   emit('update:modelValue', raw.trim() === '' ? undefined : Number(raw))
+}
+
+function pickConfig(value: string) {
+  if (value === NEW) {
+    creating.value = true
+    return
+  }
+  creating.value = false
+  emit('update:modelValue', value)
+}
+
+async function stopCreating() {
+  creating.value = false
+  await nextTick()
+  document.getElementById(inputId.value)?.focus()
+}
+
+/** A webhook saved here is the one this action posts through. */
+function created(config: ActionConfigDefinition) {
+  if (config.id) emit('update:modelValue', config.id)
+  void stopCreating()
 }
 </script>

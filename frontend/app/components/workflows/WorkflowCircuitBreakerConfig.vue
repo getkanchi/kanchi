@@ -1,220 +1,143 @@
 <template>
-  <div class="space-y-4">
-    <!-- Enable Circuit Breaker Toggle -->
-    <div class="flex items-center justify-between rounded-lg border border-border-subtle px-4 py-3 bg-background-raised">
-      <div class="flex-1">
-        <label class="text-sm font-medium text-text-primary">
-          Enable Circuit Breaker
-        </label>
-        <p class="text-xs text-text-muted mt-0.5">
-          Prevent workflows from executing too frequently for the same context
-        </p>
-      </div>
+  <div>
+    <div class="flex items-start gap-3">
       <Switch
-        :model-value="switchChecked"
+        id="workflow-breaker"
+        class="mt-0.5"
+        :model-value="on"
         @update:model-value="toggleEnabled"
       />
+      <div class="min-w-0">
+        <label
+          for="workflow-breaker"
+          class="text-sm text-fg"
+        >Limit runs for the same {{ subject }}</label>
+        <p class="text-xs text-fg-subtle">
+          A retry chain or a flapping worker then sets it off a few times, not on every event.
+        </p>
+      </div>
     </div>
 
-    <!-- Circuit Breaker Configuration (shown when enabled) -->
+    <!-- The limit as the sentence the workflow's page will say. -->
     <div
-      v-if="localConfig?.enabled"
-      class="space-y-4 pl-4 border-l-2 border-primary/20"
+      v-if="config && on"
+      class="mt-3 sm:pl-[46px]"
     >
-      <!-- Context Field Selection -->
-      <div>
-        <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-          Group executions by
-        </label>
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-fg-muted">
+        <span>At most</span>
+        <Input
+          :value="config.max_executions"
+          type="number"
+          min="1"
+          class="w-16"
+          aria-label="Most runs"
+          @input="updateMaxExecutions(($event.target as HTMLInputElement).value)"
+        />
+        <span>{{ config.max_executions === 1 ? 'run' : 'runs' }} per</span>
+        <Input
+          :value="config.window_seconds"
+          type="number"
+          min="1"
+          class="w-20"
+          aria-label="Seconds"
+          @input="updateWindowSeconds(($event.target as HTMLInputElement).value)"
+        />
+        <span>seconds for each</span>
         <Select
-          :model-value="localConfig.context_field || ''"
-          class="w-full"
-          size="sm"
+          :model-value="config.context_field || ''"
+          aria-label="Counted for each"
           @update:model-value="(value) => updateContextField(String(value))"
         >
           <option value="">
-            Auto (recommended)
+            {{ BREAKER_WORDS[breakerField(null, triggerType)] }}
           </option>
-          <optgroup label="Task Context">
-            <option value="root_id">
-              Task Chain (root_id)
-            </option>
-            <option value="task_id">
-              Individual Task (task_id)
-            </option>
-            <option value="task_name">
-              Task Name
-            </option>
-          </optgroup>
-          <optgroup label="Worker Context">
-            <option value="hostname">
-              Hostname
-            </option>
-            <option value="worker_name">
-              Worker Name
-            </option>
-          </optgroup>
-          <optgroup label="Queue Context">
-            <option value="queue">
-              Queue
-            </option>
-            <option value="routing_key">
-              Routing Key
-            </option>
-          </optgroup>
+          <option
+            v-for="option in options"
+            :key="option"
+            :value="option"
+          >
+            {{ FIELD_LABELS[option] }}
+          </option>
         </Select>
-        <p class="text-xs text-text-muted mt-1.5">
-          <span v-if="!localConfig.context_field || localConfig.context_field === ''">
-            Auto mode uses <code class="px-1 py-0.5 rounded bg-background-base text-primary font-mono text-[10px]">root_id</code> for task triggers (recommended for retry chains)
-          </span>
-          <span v-else-if="localConfig.context_field === 'root_id'">
-            Groups entire task retry chains together
-          </span>
-          <span v-else-if="localConfig.context_field === 'task_id'">
-            ⚠️ Each retry will be treated separately - may cause duplicate executions
-          </span>
-          <span v-else-if="localConfig.context_field === 'task_name'">
-            Groups all tasks with the same name
-          </span>
-          <span v-else-if="localConfig.context_field === 'hostname'">
-            Groups tasks by worker hostname
-          </span>
-          <span v-else-if="localConfig.context_field === 'worker_name'">
-            Groups tasks by worker name
-          </span>
-          <span v-else-if="localConfig.context_field === 'queue'">
-            Groups tasks by queue name
-          </span>
-          <span v-else-if="localConfig.context_field === 'routing_key'">
-            Groups tasks by routing key
-          </span>
-        </p>
       </div>
-
-      <!-- Execution Limits -->
-      <div class="grid grid-cols-2 gap-4">
-        <div>
-          <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-            Max executions
-          </label>
-          <Input
-            :value="localConfig.max_executions"
-            type="number"
-            min="1"
-            class="w-full"
-            @input="updateMaxExecutions(($event.target as HTMLInputElement).value)"
-          />
-          <p class="text-xs text-text-muted mt-1">
-            Execution limit per window
-          </p>
-        </div>
-        <div>
-          <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-            Window (seconds)
-          </label>
-          <Input
-            :value="localConfig.window_seconds"
-            type="number"
-            min="1"
-            class="w-full"
-            @input="updateWindowSeconds(($event.target as HTMLInputElement).value)"
-          />
-          <p class="text-xs text-text-muted mt-1">
-            Sliding time window
-          </p>
-        </div>
-      </div>
-
-      <!-- Visual Summary -->
-      <div class="rounded-lg border border-status-info-border bg-status-info-bg px-3.5 py-2.5">
-        <div class="flex items-start gap-2">
-          <Info class="h-4 w-4 text-status-info mt-0.5 flex-shrink-0" />
-          <div class="text-xs text-status-info">
-            <span class="font-medium">Circuit breaker active:</span>
-            Max {{ localConfig.max_executions }} execution{{ localConfig.max_executions > 1 ? 's' : '' }}
-            per {{ formatDuration(localConfig.window_seconds) }}
-            <span v-if="localConfig.context_field">
-              for each unique <code class="px-1 py-0.5 rounded bg-status-info/10 font-mono text-[10px]">{{ localConfig.context_field }}</code>
-            </span>
-            <span v-else>
-              per context group
-            </span>
-          </div>
-        </div>
-      </div>
+      <p class="mt-1.5 text-xs text-fg-subtle">
+        {{ HELP[breakerField(config.context_field, triggerType)] }}
+      </p>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+/**
+ * The circuit breaker: at most N runs per window for each task chain, worker or other value of
+ * the event. Unset, the backend counts per task chain for task events and per worker for worker
+ * events, so the first option names that.
+ */
 import { computed } from 'vue'
-import { Info } from 'lucide-vue-next'
 import { Switch } from '~/components/ui/switch'
 import { Input } from '~/components/ui/input'
 import Select from '~/components/common/Select.vue'
 import type { CircuitBreakerConfig } from '~/types/workflow'
+import { BREAKER_WORDS, breakerField } from '~/utils/workflowRules'
 
 const props = defineProps<{
   config?: CircuitBreakerConfig
+  triggerType?: string
 }>()
 
 const emit = defineEmits<{
   'update:config': [config?: CircuitBreakerConfig]
 }>()
 
-const localConfig = computed(() => props.config)
-const switchChecked = computed(() => props.config?.enabled === true)
+const on = computed(() => props.config?.enabled === true)
+const subject = computed(() => BREAKER_WORDS[breakerField(props.config?.context_field, props.triggerType)])
+
+/** The fields that can be counted per: those the trigger's events carry, besides the default. */
+const options = computed(() => {
+  const worker = props.triggerType?.startsWith('worker.')
+  const fields = worker ? ['hostname', 'worker_name'] : ['root_id', 'task_id', 'task_name', 'queue', 'routing_key', 'hostname']
+  const auto = breakerField(null, props.triggerType)
+  return fields.filter(field => field !== auto || props.config?.context_field === field)
+})
+
+const FIELD_LABELS: Record<string, string> = {
+  root_id: 'task chain (root ID)',
+  task_id: 'task (task ID)',
+  task_name: 'task name',
+  hostname: 'worker (hostname)',
+  worker_name: 'worker name',
+  queue: 'queue',
+  routing_key: 'routing key',
+}
+
+const HELP: Record<string, string> = {
+  root_id: 'A task and its retries count as one chain.',
+  task_id: 'Each retry is a new task, so a retry chain can set it off once per retry.',
+  task_name: 'Every run of a task counts together, whatever its arguments.',
+  hostname: 'Each worker counts on its own.',
+  worker_name: 'Each worker counts on its own.',
+  queue: 'Each queue counts on its own. Only task-sent events carry it.',
+  routing_key: 'Each routing key counts on its own. Only task-sent events carry it.',
+}
 
 function toggleEnabled(checked: boolean) {
-  if (!checked) {
-    emit('update:config', undefined)
-  } else {
-    emit('update:config', {
-      enabled: true,
-      max_executions: 1,
-      window_seconds: 300,
-      context_field: undefined,
-    })
-  }
+  emit('update:config', checked
+    ? { enabled: true, max_executions: 1, window_seconds: 300, context_field: undefined }
+    : undefined)
 }
 
 function updateContextField(value: string) {
-  if (!localConfig.value) return
-  const updated = {
-    ...localConfig.value,
-    context_field: value === '' ? undefined : value,
-  }
-  emit('update:config', updated)
+  if (!props.config) return
+  emit('update:config', { ...props.config, context_field: value === '' ? undefined : value })
 }
 
 function updateMaxExecutions(value: string) {
-  if (!localConfig.value) return
   const num = parseInt(value, 10)
-  if (!isNaN(num) && num >= 1) {
-    const updated = {
-      ...localConfig.value,
-      max_executions: num,
-    }
-    emit('update:config', updated)
-  }
+  if (props.config && !isNaN(num) && num >= 1) emit('update:config', { ...props.config, max_executions: num })
 }
 
 function updateWindowSeconds(value: string) {
-  if (!localConfig.value) return
   const num = parseInt(value, 10)
-  if (!isNaN(num) && num >= 1) {
-    const updated = {
-      ...localConfig.value,
-      window_seconds: num,
-    }
-    emit('update:config', updated)
-  }
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`
-  return `${Math.floor(seconds / 86400)}d`
+  if (props.config && !isNaN(num) && num >= 1) emit('update:config', { ...props.config, window_seconds: num })
 }
 </script>

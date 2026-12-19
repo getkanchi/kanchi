@@ -1,330 +1,82 @@
-<template>
-  <div class="max-w-5xl mx-auto">
-    <!-- Header -->
-    <div class="mb-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <div>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="mb-4 -ml-2"
-          @click="navigateTo('/workflows')"
-        >
-          <ChevronLeft class="h-4 w-4 mr-1" />
-          Back to Workflows
-        </Button>
-        <h1 class="text-xl font-semibold text-text-primary">
-          New Workflow
-        </h1>
-      </div>
-      <div class="flex items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled
-          title="Save the workflow to run a test"
-        >
-          <FlaskConical class="h-3.5 w-3.5 mr-1.5" />
-          Test
-        </Button>
-        <Button
-          :disabled="!canSave || saving"
-          size="sm"
-          @click="saveWorkflow"
-        >
-          <Save class="h-3.5 w-3.5 mr-1.5" />
-          {{ saving ? 'Saving...' : 'Save' }}
-        </Button>
-      </div>
-    </div>
-
-    <!-- Main Form -->
-    <div class="space-y-6">
-      <!-- Basic Info -->
-      <div class="border border-border-subtle rounded-md p-5">
-        <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">
-            Basic Information
-          </h2>
-          <p class="text-xs text-text-muted mt-0.5">
-            Give the workflow a clear title and optional description.
-          </p>
-        </div>
-        <div class="space-y-4">
-          <div>
-            <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-              Name *
-            </label>
-            <Input
-              :value="workflow.name"
-              placeholder="e.g., Alert on Critical Failures"
-              class="w-full"
-              @input="workflow.name = ($event.target as HTMLInputElement).value"
-            />
-          </div>
-          <div>
-            <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-              Description
-            </label>
-            <Input
-              :value="workflow.description"
-              placeholder="What does this workflow do?"
-              class="w-full"
-              @input="workflow.description = ($event.target as HTMLInputElement).value"
-            />
-          </div>
-        </div>
-      </div>
-
-      <!-- Workflow Builder -->
-      <div class="border border-border-subtle rounded-md p-5">
-        <div class="flex flex-row items-center justify-between mb-4">
-          <div>
-            <h2 class="text-sm font-medium text-text-primary">
-              Workflow Builder
-            </h2>
-            <p class="text-xs text-text-muted mt-0.5">
-              Define trigger, optional filters, and follow-up actions.
-            </p>
-          </div>
-          <Badge
-            variant="outline"
-            size="sm"
-            class="font-mono text-[10px]"
-          >
-            {{ workflow.trigger?.type || 'no trigger' }} → {{ workflow.actions.length }} actions
-          </Badge>
-        </div>
-        <div class="space-y-6">
-          <!-- Step 1: Trigger -->
-          <div>
-            <div class="flex items-center gap-2 mb-3">
-              <span class="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                1
-              </span>
-              <span class="text-sm font-medium text-text-primary uppercase tracking-wide">When</span>
-            </div>
-            <div class="ml-9">
-              <WorkflowTriggerSelector
-                :trigger="workflow.trigger"
-                @update:trigger="workflow.trigger = $event"
-              />
-            </div>
-          </div>
-
-          <!-- Step 2: Conditions -->
-          <div>
-            <div class="flex items-center gap-2 mb-3">
-              <span class="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                2
-              </span>
-              <span class="text-sm font-medium text-text-primary uppercase tracking-wide">If (optional)</span>
-            </div>
-            <div class="ml-9">
-              <WorkflowConditionBuilder
-                :conditions="workflow.conditions"
-                :trigger-type="workflow.trigger?.type"
-                @update:conditions="workflow.conditions = $event"
-              />
-            </div>
-          </div>
-
-          <!-- Step 3: Actions -->
-          <div>
-            <div class="flex items-center gap-2 mb-3">
-              <span class="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                3
-              </span>
-              <span class="text-sm font-medium text-text-primary uppercase tracking-wide">Then</span>
-            </div>
-            <div class="ml-9">
-              <WorkflowActionsList
-                :actions="workflow.actions"
-                :trigger-type="workflow.trigger?.type"
-                @update:actions="workflow.actions = $event"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Circuit Breaker -->
-      <div class="border border-border-subtle rounded-md p-5">
-        <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">
-            Circuit Breaker
-          </h2>
-          <p class="text-xs text-text-muted mt-0.5">
-            Prevent excessive executions for the same context.
-          </p>
-        </div>
-        <WorkflowCircuitBreakerConfig
-          :config="workflow.circuit_breaker"
-          @update:config="updateCircuitBreaker"
-        />
-      </div>
-
-      <!-- Advanced Settings -->
-      <div class="border border-border-subtle rounded-md p-5">
-        <div class="mb-4">
-          <h2 class="text-sm font-medium text-text-primary">
-            Advanced Controls
-          </h2>
-          <p class="text-xs text-text-muted mt-0.5">
-            Tune execution priority, throttling, and status.
-          </p>
-        </div>
-        <div class="space-y-4">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-                Priority
-              </label>
-              <Input
-                :value="workflow.priority"
-                type="number"
-                min="0"
-                max="999"
-                class="w-full"
-                @input="workflow.priority = Number(($event.target as HTMLInputElement).value)"
-              />
-              <p class="text-xs text-text-muted mt-1">
-                Higher values run before others.
-              </p>
-            </div>
-            <div>
-              <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-                Cooldown (seconds)
-              </label>
-              <Input
-                :value="workflow.cooldown_seconds"
-                type="number"
-                min="0"
-                class="w-full"
-                @input="workflow.cooldown_seconds = Number(($event.target as HTMLInputElement).value)"
-              />
-              <p class="text-xs text-text-muted mt-1">
-                Minimum gap between executions.
-              </p>
-            </div>
-          </div>
-          <div>
-            <label class="text-xs font-medium text-text-secondary mb-1.5 block">
-              Max executions per hour
-            </label>
-            <Input
-              :value="workflow.max_executions_per_hour"
-              type="number"
-              min="0"
-              class="w-full"
-              placeholder="Unlimited"
-              @input="workflow.max_executions_per_hour = ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : undefined"
-            />
-            <p class="text-xs text-text-muted mt-1">
-              Leave blank for no hourly cap.
-            </p>
-          </div>
-          <div class="flex items-center justify-between rounded-lg border border-border-subtle px-4 py-3">
-            <div>
-              <label class="text-sm font-medium text-text-primary">Enabled</label>
-              <p class="text-xs text-text-muted">
-                Toggle workflow activation.
-              </p>
-            </div>
-            <Switch
-              :model-value="workflow.enabled"
-              @update:model-value="workflow.enabled = $event"
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Error Display -->
-    <div
-      v-if="workflowStore.error"
-      class="mt-4 p-4 bg-status-error-bg border border-status-error-border rounded-lg"
-    >
-      <p class="text-sm text-status-error">
-        {{ workflowStore.error }}
-      </p>
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { ChevronLeft, Save, FlaskConical } from 'lucide-vue-next'
-import { Button } from '~/components/ui/button'
-import { Input } from '~/components/ui/input'
-import { Badge } from '~/components/ui/badge'
-import { Switch } from '~/components/ui/switch'
-import WorkflowTriggerSelector from '~/components/workflows/WorkflowTriggerSelector.vue'
-import WorkflowConditionBuilder from '~/components/workflows/WorkflowConditionBuilder.vue'
-import WorkflowActionsList from '~/components/workflows/WorkflowActionsList.vue'
-import WorkflowCircuitBreakerConfig from '~/components/workflows/WorkflowCircuitBreakerConfig.vue'
-import type { WorkflowCreateRequest } from '~/types/workflow'
+/** A new workflow: the editor, then its own page once it is saved. */
+import { computed, onMounted, ref } from 'vue'
+import { ChevronLeft } from 'lucide-vue-next'
+import WorkflowEditor from '~/components/workflows/WorkflowEditor.vue'
+import UnsavedChangesDialog from '~/components/common/UnsavedChangesDialog.vue'
+import { useUnsavedChanges } from '~/composables/useUnsavedChanges'
+import type { WorkflowDraft } from '~/utils/workflowRules'
 
-const workflowStore = useWorkflowsStore()
+const store = useWorkflowsStore()
 const saving = ref(false)
+const error = ref<string | null>(null)
 
-// Form State
-const workflow = ref<WorkflowCreateRequest>({
+const blank = (): WorkflowDraft => ({
   name: '',
   description: '',
   enabled: true,
-  trigger: {
-    type: '',
-    config: {},
-  },
-  conditions: undefined,
+  trigger: { type: '', config: {} },
+  conditions: null,
   actions: [],
   priority: 100,
   max_executions_per_hour: undefined,
   cooldown_seconds: 0,
 })
+const draft = ref<WorkflowDraft>(blank())
 
-const canSave = computed(() => {
-  return workflow.value.name.trim().length > 0
-    && workflow.value.trigger?.type.length > 0
-    && workflow.value.actions.length > 0
-})
+// A new workflow is unsaved once it differs from the blank form; leaving then asks first.
+const untouched = JSON.stringify(blank())
+const leaveGuard = useUnsavedChanges(() => JSON.stringify(draft.value) !== untouched)
+const lostWords = computed(() => draft.value.name.trim()
+  ? `The new workflow “${draft.value.name.trim()}” will be lost.`
+  : 'The new workflow will be lost.')
 
-function updateCircuitBreaker(config: any) {
-  console.log('[New] updateCircuitBreaker called with:', config)
-  workflow.value.circuit_breaker = config
-  console.log('[New] workflow.value after update:', JSON.stringify(workflow.value, null, 2))
-}
-
-async function saveWorkflow() {
-  if (!canSave.value) return
-
-  console.log('[New] saveWorkflow called, workflow.value:', JSON.stringify(workflow.value, null, 2))
-
+async function save() {
   saving.value = true
+  error.value = null
   try {
-    const cleanedWorkflow = { ...workflow.value }
-    console.log('[New] cleanedWorkflow before cleanup:', JSON.stringify(cleanedWorkflow, null, 2))
-
-    if (cleanedWorkflow.circuit_breaker === null) {
-      console.log('[New] Deleting null circuit_breaker')
-      delete cleanedWorkflow.circuit_breaker
-    }
-
-    console.log('[New] Final payload being sent:', JSON.stringify(cleanedWorkflow, null, 2))
-    const created = await workflowStore.createWorkflow(cleanedWorkflow)
-    navigateTo(`/workflows/${created.id}`)
+    const { circuit_breaker, ...rest } = draft.value
+    const created = await store.createWorkflow(circuit_breaker ? { ...rest, circuit_breaker } : rest)
+    leaveGuard.allowLeave()
+    await navigateTo(`/workflows/${created.id}`)
   } catch (err) {
-    console.error('Failed to save workflow:', err)
+    error.value = store.error ?? (err instanceof Error ? err.message : 'The request failed.')
   } finally {
     saving.value = false
   }
 }
 
-onMounted(async () => {
-  try {
-    await workflowStore.fetchWorkflowMetadata()
-  } catch (err) {
-    console.error('Failed to load workflow metadata:', err)
-  }
+onMounted(() => {
+  store.clearError()
+  store.fetchWorkflowMetadata().catch(() => {})
+  store.fetchActionConfigs().catch(() => {})
 })
 </script>
+
+<template>
+  <div class="mx-auto max-w-screen-xl">
+    <NuxtLink
+      to="/workflows"
+      class="-ml-1 mb-4 inline-flex items-center gap-1 rounded-md px-1 text-sm text-fg-muted hover:text-fg"
+    >
+      <ChevronLeft class="size-4" />
+      Workflows
+    </NuxtLink>
+    <h1 class="mb-6 text-xl font-semibold tracking-heading text-fg sm:text-2xl">
+      New workflow
+    </h1>
+    <WorkflowEditor
+      v-model="draft"
+      save-label="Create workflow"
+      cancel-to="/workflows"
+      :saving="saving"
+      :error="error"
+      @save="save"
+    />
+    <UnsavedChangesDialog
+      :open="leaveGuard.asking.value"
+      :lost="lostWords"
+      @decide="leaveGuard.decide"
+    />
+  </div>
+</template>

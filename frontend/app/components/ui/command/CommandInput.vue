@@ -24,15 +24,15 @@ const { filterState } = useCommand()
 
 <template>
   <div
-    class="flex items-center border-b border-border-subtle px-3"
+    class="flex h-12 items-center gap-2.5 border-b border-line-subtle px-4 text-fg-subtle"
     cmdk-input-wrapper
   >
-    <Search class="mr-2 h-4 w-4 shrink-0 opacity-50 text-white" />
+    <Search class="h-4 w-4 shrink-0" />
     <ListboxFilter
       v-bind="{ ...forwardedProps, ...$attrs }"
       v-model="filterState.search"
       auto-focus
-      :class="cn('flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-50', props.class)"
+      :class="cn('flex h-full w-full bg-transparent text-base text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed disabled:opacity-45', props.class)"
     />
   </div>
 </template>

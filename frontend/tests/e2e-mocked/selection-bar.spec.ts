@@ -9,7 +9,7 @@ test('the bulk selection bar appears only while tasks are selected', async ({ pa
     },
   })
   await mockSocket(page)
-  await page.goto(`${baseURL}/`)
+  await page.goto(`${baseURL}/runs`)
   await expect(page.getByRole('checkbox', { name: 'Select task task-1' })).toBeVisible()
   await expect(page.getByText(/\d+ selected/)).toHaveCount(0)
   await expect(page.getByText(/Limit \d+ per action/)).toHaveCount(0)

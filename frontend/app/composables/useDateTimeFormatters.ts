@@ -56,7 +56,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
     return {
       contextLabel: '-',
       timeStr: '-',
-      colorClass: 'text-gray-500',
+      colorClass: 'text-fg-subtle',
       fullDateTime: '',
       diffSeconds: 0,
     }
@@ -93,37 +93,37 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
   if (seconds < 0) {
     // Future timestamp (clock skew)
     contextLabel = 'Just now'
-    colorClass = 'text-emerald-400'
+    colorClass = 'text-fg-muted'
   } else if (seconds < 60) {
     // Less than 1 minute
     contextLabel = `${seconds}s ago`
-    colorClass = 'text-emerald-400'
+    colorClass = 'text-fg-muted'
   } else if (seconds < 3600) {
     // 1-59 minutes
     const minutes = Math.floor(seconds / 60)
     contextLabel = `${minutes}m ago`
-    colorClass = 'text-emerald-400'
+    colorClass = 'text-fg-muted'
   } else if (seconds < 21600) {
     // 1-6 hours
     const hours = Math.floor(seconds / 3600)
     contextLabel = `${hours}h ago`
-    colorClass = 'text-gray-300'
+    colorClass = 'text-fg-muted'
   } else if (isToday(date)) {
     // Today (but > 6 hours ago)
     contextLabel = 'Today'
-    colorClass = 'text-gray-400'
+    colorClass = 'text-fg-subtle'
   } else if (isYesterday(date)) {
     // Yesterday
     contextLabel = 'Yesterday'
-    colorClass = 'text-gray-500'
+    colorClass = 'text-fg-subtle'
   } else if (isThisWeek(date)) {
     // This week (Mon, Tue, etc.)
     contextLabel = date.toLocaleDateString(DATE_LOCALE, { weekday: 'short' })
-    colorClass = 'text-gray-500'
+    colorClass = 'text-fg-subtle'
   } else if (isThisYear(date)) {
     // This year (Jan 15, Feb 3, etc.)
     contextLabel = date.toLocaleDateString(DATE_LOCALE, { day: '2-digit', month: 'short' })
-    colorClass = 'text-gray-500'
+    colorClass = 'text-fg-subtle'
   } else {
     // Older (Jan 15, 2024)
     contextLabel = date.toLocaleDateString(DATE_LOCALE, {
@@ -131,7 +131,7 @@ export const formatSmartTime = (timestamp: string, currentTime?: Date): SmartTim
       month: 'short',
       year: 'numeric',
     })
-    colorClass = 'text-gray-600'
+    colorClass = 'text-fg-subtle'
   }
 
   return {

@@ -10,6 +10,39 @@ from metrics import metrics_collector
 
 logger = logging.getLogger(__name__)
 
+# Celery workers send a heartbeat every ``freq`` seconds (the heartbeat event says how
+# often), 2 by default.
+DEFAULT_HEARTBEAT_SECONDS = 2.0
+# An online worker is "late" once this many heartbeats in a row are missing, and never
+# sooner than MIN_LATE_SECONDS; it is marked offline after OFFLINE_AFTER_SECONDS of silence.
+LATE_AFTER_MISSED = 3
+MIN_LATE_SECONDS = 15.0
+OFFLINE_AFTER_SECONDS = 30.0
+
+
+def heartbeat_interval(freq) -> float:
+    """The heartbeat interval a worker announced (``freq``), or Celery's default."""
+    return float(freq) if isinstance(freq, int | float) and freq > 0 else DEFAULT_HEARTBEAT_SECONDS
+
+
+def late_after_seconds(freq) -> float:
+    """Seconds of silence after which an online worker's heartbeat is late."""
+    return max(MIN_LATE_SECONDS, heartbeat_interval(freq) * LATE_AFTER_MISSED)
+
+
+def heartbeat_late(worker: dict, now: datetime, receiving: bool) -> bool | None:
+    """Whether an online worker's heartbeat is overdue; None when Kanchi cannot tell.
+
+    Not known while Kanchi does not receive events (every worker looks silent then), and
+    not asked of a worker that is not online.
+    """
+    if worker.get("status") != "online" or not receiving:
+        return None
+    last = worker.get("timestamp")
+    if not isinstance(last, datetime):
+        return None
+    return (now - last).total_seconds() > late_after_seconds(worker.get("freq"))
+
 
 class WorkerHealthMonitor:
     """Monitors worker health by checking heartbeat timestamps."""
@@ -23,7 +56,7 @@ class WorkerHealthMonitor:
         self._wake = threading.Event()
 
         self.check_interval = 15
-        self.worker_timeout = 30
+        self.worker_timeout = OFFLINE_AFTER_SECONDS
         self.orphan_grace_period = 2
         # Offline workers are dropped from the worker list and the metrics after this long.
         self.offline_worker_retention = timedelta(hours=1)
@@ -82,7 +115,7 @@ class WorkerHealthMonitor:
                 if last_seen < timeout_threshold and current_status == "online":
                     logger.warning(f"Worker {hostname} appears offline (last seen: {last_seen})")
 
-                    self.monitor_instance.mark_worker_offline(hostname)
+                    self.monitor_instance.mark_worker_offline(hostname, current_time)
                     offline_workers.append(hostname)
                     self.event_handler.handle_worker_lost(hostname, current_time)
 

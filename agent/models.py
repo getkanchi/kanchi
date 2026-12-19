@@ -382,7 +382,7 @@ class TaskActionSummary(BaseModel):
     # The initiator's session ID is a credential-like value (it names an auth session), so it
     # is kept for server-side use and never serialised to clients.
     initiated_session_id: str | None = Field(default=None, exclude=True)
-    # Set per WebSocket client: true on the client whose session started the action.
+    # Set per client (its X-Session-Id, or its WebSocket): true when its session started it.
     initiated_by_current_session: bool = False
     created_at: datetime
     started_at: datetime | None = None
@@ -472,6 +472,28 @@ class WorkerInfo(BaseModel):
     sw_sys: str | None = None
     loadavg: list[float] | None = None
     freq: float | None = None
+    # The queues the worker consumes (its answer to inspect().active_queues(), see
+    # queue_monitor.py); None until it answered. Tasks it finished per minute over the last
+    # 5 minutes, from events; None when this process does not receive events.
+    queues: list[str] | None = None
+    tasks_per_minute: float | None = None
+    # When Kanchi received its worker-online event (or heard it again after marking it
+    # offline); None when Kanchi started after the worker did, or while it is offline.
+    online_since: datetime | None = None
+    # When Kanchi learned the worker went offline, and how: "shut_down" when the worker
+    # said goodbye (worker-offline), "silent" when its heartbeats stopped. None while
+    # online. timestamp stays the last time it was heard from.
+    offline_since: datetime | None = None
+    offline_reason: Literal["shut_down", "silent"] | None = None
+    # The heartbeat interval the worker announced (Celery's default 2 s when it did not),
+    # the silence after which Kanchi calls its heartbeat late, and after which it marks
+    # the worker offline.
+    heartbeat_interval_seconds: float = 2.0
+    late_after_seconds: float = 15.0
+    offline_after_seconds: float = 30.0
+    # True when an online worker's heartbeat is overdue at the time of the answer; None
+    # when the worker is not online or Kanchi is not receiving events.
+    heartbeat_late: bool | None = None
 
     class Config:
         from_attributes = True
@@ -593,6 +615,10 @@ class TaskRegistryStats(BaseModel):
     pending: int = 0
     retried: int = 0
     avg_runtime: float | None = None
+    # The 95th percentile runtime of the runs that succeeded in the window (nearest rank), and
+    # how many such runs there were: the run page's "Usual runtime".
+    runtime_p95: float | None = None
+    runtime_runs: int = 0
     last_execution: datetime | None = None
 
     class Config:
@@ -904,6 +930,73 @@ class TaskTimelineResponse(BaseModel):
         }
 
 
+OverviewRange = Literal["1h", "6h", "24h", "7d", "30d"]
+
+
+class UsualRange(BaseModel):
+    """Where a measurement was in the same window on each earlier day Kanchi has."""
+
+    low: float
+    high: float
+    median: float
+
+
+class OverviewSeries(BaseModel):
+    """One measurement over the window, bucket by bucket, beside its usual range.
+
+    ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+    service asks for; a bucket's band is null when no earlier day had a value there.
+    """
+
+    values: list[float | None]
+    total: float | None
+    history_days: int
+    band: list[UsualRange | None] | None = None
+    usual: UsualRange | None = None
+
+
+class FailingTaskOverview(BaseModel):
+    """A task with failed or orphaned runs in the window."""
+
+    task_name: str
+    kind: Literal["failed", "orphaned"]
+    count: int
+    unresolved: int
+    # The most runs of this kind in the same window on any earlier day; null without history.
+    record: int | None = None
+    first_at: datetime
+    last_at: datetime
+    latest_task_id: str
+    exception: str | None = None
+    buckets: list[int]
+    # Failures beyond their record only: when the latest stretch of buckets holding more failures
+    # than around this time on any earlier day began, and how many failed since then.
+    unusual_since: datetime | None = None
+    count_since: int | None = None
+
+
+class DashboardOverview(BaseModel):
+    """The dashboard's measurements for one time range."""
+
+    range: OverviewRange
+    start: datetime
+    end: datetime
+    # The length of a bucket; on the 30-day range a day, which may be 23 or 25 hours long.
+    bucket_minutes: int
+    # The time zone whose clock the buckets follow (the one asked for, or UTC).
+    timezone: str
+    # Day buckets only: the local date each bucket covers, midnight to midnight.
+    bucket_dates: list[date] | None
+    min_history_days: int
+    succeeded: list[int]
+    failed: OverviewSeries
+    processed: OverviewSeries
+    runtime_p95: OverviewSeries
+    # The first failing tasks, most unusual first; ``tasks_total`` counts all of them.
+    tasks: list[FailingTaskOverview]
+    tasks_total: int
+
+
 class PingMessage(BaseModel):
     """WebSocket ping message"""
 
@@ -1076,6 +1169,22 @@ class WorkflowDefinition(BaseModel):
         from_attributes = True
 
 
+class WorkflowRunMark(BaseModel):
+    """One of a workflow's latest runs, as the workflow list draws it."""
+
+    id: int
+    status: Literal["pending", "running", "completed", "failed", "rate_limited", "circuit_open"]
+    triggered_at: datetime
+    # The first 300 characters of the error, for a run that failed.
+    error_message: str | None = None
+
+
+class WorkflowListItem(WorkflowDefinition):
+    """A workflow in the list, with its latest runs (newest first, at most 16)."""
+
+    recent_runs: list[WorkflowRunMark] = Field(default_factory=list)
+
+
 class WorkflowCreateRequest(BaseModel):
     """Request model for creating a workflow."""
 
@@ -1126,6 +1235,16 @@ class WorkflowExecutionRecord(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class WorkflowRunWebSocketEvent(WorkflowExecutionRecord):
+    """WebSocket message sent whenever a workflow run is recorded or changes.
+
+    Each message is the run's full current state, as GET /api/workflows/{id}/executions
+    returns it.
+    """
+
+    event_type: Literal["kanchi-workflow-run"] = "kanchi-workflow-run"
 
 
 class ActionConfigDefinition(BaseModel):

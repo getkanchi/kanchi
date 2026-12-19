@@ -1,148 +1,119 @@
 <template>
   <div>
-    <div
-      v-if="!conditions || conditions.conditions.length === 0"
-      class="border-2 border-dashed border-border-subtle rounded-lg p-6 text-center"
+    <p
+      v-if="!rows.length"
+      class="text-sm text-fg-muted"
     >
-      <Filter class="h-8 w-8 text-text-muted mx-auto mb-2" />
-      <p class="text-sm text-text-secondary mb-3">
-        {{ triggerType ? 'No conditions (workflow will always execute)' : 'Choose a trigger to filter its events' }}
-      </p>
-      <Button
+      {{ triggerType ? `No conditions: it runs on every “${eventWords}” event.` : 'Choose the event first: conditions test its fields.' }}
+    </p>
+
+    <template v-else>
+      <SegmentedControl
+        v-if="rows.length > 1"
+        class="mb-3"
         size="sm"
-        variant="outline"
-        :disabled="!availableFields.length"
-        @click="addCondition"
-      >
-        <Plus class="h-3.5 w-3.5 mr-1.5" />
-        Add Condition
-      </Button>
-    </div>
-
-    <div
-      v-else
-      class="space-y-3"
-    >
-      <!-- Operator Toggle -->
-      <div class="flex items-center gap-2 mb-2">
-        <span class="text-xs text-text-muted">Match</span>
-        <Select
-          :model-value="conditions.operator"
-          class="w-20 h-7 text-xs"
-          size="sm"
-          @update:model-value="(value) => updateOperator(value as 'AND' | 'OR')"
-        >
-          <option value="AND">
-            ALL
-          </option>
-          <option value="OR">
-            ANY
-          </option>
-        </Select>
-        <span class="text-xs text-text-muted">conditions</span>
-      </div>
-
-      <!-- Conditions List -->
-      <div class="space-y-2">
-        <div
-          v-for="(condition, index) in conditions.conditions"
+        label="Which conditions must hold"
+        :options="JOINERS"
+        :model-value="conditions!.operator"
+        @update:model-value="updateOperator"
+      />
+      <ul class="space-y-3">
+        <li
+          v-for="(condition, index) in rows"
           :key="index"
-          class="border border-border-subtle rounded-lg p-3 bg-background-raised"
+          data-testid="workflow-condition"
         >
-          <div class="flex items-start gap-2">
-            <div class="grid min-w-0 flex-1 grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-              <!-- Field -->
-              <Select
-                :model-value="condition.field"
-                aria-label="Condition field"
-                class="h-8 text-xs"
-                size="sm"
-                @update:model-value="updateConditionField(index, String($event))"
-              >
-                <option
-                  v-for="field in availableFields"
-                  :key="field.field"
-                  :value="field.field"
-                >
-                  {{ field.label }}
-                </option>
-                <option
-                  v-if="!fieldInfo(condition.field)"
-                  :value="condition.field"
-                  disabled
-                >
-                  {{ condition.field }} (not available for this trigger)
-                </option>
-              </Select>
-
-              <!-- Operator -->
-              <Select
-                :model-value="condition.operator"
-                aria-label="Condition operator"
-                class="h-8 w-full text-xs sm:w-32"
-                size="sm"
-                @update:model-value="updateConditionOperator(index, String($event))"
-              >
-                <option
-                  v-for="op in operatorsFor(condition.field)"
-                  :key="op"
-                  :value="op"
-                >
-                  {{ OPERATOR_LABELS[op] || op }}
-                </option>
-              </Select>
-
-              <!-- Value -->
-              <Input
-                :value="Array.isArray(condition.value) ? condition.value.join(', ') : condition.value"
-                :placeholder="valuePlaceholder(condition)"
-                :aria-label="`Value for ${fieldInfo(condition.field)?.label || condition.field}`"
-                class="h-8 w-full text-xs"
-                @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
-              />
-            </div>
-            <!-- Remove Button -->
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 w-8 p-0"
-              aria-label="Remove condition"
-              @click="removeCondition(index)"
+          <!-- Phone: the field and Remove on one line, the operator and value below. -->
+          <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_32px] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_136px_minmax(0,1.2fr)_32px]">
+            <Select
+              class="col-span-2 w-full sm:col-span-1"
+              :model-value="condition.field"
+              aria-label="Condition field"
+              @update:model-value="updateConditionField(index, String($event))"
             >
-              <X class="h-3.5 w-3.5 text-status-error" />
-            </Button>
+              <option
+                v-for="field in availableFields"
+                :key="field.field"
+                :value="field.field"
+              >
+                {{ field.label }}
+              </option>
+              <option
+                v-if="!fieldInfo(condition.field)"
+                :value="condition.field"
+                disabled
+              >
+                {{ condition.field }} (not in these events)
+              </option>
+            </Select>
+            <IconButton
+              :icon="X"
+              class="sm:order-4"
+              :aria-label="`Remove condition ${index + 1}`"
+              @click="removeCondition(index)"
+            />
+            <Select
+              class="w-full sm:order-2"
+              :model-value="condition.operator"
+              aria-label="Condition operator"
+              @update:model-value="updateConditionOperator(index, String($event))"
+            >
+              <option
+                v-for="op in operatorsFor(condition.field)"
+                :key="op"
+                :value="op"
+              >
+                {{ OPERATOR_LABELS[op] || op }}
+              </option>
+            </Select>
+            <Input
+              :value="Array.isArray(condition.value) ? condition.value.join(', ') : condition.value"
+              :placeholder="valuePlaceholder(condition)"
+              :aria-label="`Value for ${fieldInfo(condition.field)?.label || condition.field}`"
+              class="col-span-2 sm:order-3 sm:col-span-1"
+              @input="updateConditionValue(index, ($event.target as HTMLInputElement).value)"
+            />
           </div>
           <p
             v-if="fieldInfo(condition.field)?.note"
-            class="mt-2 text-[11px] text-text-muted"
+            class="mt-1.5 text-xs text-fg-subtle"
           >
             {{ fieldInfo(condition.field)?.note }}
           </p>
-        </div>
-      </div>
+        </li>
+      </ul>
+    </template>
 
-      <!-- Add Condition Button -->
-      <Button
-        size="sm"
-        variant="outline"
-        class="w-full"
-        @click="addCondition"
-      >
-        <Plus class="h-3.5 w-3.5 mr-1.5" />
-        Add Condition
-      </Button>
-    </div>
+    <Button
+      v-if="triggerType"
+      variant="ghost"
+      size="sm"
+      class="-ml-2.5 mt-2"
+      :disabled="!availableFields.length"
+      @click="addCondition"
+    >
+      <Plus />
+      Add a condition
+    </Button>
   </div>
 </template>
 
 <script setup lang="ts">
+/**
+ * The workflow's conditions: each tests one field of the event that sets it off. Only the fields
+ * that event carries are offered (GET /api/workflows/metadata). With two or more, "All of these"
+ * or "Any of these" decides how they combine.
+ */
 import { computed } from 'vue'
-import { Plus, X, Filter } from 'lucide-vue-next'
+import { Plus, X } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import Select from '~/components/common/Select.vue'
+import IconButton from '~/components/common/IconButton.vue'
+import SegmentedControl from '~/components/common/SegmentedControl.vue'
 import type { ConditionGroup, Condition, ConditionFieldMetadata, ConditionOperator } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
+import { triggerWords } from '~/utils/workflowRules'
 
 const props = defineProps<{
   conditions?: ConditionGroup | null
@@ -156,20 +127,29 @@ const emit = defineEmits<{
 
 const workflowStore = useWorkflowsStore()
 
+const rows = computed(() => props.conditions?.conditions ?? [])
+const eventWords = computed(() => triggerWords(props.triggerType ?? '', workflowStore.triggerCatalog))
+
 // Only the fields the selected trigger's events provide (from GET /api/workflows/metadata).
 const availableFields = computed(() => workflowStore.conditionFieldsFor(props.triggerType))
 
+const JOINERS = [
+  { value: 'AND' as const, label: 'All of these' },
+  { value: 'OR' as const, label: 'Any of these' },
+]
+
+/** In words, as the workflow's page reads them back ("name is charge_subscription"). */
 const OPERATOR_LABELS: Record<string, string> = {
-  equals: 'equals',
-  not_equals: 'not equals',
+  equals: 'is',
+  not_equals: 'is not',
   contains: 'contains',
-  matches: 'matches (regex)',
+  matches: 'matches (regular expression)',
   starts_with: 'starts with',
   ends_with: 'ends with',
-  gt: '>',
-  gte: '>=',
-  lt: '<',
-  lte: '<=',
+  gt: 'is more than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
   in: 'is one of',
   not_in: 'is not one of',
 }
@@ -187,99 +167,50 @@ function operatorsFor(field: string): ConditionOperator[] {
 
 function valuePlaceholder(condition: Condition): string {
   if (condition.operator === 'in' || condition.operator === 'not_in') return 'a, b, c'
-  if (condition.operator === 'matches') return 'Regular expression'
-  return fieldInfo(condition.field)?.type === 'number' ? 'Number' : 'Value'
+  if (condition.operator === 'matches') return 'A regular expression'
+  return fieldInfo(condition.field)?.type === 'number' ? 'A number' : 'Value'
+}
+
+function emitRows(conditions: Condition[], operator = props.conditions?.operator ?? 'AND') {
+  emit('update:conditions', conditions.length ? { operator, conditions } : null)
 }
 
 function addCondition() {
   const first = availableFields.value[0]
   if (!first) return
-  const newCondition: Condition = {
-    field: first.field,
-    operator: 'equals',
-    value: '',
-  }
-
-  if (!props.conditions) {
-    emit('update:conditions', {
-      operator: 'AND',
-      conditions: [newCondition],
-    })
-  } else {
-    emit('update:conditions', {
-      ...props.conditions,
-      conditions: [...props.conditions.conditions, newCondition],
-    })
-  }
+  emitRows([...rows.value, { field: first.field, operator: 'equals', value: '' }])
 }
 
 function removeCondition(index: number) {
-  if (!props.conditions) return
-
-  const newConditions = props.conditions.conditions.filter((_, i) => i !== index)
-
-  if (newConditions.length === 0) {
-    emit('update:conditions', null)
-  } else {
-    emit('update:conditions', {
-      ...props.conditions,
-      conditions: newConditions,
-    })
-  }
+  emitRows(rows.value.filter((_, i) => i !== index))
 }
 
 function updateOperator(operator: 'AND' | 'OR') {
-  if (!props.conditions) return
+  emitRows(rows.value, operator)
+}
 
-  emit('update:conditions', {
-    ...props.conditions,
-    operator,
-  })
+function update(index: number, change: Partial<Condition>) {
+  emitRows(rows.value.map((condition, i) => (i === index ? { ...condition, ...change } : condition)))
 }
 
 function updateConditionField(index: number, field: string) {
-  if (!props.conditions) return
-
-  const updated = [...props.conditions.conditions]
-  const current = updated[index]!
+  const current = rows.value[index]!
   // Keep the operator only if it applies to the new field's type.
   const operator = operatorsFor(field).includes(current.operator) ? current.operator : 'equals'
-  updated[index] = { ...current, field, operator }
-
-  emit('update:conditions', {
-    ...props.conditions,
-    conditions: updated,
-  })
+  update(index, { field, operator })
 }
 
 function updateConditionOperator(index: number, operator: string) {
-  if (!props.conditions) return
-
-  const updated = [...props.conditions.conditions]
-  updated[index] = { ...updated[index]!, operator: operator as any }
-
-  emit('update:conditions', {
-    ...props.conditions,
-    conditions: updated,
-  })
+  update(index, { operator: operator as ConditionOperator })
 }
 
 function updateConditionValue(index: number, value: string) {
-  if (!props.conditions) return
-
-  const updated = [...props.conditions.conditions]
-  const condition = updated[index]!
+  const condition = rows.value[index]!
   const isNumber = fieldInfo(condition.field)?.type === 'number' || NUMERIC_OPERATORS.includes(condition.operator)
   // Lists stay text ("a, b"); the server splits them on commas.
   const parsedValue = isNumber && !['in', 'not_in'].includes(condition.operator) && value.trim() !== '' && !isNaN(Number(value))
     ? Number(value)
     : value
-
-  updated[index] = { ...updated[index]!, value: parsedValue }
-
-  emit('update:conditions', {
-    ...props.conditions,
-    conditions: updated,
-  })
+  update(index, { value: parsedValue })
 }
 </script>

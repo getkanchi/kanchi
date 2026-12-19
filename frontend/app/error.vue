@@ -17,29 +17,25 @@ function reload() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background-base text-text-primary flex items-center justify-center px-4">
-    <div class="max-w-lg w-full space-y-4">
-      <p class="text-xs font-mono text-text-muted">
-        {{ error.statusCode || 'Error' }}
-      </p>
-      <h1 class="text-xl font-semibold">
+  <div class="flex min-h-screen items-center justify-center bg-sunken px-4 text-fg">
+    <div class="w-full max-w-lg">
+      <h1 class="text-xl font-semibold tracking-heading text-fg">
         {{ title }}
       </h1>
       <p
         v-if="!notFound"
-        class="text-sm text-text-secondary"
+        class="mt-1.5 text-sm text-fg-muted"
       >
         The page stopped because of the error below. Reloading usually helps; if it keeps happening,
         the message is worth including in a bug report.
       </p>
       <pre
         v-if="error.message && !notFound"
-        class="max-h-48 overflow-auto rounded border border-border-subtle bg-background-surface p-3 text-xs text-text-secondary whitespace-pre-wrap"
+        class="mt-4 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-raised px-3.5 py-3 font-mono text-xs tracking-mono text-fg-muted shadow-raised"
       >{{ error.message }}</pre>
-      <div class="flex gap-2">
+      <div class="mt-5 flex gap-2">
         <Button
           variant="outline"
-          size="sm"
           @click="goHome"
         >
           Back to the dashboard
@@ -47,7 +43,6 @@ function reload() {
         <Button
           v-if="!notFound"
           variant="ghost"
-          size="sm"
           @click="reload"
         >
           Reload

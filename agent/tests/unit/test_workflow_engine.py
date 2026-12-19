@@ -287,6 +287,63 @@ def test_start_sweeps_executions_a_crashed_process_left_running(db, engine):
     assert statuses == ["failed", "running"]
 
 
+# ==================== Runs reach the browser ====================
+
+
+def test_every_run_is_announced_as_it_is_recorded_and_when_it_ends(db, engine):
+    workflow_id = add_workflow(db, params={"fail": True})
+    announced = []
+    e = engine()
+    e.on_run = announced.append
+    send(e, failed("a"))
+
+    assert [(run.workflow_id, run.status) for run in announced] == [
+        (workflow_id, "running"),
+        (workflow_id, "failed"),
+    ]
+    assert announced[0].id == announced[1].id == executions(db, workflow_id)[0].id
+    assert announced[0].trigger_event["task_id"] == "a"
+    assert announced[1].actions_executed[0]["status"] == "failed"
+
+
+def test_breaker_skips_and_swept_runs_are_announced_too(db, engine):
+    workflow_id = breaker_workflow(db, max_executions=1, window=300)
+    announced = []
+    e = engine()
+    e.on_run = announced.append
+    send(e, failed("a1", "chain"), failed("a2", "chain"))
+    assert [run.status for run in announced] == ["running", "completed", "circuit_open"]
+
+    with db.get_session() as session:
+        started = datetime.now(UTC) - timedelta(hours=1)
+        session.add(
+            WorkflowExecutionDB(
+                workflow_id=workflow_id,
+                trigger_type="task.failed",
+                trigger_event={},
+                status="running",
+                triggered_at=started,
+                started_at=started,
+            )
+        )
+        session.commit()
+    e._maintenance()
+    assert announced[-1].status == "failed"
+    assert announced[-1].error_message == INTERRUPTED_MESSAGE
+
+
+def test_a_failing_announcement_does_not_stop_the_run(db, engine):
+    workflow_id = add_workflow(db)
+    e = engine()
+
+    def broken(run):
+        raise RuntimeError("no socket")
+
+    e.on_run = broken
+    send(e, failed("a"))
+    assert [row.status for row in executions(db, workflow_id)] == ["completed"]
+
+
 # ==================== Guards ====================
 
 

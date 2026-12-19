@@ -15,6 +15,16 @@ from services.name_conflict import commit_unique_name
 logger = logging.getLogger(__name__)
 
 
+def default_environment_id(session: Session) -> str | None:
+    """The environment a new browser session starts in: the one marked default, if any.
+
+    Only a session's first visit uses it. Choosing "All environments" later is kept, so the
+    default never overrides a choice someone made.
+    """
+    row = session.query(EnvironmentDB.id).filter(EnvironmentDB.is_default.is_(True)).first()
+    return row[0] if row else None
+
+
 class EnvironmentService:
     """Service for environment filter operations."""
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, useId } from 'vue'
 import type { Ref } from 'vue'
-import { CalendarDays, X } from 'lucide-vue-next'
+import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Button } from '~/components/ui/button'
 import IconButton from '~/components/common/IconButton.vue'
@@ -44,6 +44,8 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
+const id = useId()
+const MONTH_BUTTON = 'inline-flex size-7 items-center justify-center rounded-lg text-fg-muted transition-colors duration-fast hover:bg-hover hover:text-fg'
 
 // ref() unwraps CalendarDate into a structural type without its private
 // fields, which reka-ui's DateValue no longer accepts; keep the class type.
@@ -208,9 +210,10 @@ function handleClearClick() {
   <div class="flex items-center ">
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
+        <!-- Quiet until a range is set; then filled, like a pressed status button. -->
         <Button
-          variant="outline"
-          class="justify-start text-left text-text-primary"
+          :variant="displayLabel ? 'default' : 'ghost'"
+          class="justify-start text-left"
           @click="handleButtonClick"
         >
           <CalendarDays class="h-4 w-4" />
@@ -218,7 +221,7 @@ function handleClearClick() {
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        class="w-auto p-4 bg-background-raised border-border-subtle border"
+        class="w-auto p-4"
         align="start"
       >
         <div
@@ -235,16 +238,22 @@ function handleClearClick() {
             weekday-format="short"
             :week-starts-on="0"
             :max-value="maxDate"
-            :class="cn('rounded-lg border border-border-subtle bg-background-raised p-3')"
+            :class="cn('rounded-lg p-1')"
             @update:model-value="handleDateRangeChange"
           >
-            <RangeCalendarHeader class="flex items-center justify-between mb-4">
-              <RangeCalendarPrev class="inline-flex h-7 w-7 items-center justify-center rounded-md p-0 hover:bg-background-hover text-text-primary">
-                ‹
+            <RangeCalendarHeader class="mb-3 flex items-center justify-between">
+              <RangeCalendarPrev :class="MONTH_BUTTON">
+                <ChevronLeft
+                  class="size-4"
+                  aria-hidden="true"
+                />
               </RangeCalendarPrev>
-              <RangeCalendarHeading class="text-sm font-medium text-text-primary" />
-              <RangeCalendarNext class="inline-flex h-7 w-7 items-center justify-center rounded-md p-0 hover:bg-background-hover text-text-primary">
-                ›
+              <RangeCalendarHeading class="text-sm font-medium text-fg" />
+              <RangeCalendarNext :class="MONTH_BUTTON">
+                <ChevronRight
+                  class="size-4"
+                  aria-hidden="true"
+                />
               </RangeCalendarNext>
             </RangeCalendarHeader>
             <div>
@@ -257,7 +266,7 @@ function handleClearClick() {
                     <RangeCalendarHeadCell
                       v-for="day in weekDays"
                       :key="day"
-                      class="w-9 rounded-md text-[0.8rem] font-normal text-text-muted"
+                      class="w-9 text-xs font-normal text-fg-subtle"
                     >
                       {{ day }}
                     </RangeCalendarHeadCell>
@@ -267,27 +276,24 @@ function handleClearClick() {
                   <RangeCalendarGridRow
                     v-for="(weekDates, index) in month.rows"
                     :key="`weekDate-${index}`"
-                    class="mt-2 flex w-full"
+                    class="mt-1 flex w-full"
                   >
                     <RangeCalendarCell
                       v-for="weekDate in weekDates"
                       :key="weekDate.toString()"
                       :date="weekDate"
-                      class="relative p-0 text-center text-sm focus-within:relative focus-within:z-20 [&:has([data-selection-start])]:rounded-l-md [&:has([data-selection-end])]:rounded-r-md first:[&:has([data-selected])]:rounded-l-md last:[&:has([data-selected])]:rounded-r-md [&:has([data-selected])]:bg-primary-bg/50"
+                      class="relative p-0 text-center text-sm focus-within:relative focus-within:z-20 [&:has([data-selected])]:bg-selected [&:has([data-selection-start])]:rounded-l-lg [&:has([data-selection-end])]:rounded-r-lg first:[&:has([data-selected])]:rounded-l-lg last:[&:has([data-selected])]:rounded-r-lg"
                     >
                       <RangeCalendarCellTrigger
                         :day="weekDate"
                         :month="month.value"
                         :class="cn(
-                          'inline-flex h-9 w-9 items-center justify-center rounded-md p-0 text-sm font-normal transition-colors cursor-pointer font-mono',
-                          'text-text-primary bg-transparent',
-                          'hover:bg-background-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                          'disabled:pointer-events-none disabled:opacity-50',
-                          'data-[today]:text-primary data-[today]:bg-background-hover',
-                          'data-[selected]:bg-primary-bg data-[selected]:text-primary data-[selected]:font-semibold',
-                          'data-[selection-start]:bg-primary data-[selection-start]:text-white data-[selection-start]:font-bold data-[selection-end]:bg-primary data-[selection-end]:text-white data-[selection-end]:font-bold',
-                          'data-[outside-month]:text-text-muted data-[outside-month]:opacity-60',
-                          'data-[disabled]:text-text-disabled data-[disabled]:opacity-25',
+                          'inline-flex size-9 cursor-pointer items-center justify-center rounded-lg text-sm tabular-nums text-fg transition-colors duration-fast',
+                          'hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent',
+                          'data-[today]:font-semibold',
+                          'data-[selection-start]:bg-solid data-[selection-start]:text-on-solid data-[selection-end]:bg-solid data-[selection-end]:text-on-solid',
+                          'data-[outside-month]:text-fg-subtle',
+                          'data-[disabled]:pointer-events-none data-[disabled]:text-fg-subtle data-[disabled]:opacity-40',
                         )"
                       >
                         {{ weekDate.day }}
@@ -300,27 +306,33 @@ function handleClearClick() {
           </RangeCalendarRoot>
 
           <!-- Time inputs -->
-          <div class="flex items-center gap-3 pt-2">
+          <div class="flex items-center gap-3">
             <div class="flex-1">
-              <label class="text-xs text-text-muted mb-1 block">Start</label>
+              <label
+                :for="id + '-start'"
+                class="mb-1.5 block text-sm text-fg"
+              >Start</label>
               <TimeInput
+                :id="id + '-start'"
                 v-model="startTime"
-                size="sm"
                 class="w-full"
               />
             </div>
             <div class="flex-1">
-              <label class="text-xs text-text-muted mb-1 block">End</label>
+              <label
+                :for="id + '-end'"
+                class="mb-1.5 block text-sm text-fg"
+              >End</label>
               <TimeInput
+                :id="id + '-end'"
                 v-model="endTime"
-                size="sm"
                 class="w-full"
               />
             </div>
           </div>
 
           <!-- Action buttons -->
-          <div class="flex items-center justify-end gap-2 pt-2">
+          <div class="flex items-center justify-end gap-2">
             <Button
               variant="primary"
               @click="applyRange"
@@ -337,7 +349,8 @@ function handleClearClick() {
       :icon="X"
       size="sm"
       variant="ghost"
-      class="text-text-muted hover:text-text-primary"
+      aria-label="Clear time range"
+      class="text-fg-muted hover:text-fg"
       @click="handleClearClick"
     />
   </div>

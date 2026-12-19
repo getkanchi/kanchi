@@ -356,6 +356,60 @@ export interface ConditionGroup {
 }
 
 /**
+ * DashboardOverview
+ * The dashboard's measurements for one time range.
+ */
+export interface DashboardOverview {
+  /** Range */
+  range: "1h" | "6h" | "24h" | "7d" | "30d";
+  /**
+   * Start
+   * @format date-time
+   */
+  start: string;
+  /**
+   * End
+   * @format date-time
+   */
+  end: string;
+  /** Bucket Minutes */
+  bucket_minutes: number;
+  /** Timezone */
+  timezone: string;
+  /** Bucket Dates */
+  bucket_dates: string[] | null;
+  /** Min History Days */
+  min_history_days: number;
+  /** Succeeded */
+  succeeded: number[];
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  failed: OverviewSeries;
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  processed: OverviewSeries;
+  /**
+   * One measurement over the window, bucket by bucket, beside its usual range.
+   *
+   * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+   * service asks for; a bucket's band is null when no earlier day had a value there.
+   */
+  runtime_p95: OverviewSeries;
+  /** Tasks */
+  tasks: FailingTaskOverview[];
+  /** Tasks Total */
+  tasks_total: number;
+}
+
+/**
  * DataRetentionConfig
  * Retention policy for stored operational data.
  */
@@ -478,6 +532,43 @@ export interface EnvironmentUpdate {
   is_default?: boolean | null;
 }
 
+/**
+ * FailingTaskOverview
+ * A task with failed or orphaned runs in the window.
+ */
+export interface FailingTaskOverview {
+  /** Task Name */
+  task_name: string;
+  /** Kind */
+  kind: "failed" | "orphaned";
+  /** Count */
+  count: number;
+  /** Unresolved */
+  unresolved: number;
+  /** Record */
+  record: number | null;
+  /**
+   * First At
+   * @format date-time
+   */
+  first_at: string;
+  /**
+   * Last At
+   * @format date-time
+   */
+  last_at: string;
+  /** Latest Task Id */
+  latest_task_id: string;
+  /** Exception */
+  exception: string | null;
+  /** Buckets */
+  buckets: number[];
+  /** Unusual Since */
+  unusual_since: string | null;
+  /** Count Since */
+  count_since: number | null;
+}
+
 /** HTTPValidationError */
 export interface HTTPValidationError {
   /** Detail */
@@ -545,6 +636,305 @@ export interface LoginResponse {
 export interface LogoutRequest {
   /** Session Id */
   session_id?: string | null;
+}
+
+/**
+ * OverviewSeries
+ * One measurement over the window, bucket by bucket, beside its usual range.
+ *
+ * ``band`` and ``usual`` are present only when ``history_days`` reaches the minimum the
+ * service asks for; a bucket's band is null when no earlier day had a value there.
+ */
+export interface OverviewSeries {
+  /** Values */
+  values: (number | null)[];
+  /** Total */
+  total: number | null;
+  /** History Days */
+  history_days: number;
+  /** Band */
+  band: (UsualRange | null)[] | null;
+  usual: UsualRange | null;
+}
+
+/**
+ * QueueAttention
+ * Kanchi's verdict on a queue (services/queue_health.py).
+ */
+export interface QueueAttention {
+  /** Level */
+  level: "bad" | "warn" | "unknown" | "ok" | "quiet";
+  /**
+   * Label
+   * One or two words for a status column.
+   */
+  label: string;
+  /**
+   * Detail
+   * A sentence that says why.
+   */
+  detail: string;
+  /**
+   * Needs Attention
+   * True for bad and warn.
+   */
+  needs_attention: boolean;
+}
+
+/**
+ * QueueBrokerStatus
+ * Whether this process reads queue depth, and from what.
+ */
+export interface QueueBrokerStatus {
+  /**
+   * Role
+   * leader: this process polls the broker; standby: another Kanchi process ingests and polls, so this one does not know; stopped: not running.
+   */
+  role: "leader" | "standby" | "stopped";
+  /**
+   * Transport
+   * kombu driver type: redis, amqp, or another (unsupported) one.
+   */
+  transport: string | null;
+  /**
+   * Available
+   * True while depth is read from the broker.
+   */
+  available: boolean;
+  /**
+   * Reason
+   * Why depth is not available.
+   */
+  reason: string | null;
+  /** Polled At */
+  polled_at: string | null;
+  /** Poll Interval Seconds */
+  poll_interval_seconds: number;
+  /**
+   * Unacked Total
+   * Redis: messages delivered to workers and not yet acknowledged, all queues.
+   */
+  unacked_total: number | null;
+  /**
+   * Depth Meaning
+   * What depth counts on this broker, in one sentence.
+   */
+  depth_meaning: string;
+}
+
+/** QueueDetail */
+export interface QueueDetail {
+  /** Name */
+  name: string;
+  /**
+   * Sources
+   * How Kanchi knows this queue.
+   */
+  sources: ("config" | "worker" | "task_sent" | "broker")[];
+  /**
+   * Exists
+   * False: the broker has no queue of this name (RabbitMQ).
+   */
+  exists: boolean | null;
+  /**
+   * Depth
+   * Messages waiting, not yet delivered to a worker. null: unknown.
+   */
+  depth: number | null;
+  /**
+   * Unacked
+   * Redis: messages of this queue delivered to a worker and not acknowledged (prefetched, waiting for their ETA, or running with acks_late). null: unknown.
+   */
+  unacked: number | null;
+  /**
+   * Consumers
+   * null: unknown.
+   */
+  consumers: number | null;
+  /**
+   * Consumers From
+   * broker: the broker's own count (RabbitMQ); workers: online workers that said they consume this queue (Redis).
+   */
+  consumers_from: "broker" | "workers" | null;
+  /**
+   * Workers
+   * Online workers that consume this queue.
+   */
+  workers: string[];
+  /**
+   * Depth Change
+   * Change in depth over the last change_window_seconds.
+   */
+  depth_change: number | null;
+  /** Change Window Seconds */
+  change_window_seconds: number | null;
+  /**
+   * Oldest Task Id
+   * Redis: the task of the oldest waiting message.
+   */
+  oldest_task_id: string | null;
+  /**
+   * Oldest Age Seconds
+   * Redis: how long the oldest message waits, when Kanchi saw it sent.
+   */
+  oldest_age_seconds: number | null;
+  /**
+   * By Priority
+   * Redis: waiting messages per priority list ('' is the queue's own list).
+   */
+  by_priority: Record<string, number>;
+  /**
+   * Sent Per Minute
+   * task-sent events naming this queue, per minute (last 5 minutes).
+   */
+  sent_per_minute: number | null;
+  /**
+   * Finished Per Minute
+   * Tasks of this queue that finished, per minute (last 5 minutes).
+   */
+  finished_per_minute: number | null;
+  /** Measured At */
+  measured_at: string | null;
+  /** Error */
+  error: string | null;
+  /** Whether the queue needs attention, and why. */
+  attention: QueueAttention | null;
+  /**
+   * History
+   * Oldest first, one sample per poll.
+   */
+  history: QueueSample[];
+  /**
+   * Task Names
+   * Task names recently seen on it.
+   */
+  task_names: QueueTaskName[];
+  /** Whether this process reads queue depth, and from what. */
+  broker: QueueBrokerStatus;
+}
+
+/** QueueListResponse */
+export interface QueueListResponse {
+  /** Whether this process reads queue depth, and from what. */
+  broker: QueueBrokerStatus;
+  /** Queues */
+  queues: QueueSummary[];
+  /**
+   * Untracked Queues
+   * Queues seen but not tracked because KANCHI_QUEUE_MAX was reached.
+   * @default 0
+   */
+  untracked_queues: number;
+}
+
+/** QueueSample */
+export interface QueueSample {
+  /**
+   * At
+   * @format date-time
+   */
+  at: string;
+  /** Depth */
+  depth: number | null;
+  /** Unacked */
+  unacked: number | null;
+  /** Consumers */
+  consumers: number | null;
+}
+
+/** QueueSummary */
+export interface QueueSummary {
+  /** Name */
+  name: string;
+  /**
+   * Sources
+   * How Kanchi knows this queue.
+   */
+  sources: ("config" | "worker" | "task_sent" | "broker")[];
+  /**
+   * Exists
+   * False: the broker has no queue of this name (RabbitMQ).
+   */
+  exists: boolean | null;
+  /**
+   * Depth
+   * Messages waiting, not yet delivered to a worker. null: unknown.
+   */
+  depth: number | null;
+  /**
+   * Unacked
+   * Redis: messages of this queue delivered to a worker and not acknowledged (prefetched, waiting for their ETA, or running with acks_late). null: unknown.
+   */
+  unacked: number | null;
+  /**
+   * Consumers
+   * null: unknown.
+   */
+  consumers: number | null;
+  /**
+   * Consumers From
+   * broker: the broker's own count (RabbitMQ); workers: online workers that said they consume this queue (Redis).
+   */
+  consumers_from: "broker" | "workers" | null;
+  /**
+   * Workers
+   * Online workers that consume this queue.
+   */
+  workers: string[];
+  /**
+   * Depth Change
+   * Change in depth over the last change_window_seconds.
+   */
+  depth_change: number | null;
+  /** Change Window Seconds */
+  change_window_seconds: number | null;
+  /**
+   * Oldest Task Id
+   * Redis: the task of the oldest waiting message.
+   */
+  oldest_task_id: string | null;
+  /**
+   * Oldest Age Seconds
+   * Redis: how long the oldest message waits, when Kanchi saw it sent.
+   */
+  oldest_age_seconds: number | null;
+  /**
+   * By Priority
+   * Redis: waiting messages per priority list ('' is the queue's own list).
+   */
+  by_priority: Record<string, number>;
+  /**
+   * Sent Per Minute
+   * task-sent events naming this queue, per minute (last 5 minutes).
+   */
+  sent_per_minute: number | null;
+  /**
+   * Finished Per Minute
+   * Tasks of this queue that finished, per minute (last 5 minutes).
+   */
+  finished_per_minute: number | null;
+  /** Measured At */
+  measured_at: string | null;
+  /** Error */
+  error: string | null;
+  /** Whether the queue needs attention, and why. */
+  attention: QueueAttention | null;
+}
+
+/** QueueTaskName */
+export interface QueueTaskName {
+  /** Name */
+  name: string;
+  /**
+   * Count
+   * Events seen for this name on this queue since start-up.
+   */
+  count: number;
+  /**
+   * Last Seen
+   * @format date-time
+   */
+  last_seen: string;
 }
 
 /**
@@ -1415,6 +1805,13 @@ export interface TaskRegistryStats {
   retried: number;
   /** Avg Runtime */
   avg_runtime: number | null;
+  /** Runtime P95 */
+  runtime_p95: number | null;
+  /**
+   * Runtime Runs
+   * @default 0
+   */
+  runtime_runs: number;
   /** Last Execution */
   last_execution: string | null;
 }
@@ -1549,6 +1946,19 @@ export interface UserSessionUpdate {
   preferences?: Record<string, any> | null;
 }
 
+/**
+ * UsualRange
+ * Where a measurement was in the same window on each earlier day Kanchi has.
+ */
+export interface UsualRange {
+  /** Low */
+  low: number;
+  /** High */
+  high: number;
+  /** Median */
+  median: number;
+}
+
 /** ValidationError */
 export interface ValidationError {
   /** Location */
@@ -1597,6 +2007,33 @@ export interface WorkerInfo {
   loadavg: number[] | null;
   /** Freq */
   freq: number | null;
+  /** Queues */
+  queues: string[] | null;
+  /** Tasks Per Minute */
+  tasks_per_minute: number | null;
+  /** Online Since */
+  online_since: string | null;
+  /** Offline Since */
+  offline_since: string | null;
+  /** Offline Reason */
+  offline_reason: "shut_down" | "silent" | null;
+  /**
+   * Heartbeat Interval Seconds
+   * @default 2
+   */
+  heartbeat_interval_seconds: number;
+  /**
+   * Late After Seconds
+   * @default 15
+   */
+  late_after_seconds: number;
+  /**
+   * Offline After Seconds
+   * @default 30
+   */
+  offline_after_seconds: number;
+  /** Heartbeat Late */
+  heartbeat_late: boolean | null;
 }
 
 /**
@@ -1734,6 +2171,91 @@ export interface WorkflowExecutionRecord {
   workflow_snapshot: Record<string, any> | null;
   /** Circuit Breaker Key */
   circuit_breaker_key: string | null;
+}
+
+/**
+ * WorkflowListItem
+ * A workflow in the list, with its latest runs (newest first, at most 16).
+ */
+export interface WorkflowListItem {
+  /** Id */
+  id: string | null;
+  /** Name */
+  name: string;
+  /** Description */
+  description: string | null;
+  /**
+   * Enabled
+   * @default true
+   */
+  enabled: boolean;
+  /** Base trigger configuration. */
+  trigger: TriggerConfig;
+  conditions: ConditionGroup | null;
+  /** Actions */
+  actions: ActionConfig[];
+  /**
+   * Priority
+   * @default 100
+   */
+  priority: number;
+  /** Max Executions Per Hour */
+  max_executions_per_hour: number | null;
+  /**
+   * Cooldown Seconds
+   * @default 0
+   */
+  cooldown_seconds: number;
+  circuit_breaker: CircuitBreakerConfig | null;
+  /** Created At */
+  created_at: string | null;
+  /** Updated At */
+  updated_at: string | null;
+  /** Created By */
+  created_by: string | null;
+  /**
+   * Execution Count
+   * @default 0
+   */
+  execution_count: number;
+  /** Last Executed At */
+  last_executed_at: string | null;
+  /**
+   * Success Count
+   * @default 0
+   */
+  success_count: number;
+  /**
+   * Failure Count
+   * @default 0
+   */
+  failure_count: number;
+  /** Recent Runs */
+  recent_runs: WorkflowRunMark[];
+}
+
+/**
+ * WorkflowRunMark
+ * One of a workflow's latest runs, as the workflow list draws it.
+ */
+export interface WorkflowRunMark {
+  /** Id */
+  id: number;
+  /** Status */
+  status:
+    | "pending"
+    | "running"
+    | "completed"
+    | "failed"
+    | "rate_limited"
+    | "circuit_open";
+  /**
+   * Triggered At
+   * @format date-time
+   */
+  triggered_at: string;
+  /** Error Message */
+  error_message: string | null;
 }
 
 /**
@@ -2084,6 +2606,38 @@ export class Api<
       }),
 
     /**
+     * @description Runs that succeeded and failed, runtime p95 and failing tasks, bucket by bucket, each beside where it was in the same window on the last 7 days.
+     *
+     * @tags tasks
+     * @name GetTaskOverviewApiTasksOverviewGet
+     * @summary Get Task Overview
+     * @request GET:/api/tasks/overview
+     */
+    getTaskOverviewApiTasksOverviewGet: (
+      query?: {
+        /**
+         * Range
+         * Time range: 1h, 6h, 24h, 7d or 30d (in days)
+         * @default "24h"
+         */
+        range?: "1h" | "6h" | "24h" | "7d" | "30d";
+        /**
+         * Tz
+         * IANA time zone whose clock the buckets follow, e.g. Europe/Berlin; UTC when missing or unknown
+         */
+        tz?: string | null;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<DashboardOverview, HTTPValidationError>({
+        path: `/api/tasks/overview`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description Get failed tasks within the last ``hours`` window.
      *
      * @tags tasks
@@ -2367,7 +2921,7 @@ export class Api<
       }),
 
     /**
-     * @description Get information about all workers.
+     * @description Every worker Kanchi heard from (offline ones for an hour), with the queues it consumes and its throughput when this process knows them.
      *
      * @tags workers
      * @name GetWorkersApiWorkersGet
@@ -2423,6 +2977,38 @@ export class Api<
         path: `/api/workers/events/recent`,
         method: "GET",
         query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Every queue Kanchi knows, with its depth as last read from the broker. With an active environment, the queues whose name its queue patterns select.
+     *
+     * @tags queues
+     * @name ListQueuesApiQueuesGet
+     * @summary List Queues
+     * @request GET:/api/queues
+     */
+    listQueuesApiQueuesGet: (params: RequestParams = {}) =>
+      this.request<QueueListResponse, HTTPValidationError>({
+        path: `/api/queues`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description One queue: depth, history (a sample per poll), consumers and recent task names.
+     *
+     * @tags queues
+     * @name GetQueueApiQueuesNameGet
+     * @summary Get Queue
+     * @request GET:/api/queues/{name}
+     */
+    getQueueApiQueuesNameGet: (name: string, params: RequestParams = {}) =>
+      this.request<QueueDetail, HTTPValidationError>({
+        path: `/api/queues/${name}`,
+        method: "GET",
         format: "json",
         ...params,
       }),
@@ -2968,7 +3554,7 @@ export class Api<
       },
       params: RequestParams = {},
     ) =>
-      this.request<WorkflowDefinition[], HTTPValidationError>({
+      this.request<WorkflowListItem[], HTTPValidationError>({
         path: `/api/workflows`,
         method: "GET",
         query: query,

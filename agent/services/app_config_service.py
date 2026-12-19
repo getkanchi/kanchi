@@ -395,6 +395,31 @@ class AppConfigService:
             numeric_value = min(max_value, numeric_value)
         return numeric_value
 
+    def get_task_retention_days(self) -> tuple[int, int]:
+        """Days successful and unsuccessful tasks are kept.
+
+        One read and no writes (unlike ``get_data_retention_config``, which stores missing
+        defaults first), for callers that run on every dashboard refresh.
+        """
+        keys = (RETENTION_TASK_SUCCESSFUL_DAYS_KEY, RETENTION_TASK_UNSUCCESSFUL_DAYS_KEY)
+        stored = dict(
+            self.session.query(AppSettingDB.key, AppSettingDB.value)
+            .filter(AppSettingDB.key.in_(keys))
+            .all()
+        )
+        days = []
+        for key in keys:
+            definition = DEFAULT_SETTING_DEFINITIONS[key]
+            try:
+                value = int(self._normalize_number(stored.get(key, definition["default"]))[0])
+            except (TypeError, ValueError):
+                value = definition["default"]
+            value = max(definition.get("min", 1), value)
+            if definition.get("max") is not None:
+                value = min(definition["max"], value)
+            days.append(value)
+        return days[0], days[1]
+
     def get_data_retention_config(self) -> DataRetentionConfig:
         """Return normalized data retention configuration."""
         self.ensure_defaults()

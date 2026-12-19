@@ -1,7 +1,7 @@
 <template>
   <span
     :class="cn(
-      'flex h-full w-full items-center justify-center bg-background-muted text-xs font-medium uppercase text-text-secondary',
+      'flex size-full items-center justify-center bg-fill text-xs font-medium text-fg-muted',
       props.class,
     )"
   >

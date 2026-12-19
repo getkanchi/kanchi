@@ -58,8 +58,8 @@ onMounted(async () => {
             minHeight: '420px',
             border: '1px solid var(--border-subtle)',
             borderRadius: '6px',
-            backgroundColor: 'var(--bg-base)',
-            color: 'var(--text-primary)',
+            backgroundColor: 'var(--bg-sunken)',
+            color: 'var(--fg-default)',
             fontSize: '12px',
           },
           '.cm-scroller': {
@@ -68,14 +68,14 @@ onMounted(async () => {
           },
           '.cm-gutters': {
             backgroundColor: 'var(--bg-surface)',
-            color: 'var(--text-muted)',
+            color: 'var(--fg-subtle)',
             borderRight: '1px solid var(--border-subtle)',
           },
           '.cm-activeLineGutter, .cm-activeLine': {
-            backgroundColor: 'var(--bg-hover-subtle)',
+            backgroundColor: 'var(--bg-hover)',
           },
           '&.cm-focused': {
-            outline: '1px solid var(--primary-border)',
+            outline: '1px solid var(--border-control)',
           },
         }),
       ],

@@ -26,12 +26,12 @@ test('editing keeps the stored webhook unless a new one is typed', async ({ page
   await expect(url).toHaveValue('')
 
   const kept = page.waitForRequest(request => request.method() === 'PUT')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Save webhook', exact: true }).click()
   expect((await kept).postDataJSON()).toEqual({ name: 'Pager Alerts' })
 
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByPlaceholder('Leave empty to keep the current webhook').fill('https://hooks.slack.com/services/T/B/new')
   const replaced = page.waitForRequest(request => request.method() === 'PUT')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Save webhook', exact: true }).click()
   expect((await replaced).postDataJSON().config).toEqual({ webhook_url: 'https://hooks.slack.com/services/T/B/new' })
 })

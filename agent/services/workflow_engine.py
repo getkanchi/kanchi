@@ -32,12 +32,13 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from database import WorkflowDB
-from models import TaskEvent, WorkerEvent, WorkflowDefinition
+from models import TaskEvent, WorkerEvent, WorkflowDefinition, WorkflowExecutionRecord
 from services.action_executor import ACTION_TIMEOUT_SECONDS
 from services.workflow_catalog import EVENT_TRIGGER_MAP
 from services.workflow_conditions import evaluate_conditions
@@ -76,6 +77,8 @@ class WorkflowEngine:
     ):
         self.db_manager = db_manager
         self.monitor_instance = monitor_instance
+        # Called with every run recorded or changed (app.py sets the WebSocket broadcast).
+        self.on_run: Callable[[WorkflowExecutionRecord], None] | None = None
         # Trigger types with at least one enabled workflow; None until first loaded.
         self._enabled_triggers: frozenset[str] | None = None
 
@@ -243,7 +246,9 @@ class WorkflowEngine:
             return
         try:
             with self.db_manager.get_session() as session:
-                changed = WorkflowService(session).mark_executions_interrupted(ids)
+                changed = WorkflowService(session, on_run=self.on_run).mark_executions_interrupted(
+                    ids
+                )
             self._inflight.difference_update(ids)
             if changed:
                 logger.warning("Marked %d unfinished workflow execution(s) as interrupted", changed)
@@ -291,7 +296,7 @@ class WorkflowEngine:
             logger.error("Could not refresh workflow triggers: %s", exc)
         try:
             with self.db_manager.get_session() as session:
-                swept = WorkflowService(session).mark_executions_interrupted(
+                swept = WorkflowService(session, on_run=self.on_run).mark_executions_interrupted(
                     started_before=datetime.now(UTC) - STALE_RUNNING_AFTER
                 )
             if swept:
@@ -302,7 +307,7 @@ class WorkflowEngine:
     async def _process_job(self, job: _Job) -> None:
         context = job.context
         with self.db_manager.get_session() as session:
-            workflow_service = WorkflowService(session)
+            workflow_service = WorkflowService(session, on_run=self.on_run)
             workflows = workflow_service.get_active_workflows_for_trigger(job.trigger_type)
             if not workflows:
                 return
@@ -357,6 +362,7 @@ class WorkflowEngine:
             monitor_instance=self.monitor_instance,
             inflight=self._inflight,
             action_timeout=self._action_timeout,
+            on_run=self.on_run,
         )
         await executor.execute_workflow(
             workflow, context, circuit_breaker_key=decision.circuit_breaker_key

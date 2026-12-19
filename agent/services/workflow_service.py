@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import Enum
@@ -20,6 +21,7 @@ from models import (
     WorkflowCreateRequest,
     WorkflowDefinition,
     WorkflowExecutionRecord,
+    WorkflowRunMark,
     WorkflowUpdateRequest,
 )
 from services.actions.registry import validate_action
@@ -57,8 +59,24 @@ class GuardDecision:
 class WorkflowService:
     """Service for workflow CRUD operations."""
 
-    def __init__(self, session: Session):
+    def __init__(
+        self,
+        session: Session,
+        on_run: Callable[[WorkflowExecutionRecord], None] | None = None,
+    ):
         self.session = session
+        # Told about every run this service records or changes, after it is committed (the
+        # workflow engine passes the WebSocket broadcast).
+        self.on_run = on_run
+
+    def _announce(self, *executions: WorkflowExecutionDB) -> None:
+        if self.on_run is None:
+            return
+        for execution_db in executions:
+            try:
+                self.on_run(self._db_to_execution(execution_db))
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error("Could not announce workflow run %s: %s", execution_db.id, exc)
 
     @staticmethod
     def _circuit_candidate_fields(
@@ -223,6 +241,7 @@ class WorkflowService:
 
         self.session.add(execution_db)
         self.session.commit()
+        self._announce(execution_db)
 
     def _validate_workflow_definition(
         self,
@@ -499,11 +518,14 @@ class WorkflowService:
         )
 
         self.session.add(execution_db)
-        # The cooldown runs from the start of an execution.
+        # The cooldown runs from the start of an execution. A run is not a change to the
+        # workflow, so `updated_at` keeps its value instead of taking its onupdate default.
         self.session.query(WorkflowDB).filter_by(id=workflow_id).update(
-            {WorkflowDB.last_executed_at: now}, synchronize_session=False
+            {WorkflowDB.last_executed_at: now, WorkflowDB.updated_at: WorkflowDB.updated_at},
+            synchronize_session=False,
         )
         self.session.commit()
+        self._announce(execution_db)
 
         return execution_db.id
 
@@ -541,21 +563,20 @@ class WorkflowService:
             execution_db.stack_trace = stack_trace
 
         self.session.commit()
+        self._announce(execution_db)
 
     def update_workflow_stats(self, workflow_id: str, success: bool):
-        """Update workflow execution statistics."""
-        workflow_db = self.session.query(WorkflowDB).filter_by(id=workflow_id).first()
-
-        if not workflow_db:
-            return
-
-        workflow_db.execution_count += 1
-
-        if success:
-            workflow_db.success_count += 1
-        else:
-            workflow_db.failure_count += 1
-
+        """Count a finished run. Counting is not a change to the workflow: `updated_at` keeps
+        its value, and the increments happen in the database."""
+        outcome = WorkflowDB.success_count if success else WorkflowDB.failure_count
+        self.session.query(WorkflowDB).filter_by(id=workflow_id).update(
+            {
+                WorkflowDB.execution_count: WorkflowDB.execution_count + 1,
+                outcome: outcome + 1,
+                WorkflowDB.updated_at: WorkflowDB.updated_at,
+            },
+            synchronize_session=False,
+        )
         self.session.commit()
 
     def mark_executions_interrupted(
@@ -578,6 +599,7 @@ class WorkflowService:
             query = query.filter(WorkflowExecutionDB.id.in_(execution_ids))
         if started_before is not None:
             query = query.filter(WorkflowExecutionDB.started_at < started_before)
+        ids = [row.id for row in query.with_entities(WorkflowExecutionDB.id)] if self.on_run else []
         now = datetime.now(UTC)
         changed = query.update(
             {
@@ -588,6 +610,12 @@ class WorkflowService:
             synchronize_session=False,
         )
         self.session.commit()
+        if ids:
+            self._announce(
+                *self.session.query(WorkflowExecutionDB)
+                .filter(WorkflowExecutionDB.id.in_(ids), WorkflowExecutionDB.status == "failed")
+                .all()
+            )
         return changed
 
     # ==================== Execution History ====================
@@ -613,6 +641,37 @@ class WorkflowService:
 
         executions_db = query.all()
         return [self._db_to_execution(e) for e in executions_db]
+
+    def recent_runs(
+        self, workflow_ids: list[str], per_workflow: int = 16
+    ) -> dict[str, list[WorkflowRunMark]]:
+        """Each workflow's latest runs, newest first: one query per workflow, each answered by
+        the (workflow_id, triggered_at) index, so a busy history costs no more than an idle one.
+        """
+        runs: dict[str, list[WorkflowRunMark]] = {}
+        for workflow_id in workflow_ids:
+            rows = (
+                self.session.query(
+                    WorkflowExecutionDB.id,
+                    WorkflowExecutionDB.status,
+                    WorkflowExecutionDB.triggered_at,
+                    WorkflowExecutionDB.error_message,
+                )
+                .filter(WorkflowExecutionDB.workflow_id == workflow_id)
+                .order_by(WorkflowExecutionDB.triggered_at.desc(), WorkflowExecutionDB.id.desc())
+                .limit(per_workflow)
+                .all()
+            )
+            runs[workflow_id] = [
+                WorkflowRunMark(
+                    id=row.id,
+                    status=row.status,
+                    triggered_at=row.triggered_at,
+                    error_message=(row.error_message or "")[:300] or None,
+                )
+                for row in rows
+            ]
+        return runs
 
     # ==================== Helper Methods ====================
 

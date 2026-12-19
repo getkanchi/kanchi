@@ -34,7 +34,7 @@ function handleUpdate(value: CheckedState) {
     v-bind="forwarded"
     :model-value="checkedState"
     :class="cn(
-      'peer h-4 w-4 shrink-0 rounded-sm border border-border bg-background-raised shadow-sm transition-colors hover:bg-background-hover-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background-base disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-white data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-white',
+      'peer grid h-4 w-4 shrink-0 place-items-center rounded-sm text-on-solid shadow-[inset_0_0_0_1.5px_var(--fg-subtle)] transition-colors duration-fast disabled:cursor-not-allowed disabled:opacity-35 data-[state=checked]:bg-solid data-[state=checked]:shadow-none data-[state=indeterminate]:bg-solid data-[state=indeterminate]:shadow-none',
       props.class,
     )"
     @update:model-value="handleUpdate"
@@ -42,11 +42,11 @@ function handleUpdate(value: CheckedState) {
     <CheckboxIndicator class="flex h-full w-full items-center justify-center text-current">
       <Minus
         v-if="checkedState === 'indeterminate'"
-        class="h-3 w-3"
+        class="h-3 w-3 stroke-[2.5]"
       />
       <Check
         v-else
-        class="h-3 w-3"
+        class="h-3 w-3 stroke-[2.5]"
       />
     </CheckboxIndicator>
   </CheckboxRoot>

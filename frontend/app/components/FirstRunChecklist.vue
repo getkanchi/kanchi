@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
-import { Check, CircleDashed, Minus } from 'lucide-vue-next'
+import StatusIcon from '~/components/StatusIcon.vue'
+import type { TaskStatusKey } from '~/composables/useTaskStatus'
 
 /**
  * Shown on the dashboard while Kanchi has no task data, instead of a green
@@ -9,6 +10,12 @@ import { Check, CircleDashed, Minus } from 'lucide-vue-next'
  * known, never as done.
  */
 type StepState = 'done' | 'pending' | 'unknown'
+
+/** Done is the quiet check of a finished task; not yet the dashed circle of one waiting. */
+const ICON: Record<StepState, TaskStatusKey> = { done: 'success', pending: 'pending', unknown: 'unknown' }
+const WORDS: Record<StepState, string> = { done: 'done', pending: 'not yet', unknown: 'not known' }
+/** Commands, settings and the broker URL: identifiers, so mono. */
+const CODE = 'break-words font-mono text-xs tracking-mono text-fg'
 
 const health = useHealthStore()
 const workers = useWorkersStore()
@@ -36,17 +43,17 @@ const brokerUrl = computed(() => health.health?.broker_url)
 
 <template>
   <section
-    class="rounded-md border border-border-subtle bg-background-surface p-5"
+    class="rounded-2xl bg-raised p-[18px] shadow-raised"
     aria-labelledby="first-run-title"
     data-testid="first-run-checklist"
   >
     <h2
       id="first-run-title"
-      class="text-sm font-semibold text-text-primary"
+      class="text-sm font-medium text-fg"
     >
       Waiting for the first Celery task
     </h2>
-    <p class="mt-1 text-xs text-text-secondary">
+    <p class="mt-0.5 text-sm text-fg-muted">
       Kanchi has not recorded any task yet. It shows tasks once these three are true.
     </p>
 
@@ -56,34 +63,26 @@ const brokerUrl = computed(() => health.health?.broker_url)
         data-testid="step-broker"
         :data-state="brokerState"
       >
-        <Check
-          v-if="brokerState === 'done'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-success"
-          aria-label="Done"
-        />
-        <Minus
-          v-else-if="brokerState === 'unknown'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-text-muted"
-          aria-label="Not known"
-        />
-        <CircleDashed
-          v-else
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
-          aria-label="Not yet"
-        />
-        <div class="text-sm">
-          <p class="text-text-primary">
-            Kanchi reaches the broker
+        <span class="mt-0.5"><StatusIcon :status="ICON[brokerState]" /></span>
+        <div class="min-w-0 text-sm">
+          <p class="text-fg">
+            Kanchi reaches the broker<span class="sr-only">: {{ WORDS[brokerState] }}</span>
           </p>
-          <p class="text-xs text-text-muted">
+          <p class="text-fg-muted">
             <template v-if="brokerState === 'unknown'">
               This backend does not report it.
             </template>
             <template v-else-if="brokerState === 'pending'">
-              Kanchi cannot connect to <code class="font-mono">{{ brokerUrl || 'the broker' }}</code>. Check CELERY_BROKER_URL.
+              Kanchi cannot connect to <code
+                v-if="brokerUrl"
+                :class="CODE"
+              >{{ brokerUrl }}</code><span v-else>the broker</span>. Check <code :class="CODE">CELERY_BROKER_URL</code>.
             </template>
             <template v-else>
-              Connected to <code class="font-mono">{{ brokerUrl || 'the broker' }}</code>.
+              Connected to <code
+                v-if="brokerUrl"
+                :class="CODE"
+              >{{ brokerUrl }}</code><span v-else>the broker</span>.
             </template>
           </p>
         </div>
@@ -94,30 +93,16 @@ const brokerUrl = computed(() => health.health?.broker_url)
         data-testid="step-events"
         :data-state="eventsState"
       >
-        <Check
-          v-if="eventsState === 'done'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-success"
-          aria-label="Done"
-        />
-        <Minus
-          v-else-if="eventsState === 'unknown'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-text-muted"
-          aria-label="Not known"
-        />
-        <CircleDashed
-          v-else
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
-          aria-label="Not yet"
-        />
-        <div class="text-sm">
-          <p class="text-text-primary">
-            Events are arriving
+        <span class="mt-0.5"><StatusIcon :status="ICON[eventsState]" /></span>
+        <div class="min-w-0 text-sm">
+          <p class="text-fg">
+            Events are arriving<span class="sr-only">: {{ WORDS[eventsState] }}</span>
           </p>
-          <p class="text-xs text-text-muted">
+          <p class="text-fg-muted">
             Celery workers send no events unless told to. Start them with
-            <code class="font-mono text-text-secondary">celery -A your_app worker -E</code>,
-            or set <code class="font-mono text-text-secondary">worker_send_task_events = True</code>
-            in the Celery config (add <code class="font-mono text-text-secondary">task_send_sent_event = True</code>
+            <code :class="CODE">celery -A your_app worker -E</code>,
+            or set <code :class="CODE">worker_send_task_events = True</code>
+            in the Celery config (add <code :class="CODE">task_send_sent_event = True</code>
             to see tasks while they wait in the queue).
           </p>
         </div>
@@ -128,26 +113,12 @@ const brokerUrl = computed(() => health.health?.broker_url)
         data-testid="step-workers"
         :data-state="workersState"
       >
-        <Check
-          v-if="workersState === 'done'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-success"
-          aria-label="Done"
-        />
-        <Minus
-          v-else-if="workersState === 'unknown'"
-          class="mt-0.5 h-4 w-4 shrink-0 text-text-muted"
-          aria-label="Not known"
-        />
-        <CircleDashed
-          v-else
-          class="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
-          aria-label="Not yet"
-        />
-        <div class="text-sm">
-          <p class="text-text-primary">
-            Workers are seen
+        <span class="mt-0.5"><StatusIcon :status="ICON[workersState]" /></span>
+        <div class="min-w-0 text-sm">
+          <p class="text-fg">
+            Workers are seen<span class="sr-only">: {{ WORDS[workersState] }}</span>
           </p>
-          <p class="text-xs text-text-muted">
+          <p class="text-fg-muted">
             A worker appears once it sends its first heartbeat to the same broker.
           </p>
         </div>
@@ -156,7 +127,7 @@ const brokerUrl = computed(() => health.health?.broker_url)
 
     <p
       v-if="allDone"
-      class="mt-4 text-xs text-text-secondary"
+      class="mt-4 text-sm text-fg-muted"
     >
       Everything is connected. Tasks show up here as soon as one is sent.
     </p>

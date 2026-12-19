@@ -16,15 +16,14 @@ test('an action the backend rejects is reported, not swallowed', async ({ page, 
     hostname: 'celery@a', routing_key: 'default', args: [], kwargs: {}, retries: 0,
   }
   await mockKanchi(page, baseURL!, {
-    '/api/tasks/failed/recent': [failure],
+    '/api/events/f1': [failure],
+    '/api/tasks/f1/progress': { task_id: 'f1', latest: null, history: [], steps: [] },
     '/api/tasks/f1/resolve': route => route.fulfill({ status: 403, json: { detail: 'Read-only account' } }),
   })
   await mockSocket(page)
-  await page.goto(`${baseURL}/`)
-  await page.getByRole('button', { name: /Failed tasks/ }).click()
-  await page.getByRole('row', { name: /billing\.capture/ }).click()
+  await page.goto(`${baseURL}/tasks/f1`)
   await page.getByRole('button', { name: 'Resolve', exact: true }).click()
-  const alert = page.getByTestId('notifications').getByRole('alert')
-  await expect(alert).toContainText('Could not change the resolution state')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Kanchi could not change the resolution.')
   await expect(alert).toContainText('may not')
 })

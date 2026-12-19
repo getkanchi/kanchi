@@ -10,7 +10,7 @@ Run every command below from `frontend/` after `npm ci` (Node 22.22 or newer).
 
 | Command | What it covers | Time |
 |---|---|---|
-| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (114); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
+| `npm run lint` | ESLint with `@nuxt/eslint` and stylistic rules (single quotes, no semicolons). Fails on errors, and when `no-explicit-any` warnings exceed the cap in `package.json` (60); lower the cap when you remove some. `npm run lint:fix` applies autofixes. | ~2 s |
 | `npm run typecheck` | `nuxt typecheck` (vue-tsc), including `.vue` templates. Must report zero errors. | ~2–5 s |
 | `npm run test:unit` | Vitest in the Nuxt environment: `tests/unit/**/*.spec.ts`. | ~2 s |
 | `npm run generate` | Production build of the static site into `.output/public`. | ~3 s |
@@ -66,7 +66,7 @@ app/
   services/       apiClient.ts (API wrapper), logger.ts
   composables/    filter parser and matcher, environment matcher, time formatting, backend URLs, ...
   utils/          no Vue: liveConnection and liveSession (WebSocket), payload (typed
-                  values and markers), rerunTarget (where a rerun goes), requestError
+                  values and markers), argTree (the argument tree and its edits), requestError
   plugins/        auth.client.ts loads the auth config and session before the app renders
   middleware/     auth.global.ts
   types/          hand-written types: live.ts (WebSocket messages), workflow.ts
@@ -123,12 +123,15 @@ Only `.vue` files in `components/` are auto-registered (see `nuxt.config.ts`).
   "__value__": "..."}` for datetime, date, time, uuid, decimal and bytes) and
   as markers for values Kanchi could not rebuild (`__kanchi_placeholder__`
   with `reason` truncated or unreadable, and Celery's `original` text).
-  `utils/payload.ts` recognises both; the value viewer and the rerun editor
-  show them as values, and an edited typed value goes back in exactly that
-  two-key shape (the backend's `utils/task_payload.py` reads it).
-- A rerun's queue may be unknown (`target.queue` null, `queue_source`
-  "unknown"): the backend then sends it without a queue and Celery's default
-  routing decides. Say that (`utils/rerunTarget.ts`); never print "default".
+  `utils/payload.ts` recognises both; the run panel's argument tree
+  (`components/tasks/ArgTree.vue`, read and edited in place) shows them as
+  values, and an edited typed value goes back in exactly that two-key shape
+  (the backend's `utils/task_payload.py` reads it).
+- Rerun sends at once through the task-actions API (`stores/reruns.ts`), and
+  the run's panel follows the rerun from live task events. Edit and rerun, and
+  filling in cut-off arguments, submit the edited arguments with the
+  preflight's fingerprint; numbers nobody changed keep their float type on the
+  backend.
 - Every status the UI shows has three values: known good, known bad and not
   known. Not known is never drawn as good. `stores/health.ts` reads
   `GET /api/health` (a missing field is not known), `composables/useSystemStatus.ts`
@@ -166,4 +169,7 @@ writes them to its log file.
   next to `<script setup>` (see `components/common/Pill.vue`).
 - Tailwind 3 through `@nuxtjs/tailwindcss`; theme in `tailwind.config.ts`.
   The entry stylesheet is `assets/css/tailwind.css` (outside `app/`), which
-  imports the colour variables from `app/assets/css/variables.css`.
+  imports the design tokens from `app/assets/css/tokens.css`. Colours come
+  only from the token classes (`text-fg`, `bg-raised`, `border-line-subtle`,
+  `text-danger` ...); the old names (`text-text-*`, `bg-background-*`,
+  `status-*`, `primary`) are gone.

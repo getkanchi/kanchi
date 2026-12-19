@@ -2,14 +2,30 @@
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import ColumnElement, func, literal, literal_column, or_
 from sqlalchemy.orm import Query
+from sqlalchemy.types import DateTime as SADateTime
 
 from database import TaskEventDB
 
 logger = logging.getLogger(__name__)
+
+
+def seconds_since(column: Any, start: datetime, dialect_name: str) -> ColumnElement[float]:
+    """Seconds from ``start`` to ``column``, for putting rows into time buckets.
+
+    Whole seconds rounded down on PostgreSQL and MySQL; on SQLite a float, which a CAST to
+    Integer truncates. CAST rounds on PostgreSQL and MySQL, and MySQL has no julianday().
+    """
+    start_literal = literal(start, type_=SADateTime(timezone=True))
+    if dialect_name == "postgresql":
+        return func.floor(func.extract("epoch", column) - func.extract("epoch", start_literal))
+    if dialect_name in ("mysql", "mariadb"):
+        return func.timestampdiff(literal_column("SECOND"), start_literal, column)
+    return (func.julianday(column) - func.julianday(start_literal)) * 86400
 
 
 class EnvironmentFilter:

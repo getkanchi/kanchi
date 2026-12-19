@@ -705,10 +705,13 @@ class TaskService:
                 related_ids.add(rel.rerun_task_id)
 
         related_tasks = self._fetch_related_tasks(related_ids) if related_ids else {}
+        # What was sent for each rerun, both for reruns in this list and for the reruns a
+        # task in it lists in rerun_by: the run's line says "with 1 changed value" from it.
+        rerun_ids = set(task_ids) | {rel.rerun_task_id for rel in rels}
         submitted_items = (
             self.session.query(TaskActionItemDB)
             .filter(
-                TaskActionItemDB.rerun_task_id.in_(task_ids),
+                TaskActionItemDB.rerun_task_id.in_(rerun_ids),
                 TaskActionItemDB.submitted_args.isnot(None),
                 TaskActionItemDB.submitted_kwargs.isnot(None),
             )
@@ -718,16 +721,23 @@ class TaskService:
             item.rerun_task_id: item for item in submitted_items if item.rerun_task_id
         }
 
+        def attach_submitted(task: TaskEvent) -> None:
+            submitted_item = submitted_by_rerun_id.get(task.task_id)
+            if submitted_item:
+                task.submitted_rerun_args = submitted_item.submitted_args or []
+                task.submitted_rerun_kwargs = submitted_item.submitted_kwargs or {}
+                task.submitted_rerun_kind = submitted_item.rerun_kind
+
+        for rerun_id, related in related_tasks.items():
+            if rerun_id in by_rerun_id:
+                attach_submitted(related)
+
         for event in events:
             rerun_rel = by_rerun_id.get(event.task_id)
             if rerun_rel:
                 event.is_rerun = True
                 event.rerun_of = related_tasks.get(rerun_rel.original_task_id)
-                submitted_item = submitted_by_rerun_id.get(event.task_id)
-                if submitted_item:
-                    event.submitted_rerun_args = submitted_item.submitted_args or []
-                    event.submitted_rerun_kwargs = submitted_item.submitted_kwargs or {}
-                    event.submitted_rerun_kind = submitted_item.rerun_kind
+                attach_submitted(event)
             else:
                 event.is_rerun = False
                 event.rerun_of = None

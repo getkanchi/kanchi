@@ -23,32 +23,34 @@ for (const mode of ['new', 'edit']) {
     await metadata
 
     if (mode === 'new') {
-      await page.getByPlaceholder('e.g., Alert on Critical Failures').fill(workflow.name)
-      await page.getByText('Select a trigger event', { exact: true }).click()
-      await page.getByRole('button', { name: /^Task Failed/ }).click()
-      await page.getByRole('button', { name: 'Add Action', exact: true }).click()
-      await page.getByRole('button', { name: /^Retry Task/ }).click()
+      await page.getByLabel('Name', { exact: true }).fill(workflow.name)
+      await page.getByRole('combobox', { name: 'The event that sets it off' }).selectOption('task.failed')
+      await page.getByRole('button', { name: 'Add an action', exact: true }).click()
+      await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+      // Retry has no required parameter, so closing its row keeps it.
       await page.keyboard.press('Escape')
+      await expect(page.getByTestId('workflow-action')).toHaveCount(1)
     } else {
       for (let index = 0; index < actions.length; index++) {
-        await page.getByRole('button', { name: `Configure action ${index + 1}`, exact: true }).click()
-        const dialog = page.getByRole('dialog')
-        await dialog.getByText('Advanced Options', { exact: true }).click()
-        const toggle = dialog.getByRole('switch', { name: 'Continue on Failure' })
+        await page.getByRole('button', { name: `Change action ${index + 1}`, exact: true }).click()
+        const dialog = page.getByRole('group', { name: index === 0 ? 'Retry task' : 'Slack notification' })
+        await dialog.getByText('More options', { exact: true }).click()
+        const toggle = dialog.getByRole('switch', { name: 'Run the next action if this one fails' })
         await expect(toggle).toBeChecked()
         await toggle.click()
         await expect(toggle).not.toBeChecked()
-        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Done', exact: true }).click()
       }
     }
 
-    const enabled = page.locator('label').filter({ hasText: /^Enabled$/ }).locator('../..').getByRole('switch')
+    const enabled = page.getByRole('switch', { name: 'On', exact: true })
     await expect(enabled).toBeChecked()
     await enabled.click()
     await expect(enabled).not.toBeChecked()
+    await expect(page.getByText('Off: it is saved, but does not run until switched on.')).toBeVisible()
     const saved = page.waitForRequest(request =>
       request.method() === (mode === 'new' ? 'POST' : 'PUT') && /\/api\/workflows(?:\/test)?$/.test(request.url()))
-    await page.getByRole('button', { name: mode === 'new' ? 'Save' : 'Save Changes', exact: true }).click()
+    await page.getByRole('button', { name: mode === 'new' ? 'Create workflow' : 'Save changes', exact: true }).click()
     const payload = (await saved).postDataJSON()
     expect(payload.enabled).toBe(false)
     if (mode === 'edit') expect(payload.actions.map(action => action.continue_on_failure)).toEqual([false, false])

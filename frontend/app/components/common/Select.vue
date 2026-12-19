@@ -14,18 +14,19 @@
 import { cva } from 'class-variance-authority'
 import type { VariantProps } from 'class-variance-authority'
 
+/** A native select in the button's shape: a grey fill, 8 px corners, its own chevron. */
 export const selectVariants = cva(
-  'border rounded transition-colors focus:outline-none focus:ring-1',
+  'cursor-pointer appearance-none rounded-lg bg-no-repeat [background-position:right_8px_center] [background-size:14px] pr-7 font-medium text-fg transition-colors duration-fast [background-image:var(--select-chevron)] disabled:cursor-default disabled:opacity-45',
   {
     variants: {
       variant: {
-        default: 'bg-background-surface border-border-subtle text-text-primary focus:border-border-highlight focus:ring-border-highlight',
-        outline: 'bg-transparent border-border-subtle text-text-primary hover:bg-background-hover focus:border-primary focus:ring-primary/40',
+        default: 'bg-fill hover:bg-fill-hover',
+        outline: 'bg-transparent shadow-ring hover:bg-hover',
       },
       size: {
-        sm: 'px-2 py-1 text-xs',
-        default: 'px-2 py-1 text-sm',
-        lg: 'px-3 py-2 text-base',
+        sm: 'h-control-sm pl-2.5 text-xs',
+        default: 'h-control-md pl-3 text-sm',
+        lg: 'h-control-lg pl-3 text-sm',
       },
     },
     defaultVariants: {

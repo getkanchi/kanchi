@@ -13,11 +13,14 @@ import type {
   AppSetting,
   AppSettingUpdate,
   AuthConfigResponse,
+  DashboardOverview,
   DataRetentionConfig,
   EnvironmentCreate,
   EnvironmentResponse,
   EnvironmentUpdate,
   LoginResponse,
+  QueueDetail,
+  QueueListResponse,
   RerunPreflightResponse,
   RerunSubmitItem,
   RetentionCleanupResponse,
@@ -46,11 +49,20 @@ export type {
   AppSettingUpdate,
   AuthConfigResponse,
   AuthTokens,
+  DashboardOverview,
   DataRetentionConfig,
   EnvironmentCreate,
   EnvironmentResponse,
   EnvironmentUpdate,
+  FailingTaskOverview,
   LoginResponse,
+  OverviewSeries,
+  QueueAttention,
+  QueueBrokerStatus,
+  QueueDetail,
+  QueueListResponse,
+  QueueSample,
+  QueueSummary,
   RerunInputBaseline,
   RerunInputIssue,
   RerunKind,
@@ -87,8 +99,11 @@ export type {
   TimelineBucket,
   UserInfo,
   UserSessionResponse,
+  UsualRange,
   UserSessionUpdate,
   WorkerInfo,
+  WorkflowListItem,
+  WorkflowRunMark,
 } from '../src/types/api'
 
 export type AuthProvider = 'google' | 'github'
@@ -127,6 +142,9 @@ export interface TaskTrendSummary {
 /** Path segments go into the URL as they are in the generated client; escape them here. */
 const segment = encodeURIComponent
 
+/** A request header that tells the interceptor to leave out the session (see below). */
+const ALL_ENVIRONMENTS = 'X-Kanchi-All-Environments'
+
 export class ApiService {
   private api: Api<unknown>
 
@@ -146,7 +164,11 @@ export class ApiService {
     })
 
     this.api.instance.interceptors.request.use((config) => {
-      if (this.sessionId) {
+      // A request marked ALL_ENVIRONMENTS goes without the session, so the server applies no
+      // environment to it; the marker itself is not sent.
+      if (config.headers[ALL_ENVIRONMENTS]) {
+        config.headers.delete(ALL_ENVIRONMENTS)
+      } else if (this.sessionId) {
         config.headers['X-Session-Id'] = this.sessionId
       }
       if (this.accessToken) {
@@ -290,6 +312,13 @@ export class ApiService {
     return response.data as TaskResolution
   }
 
+  /** The dashboard's measurements for one range, each beside its usual range. */
+  /** The overview's buckets follow this browser's clock: round local times, local days. */
+  async getTaskOverview(range: DashboardOverview['range']): Promise<DashboardOverview> {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+    return (await this.api.api.getTaskOverviewApiTasksOverviewGet({ range, tz })).data
+  }
+
   async getOrphanedTasks(): Promise<TaskEvent[]> {
     return (await this.api.api.getOrphanedTasksApiTasksOrphanedGet()).data
   }
@@ -348,6 +377,20 @@ export class ApiService {
 
   async getWorker(hostname: string): Promise<WorkerInfo> {
     return (await this.api.api.getWorkerApiWorkersHostnameGet(segment(hostname))).data
+  }
+
+  // Queues (depth as the ingesting process last read it from the broker)
+  async getQueues(): Promise<QueueListResponse> {
+    return (await this.api.api.listQueuesApiQueuesGet()).data
+  }
+
+  /** Every queue Kanchi knows, whichever environment this browser shows (the environment editor matches patterns against all of them). */
+  async getAllQueues(): Promise<QueueListResponse> {
+    return (await this.api.api.listQueuesApiQueuesGet({ headers: { [ALL_ENVIRONMENTS]: '1' } })).data
+  }
+
+  async getQueue(name: string): Promise<QueueDetail> {
+    return (await this.api.api.getQueueApiQueuesNameGet(segment(name))).data
   }
 
   // Health (the backend declares no response model; see stores/health.ts)

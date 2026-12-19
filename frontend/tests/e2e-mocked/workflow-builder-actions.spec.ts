@@ -36,12 +36,14 @@ test('a workflow can be built with each action, and a Slack action tested', asyn
   await page.goto(`${baseURL}/workflows/new`)
   await loaded
 
-  await page.getByPlaceholder('e.g., Alert on Critical Failures').fill('Payment failures')
-  await page.getByText('Select a trigger event', { exact: true }).click()
-  await page.getByRole('button', { name: /^Task Failed/ }).click()
+  const summary = page.getByTestId('workflow-editor-summary')
+  await expect(summary.getByTestId('workflow-editor-missing')).toContainText('A name')
+  await expect(page.getByRole('button', { name: 'Create workflow', exact: true })).toBeDisabled()
+  await page.getByLabel('Name', { exact: true }).fill('Payment failures')
+  await page.getByRole('combobox', { name: 'The event that sets it off' }).selectOption('task.failed')
 
   // Conditions offer only the fields task-failed events provide.
-  await page.getByRole('button', { name: 'Add Condition', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a condition', exact: true }).click()
   const field = page.getByRole('combobox', { name: 'Condition field' })
   await expect(field.locator('option', { hasText: 'Exception type' })).toHaveCount(1)
   await expect(field.locator('option', { hasText: 'Runtime (seconds)' })).toHaveCount(0)
@@ -50,21 +52,23 @@ test('a workflow can be built with each action, and a Slack action tested', asyn
   await page.getByRole('combobox', { name: 'Condition operator' }).selectOption('in')
   await page.getByLabel('Value for Queue').fill('billing, payments')
   await expect(page.getByText(/task_send_sent_event = True/)).toBeVisible()
+  // The summary reads the condition back as the workflow's page will.
+  await expect(summary).toContainText('queue is one of billing, payments')
 
   // Retry
-  await page.getByRole('button', { name: 'Add Action', exact: true }).click()
-  await page.getByRole('button', { name: /^Retry Task/ }).click()
-  const retry = page.getByRole('dialog', { name: 'Configure Retry Task' })
+  await page.getByRole('button', { name: 'Add an action', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+  const retry = page.getByRole('group', { name: 'Retry task' })
   await expect(retry.getByRole('button', { name: /Send test/ })).toHaveCount(0)
   await retry.getByLabel('Delay (seconds)').fill('60')
-  await retry.getByRole('button', { name: 'Save', exact: true }).click()
+  await retry.getByRole('button', { name: 'Add action', exact: true }).click()
 
   // Slack
-  await page.getByRole('button', { name: 'Add Action', exact: true }).click()
-  await page.getByRole('button', { name: /^Slack Notification/ }).click()
-  const slack = page.getByRole('dialog', { name: 'Configure Slack Notification' })
-  await slack.getByLabel('Slack webhook *').selectOption('slack-1')
-  await slack.getByLabel('Message *').fill('{{task_name}} failed: {{exception}}')
+  await page.getByRole('button', { name: 'Add an action', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Slack notification/ }).click()
+  const slack = page.getByRole('group', { name: 'Slack notification' })
+  await slack.getByLabel('Slack webhook').selectOption('slack-1')
+  await slack.getByLabel('Message').fill('{{task_name}} failed: {{exception}}')
   await slack.getByRole('button', { name: 'Send test', exact: true }).click()
   await expect(slack.getByRole('status')).toHaveText('Delivered')
   expect(requests.actionTests[0]).toEqual({
@@ -72,10 +76,11 @@ test('a workflow can be built with each action, and a Slack action tested', asyn
     params: { config_id: 'slack-1', template: '{{task_name}} failed: {{exception}}', include_context: true },
     trigger_type: 'task.failed',
   })
-  await slack.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Slack webhook: Ops Slack', { exact: true })).toBeVisible()
+  await slack.getByRole('button', { name: 'Add action', exact: true }).click()
+  await expect(page.getByTestId('workflow-action')).toHaveText([/Retry after 1 min/, /Slack Ops Slack/])
+  await expect(summary.getByTestId('workflow-editor-missing')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
   await expect.poll(() => requests.saved.length).toBe(1)
   const saved = requests.saved[0] as { trigger: { type: string }, conditions: unknown, actions: { type: string, params: unknown }[] }
   expect(saved.trigger.type).toBe('task.failed')
@@ -95,12 +100,11 @@ test('the reason a save was refused is shown', async ({ page, baseURL }) => {
     status: 400, json: { detail: 'Action 1: Retry Task: Delay (seconds) must be at least 0' },
   }))
   await page.goto(`${baseURL}/workflows/new`)
-  await page.getByPlaceholder('e.g., Alert on Critical Failures').fill('Bad')
-  await page.getByText('Select a trigger event', { exact: true }).click()
-  await page.getByRole('button', { name: /^Task Failed/ }).click()
-  await page.getByRole('button', { name: 'Add Action', exact: true }).click()
-  await page.getByRole('button', { name: /^Retry Task/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Bad')
+  await page.getByRole('combobox', { name: 'The event that sets it off' }).selectOption('task.failed')
+  await page.getByRole('button', { name: 'Add an action', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+  await page.getByRole('group', { name: 'Retry task' }).getByRole('button', { name: 'Add action', exact: true }).click()
+  await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
   await expect(page.getByText('Action 1: Retry Task: Delay (seconds) must be at least 0')).toBeVisible()
 })

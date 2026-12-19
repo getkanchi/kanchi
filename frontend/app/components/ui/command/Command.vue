@@ -72,12 +72,17 @@ provideCommandContext({
   allGroups,
   filterState,
 })
+
+const root = ref<{ highlightFirstItem: () => void } | null>(null)
+/** For results that arrive after typing (e.g. from the API): highlight the first option again. */
+defineExpose({ highlightFirstItem: () => root.value?.highlightFirstItem() })
 </script>
 
 <template>
   <ListboxRoot
+    ref="root"
     v-bind="forwarded"
-    :class="cn('flex h-full w-full flex-col overflow-hidden rounded-md bg-popover text-popover-foreground', props.class)"
+    :class="cn('flex h-full w-full flex-col overflow-hidden rounded-2xl bg-overlay text-fg shadow-overlay', props.class)"
   >
     <slot />
   </ListboxRoot>

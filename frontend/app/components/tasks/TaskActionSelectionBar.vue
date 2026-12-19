@@ -1,83 +1,104 @@
 <script setup lang="ts">
+/**
+ * What the selected runs can do, counted before anything runs (the design's problem page):
+ * "Resolve 3" marks failures handled and runs nothing; "Rerun 12" reruns those whose arguments
+ * Kanchi has whole. Runs with cut-off arguments are left out and counted.
+ */
 import { computed } from 'vue'
-import { CheckCircle2, RefreshCw, X } from 'lucide-vue-next'
+import { X } from 'lucide-vue-next'
+import type { TaskEvent } from '~/services/apiClient'
 import { Button } from '~/components/ui/button'
-import BulkActionCombobox from '~/components/common/BulkActionCombobox.vue'
-import type { BulkTaskAction } from '~/components/common/BulkActionCombobox.vue'
+import { countMarkers, isCut } from '~/utils/argTree'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
+  selected: TaskEvent[]
+  /** Selected ids the page does not show any more (still counted). */
   selectedCount: number
   maxSelectionSize: number
-  action: BulkTaskAction
-  isLoading?: boolean
-}>(), {
-  isLoading: false,
-})
-
-const emit = defineEmits<{
-  'update:action': [action: BulkTaskAction]
-  'execute': []
-  'clear': []
 }>()
 
-const isOverLimit = computed(() => props.selectedCount > props.maxSelectionSize)
-const executeLabel = computed(() => {
-  if (props.action === 'rerun') return 'Review'
-  return 'Apply'
+const emit = defineEmits<{ clear: [] }>()
+
+const reruns = useRerunsStore()
+const resolution = useRunResolution()
+
+const needsInput = (t: TaskEvent) => countMarkers([t.args || [], t.kwargs || {}]) > 0
+const ready = computed(() => props.selected.filter(t => !needsInput(t)))
+const leftOut = computed(() => props.selected.length - ready.value.length)
+const allCut = computed(() => props.selected.filter(needsInput).every(t => [...(t.args || []), ...Object.values(t.kwargs || {})].some(function cutIn(v: unknown): boolean {
+  return isCut(v) || (Boolean(v) && typeof v === 'object' && Object.values(v as object).some(cutIn))
+})))
+const leftOutSentence = computed(() => {
+  const one = leftOut.value === 1
+  const why = allCut.value
+    ? (one ? 'has cut-off arguments' : 'have cut-off arguments')
+    : (one ? 'needs arguments filled in' : 'need arguments filled in')
+  return `${leftOut.value} ${why} and ${one ? 'is' : 'are'} left out of a rerun.`
 })
+const resolvable = computed(() => props.selected.filter(t => resolution.resolvable(t) && !resolution.view(t).resolved))
+const overLimit = computed(() => props.selectedCount > props.maxSelectionSize)
+const busy = computed(() => reruns.batch?.state === 'sending')
+
+async function rerunAll() {
+  const ids = ready.value.map(t => t.task_id)
+  const left = leftOut.value
+  emit('clear')
+  await reruns.rerunMany(ids, left)
+}
+async function resolveAll() {
+  const ids = resolvable.value.map(t => t.task_id)
+  emit('clear')
+  await reruns.resolveMany(ids)
+}
 </script>
 
 <template>
   <div
     v-if="selectedCount > 0"
-    class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-background-raised/95 px-4 py-3 backdrop-blur"
+    class="sticky top-0 z-20 mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-3 py-2 shadow-raised"
+    data-testid="selection-bar"
   >
-    <div class="flex min-w-0 items-center gap-3">
-      <div class="flex h-8 w-8 items-center justify-center rounded-md border border-primary-border bg-primary-bg text-primary">
-        <CheckCircle2 class="h-4 w-4" />
-      </div>
-      <div class="min-w-0">
-        <p class="text-sm font-medium text-text-primary">
-          {{ selectedCount }} selected
-        </p>
-        <p class="text-xs text-text-muted">
-          Limit {{ maxSelectionSize }} per action
-        </p>
-      </div>
+    <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <p class="font-medium tabular-nums text-fg">
+        {{ selectedCount }} selected
+      </p>
+      <p
+        v-if="overLimit"
+        class="text-danger"
+      >
+        Kanchi reruns or resolves up to {{ maxSelectionSize }} at once. Remove {{ selectedCount - maxSelectionSize }}.
+      </p>
+      <p
+        v-else-if="leftOut"
+        class="text-fg-subtle"
+      >
+        {{ leftOutSentence }}
+      </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <p
-        v-if="isOverLimit"
-        class="text-xs text-status-error"
-      >
-        Remove {{ selectedCount - maxSelectionSize }} task{{ selectedCount - maxSelectionSize === 1 ? '' : 's' }}.
-      </p>
-      <BulkActionCombobox
-        :model-value="action"
-        :disabled="selectedCount === 0 || isLoading"
-        @update:model-value="emit('update:action', $event)"
-      />
+    <div class="flex flex-wrap items-center gap-1.5">
       <Button
-        variant="outline"
-        size="sm"
-        class="gap-1.5"
-        :disabled="selectedCount === 0 || isOverLimit || isLoading"
-        @click="emit('execute')"
+        v-if="resolvable.length"
+        :disabled="overLimit || busy"
+        @click="resolveAll"
       >
-        <RefreshCw
-          v-if="isLoading"
-          class="h-3.5 w-3.5 animate-spin"
-        />
-        {{ executeLabel }}
+        Resolve {{ resolvable.length }}
+      </Button>
+      <Button
+        v-if="ready.length"
+        variant="primary"
+        :disabled="overLimit || busy"
+        @click="rerunAll"
+      >
+        Rerun {{ ready.length }}
       </Button>
       <Button
         variant="ghost"
         size="icon"
-        :disabled="selectedCount === 0 || isLoading"
+        aria-label="Clear selection"
         @click="emit('clear')"
       >
-        <X class="h-4 w-4" />
+        <X />
       </Button>
     </div>
   </div>

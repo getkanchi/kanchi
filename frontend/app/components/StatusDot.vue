@@ -1,11 +1,8 @@
 <template>
-  <div class="relative">
-    <div :class="['w-1.5 h-1.5 rounded-full', dotClass]" />
-    <div
-      v-if="pulse"
-      :class="['absolute inset-0 w-1.5 h-1.5 rounded-full animate-ping', dotClass]"
-    />
-  </div>
+  <div
+    class="h-1.5 w-1.5 flex-none rounded-full"
+    :class="dotClass"
+  />
 </template>
 
 <script setup lang="ts">
@@ -15,6 +12,7 @@ const { getDotColorClass } = useTaskStatus()
 
 const props = defineProps<{
   status: 'online' | 'offline' | 'warning' | 'error' | 'info' | 'success' | 'muted'
+  /** Kept for callers; the dot never pulses (design rule 21: nothing moves on its own). */
   pulse?: boolean
 }>()
 

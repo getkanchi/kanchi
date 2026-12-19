@@ -1,7 +1,7 @@
 """The health monitor must not blame workers for an outage of Kanchi's own event consumer."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 from worker_health_monitor import WorkerHealthMonitor
 
@@ -35,7 +35,7 @@ def test_workers_get_one_timeout_to_be_heard_after_consumption_resumes():
 
     health._judge_after = datetime.now(UTC) - timedelta(seconds=1)
     health._check_worker_health()
-    monitor.mark_worker_offline.assert_called_once_with("w1")
+    monitor.mark_worker_offline.assert_called_once_with("w1", ANY)
     handler.handle_worker_lost.assert_called_once()
 
 
@@ -44,7 +44,7 @@ def test_silent_worker_is_marked_offline_while_consuming():
 
     health._check_worker_health()
 
-    monitor.mark_worker_offline.assert_called_once_with("w1")
+    monitor.mark_worker_offline.assert_called_once_with("w1", ANY)
 
 
 def test_silent_workers_are_not_marked_offline_while_the_receiver_waits_for_room():

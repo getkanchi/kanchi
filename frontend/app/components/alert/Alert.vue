@@ -31,48 +31,36 @@ const iconMap = {
   info: Info,
 }
 
-// Color schemes for each variant
+// A callout. Red only when something failed and needs a person (an error); every other kind is
+// a grey edge with a strong title, so a hint never competes with a failure (design rule 7).
 const variantClasses = computed(() => {
+  const neutral = {
+    container: 'shadow-ring',
+    icon: 'text-fg-subtle',
+    title: 'text-fg',
+    content: 'text-fg-muted',
+  }
+  const danger = {
+    container: 'bg-danger-bg shadow-[inset_0_0_0_1px_var(--danger-border)]',
+    icon: 'text-danger',
+    title: 'text-danger',
+    content: 'text-fg',
+  }
   const variants = {
-    success: {
-      container: 'bg-status-success-bg border-status-success-border',
-      icon: 'text-status-success',
-      title: 'text-status-success',
-      content: 'text-status-success',
-    },
-    warning: {
-      container: 'bg-status-warning-bg border-status-warning-border',
-      icon: 'text-status-warning',
-      title: 'text-status-warning',
-      content: 'text-status-warning',
-    },
-    error: {
-      container: 'bg-status-error-bg border-status-error-border',
-      icon: 'text-status-error',
-      title: 'text-status-error',
-      content: 'text-status-error',
-    },
-    destructive: {
-      container: 'bg-status-error-bg border-status-error-border',
-      icon: 'text-status-error',
-      title: 'text-status-error',
-      content: 'text-status-error',
-    },
-    info: {
-      container: 'bg-status-info-bg border-status-info-border',
-      icon: 'text-status-info',
-      title: 'text-status-info',
-      content: 'text-status-info',
-    },
+    success: neutral,
+    warning: { ...neutral, icon: 'text-fg' },
+    error: danger,
+    destructive: danger,
+    info: neutral,
   }
   return variants[props.variant]
 })
 
 const sizeClasses = computed(() => {
   const sizes = {
-    sm: 'p-2 text-xs',
-    default: 'p-3 text-sm',
-    lg: 'p-4 text-base',
+    sm: 'px-3 py-2 text-xs',
+    default: 'px-3.5 py-3 text-sm',
+    lg: 'px-4 py-3.5 text-sm',
   }
   return sizes[props.size]
 })
@@ -92,7 +80,7 @@ const IconComponent = computed(() => iconMap[props.variant])
 <template>
   <div
     :class="[
-      'border rounded-lg relative',
+      'relative rounded-xl',
       variantClasses.container,
       sizeClasses,
     ]"
@@ -100,14 +88,14 @@ const IconComponent = computed(() => iconMap[props.variant])
     <!-- Dismiss button -->
     <button
       v-if="dismissible"
-      class="absolute right-2 top-2 rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none focus:ring-2 focus:ring-primary/30 focus:ring-offset-2"
+      class="absolute right-2 top-2 rounded-sm text-fg-subtle transition-colors duration-fast hover:text-fg"
       @click="emit('dismiss')"
     >
       <XCircle :class="['w-3 h-3', variantClasses.icon]" />
       <span class="sr-only">Dismiss</span>
     </button>
 
-    <div class="flex items-start gap-2">
+    <div class="flex items-start gap-2.5">
       <!-- Icon -->
       <component
         :is="IconComponent"
@@ -125,7 +113,7 @@ const IconComponent = computed(() => iconMap[props.variant])
         <div
           v-if="title || $slots.title"
           :class="[
-            'font-medium mb-1',
+            'mb-0.5 font-semibold',
             variantClasses.title,
           ]"
         >

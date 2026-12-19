@@ -105,6 +105,11 @@ export const useEnvironmentStore = defineStore('environment', () => {
     try {
       await apiService.deleteEnvironment(id)
       environments.value = environments.value.filter(env => env.id !== id)
+      // A browser showing the deleted environment goes back to all of them.
+      if (activeEnvironment.value?.id === id) {
+        activeEnvironment.value = null
+        await sessionStore.setActiveEnvironment(null).catch(() => {})
+      }
     } catch (err: any) {
       error.value = err.response?.data?.detail || 'Failed to delete environment'
       console.error('Error deleting environment:', err)

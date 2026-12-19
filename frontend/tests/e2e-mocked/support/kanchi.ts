@@ -62,6 +62,143 @@ export function worker(hostname: string, overrides: Record<string, Json> = {}) {
     sw_sys: 'Linux',
     loadavg: [0.1, 0.2, 0.3],
     freq: 2,
+    queues: ['default'],
+    tasks_per_minute: 0,
+    online_since: null,
+    offline_since: null,
+    offline_reason: null,
+    heartbeat_interval_seconds: 2,
+    late_after_seconds: 15,
+    offline_after_seconds: 30,
+    heartbeat_late: overrides.status === 'offline' ? null : false,
+    ...overrides,
+  }
+}
+
+/** One row of GET /api/queues. `waiting` with no consumer is the server's "bad" verdict. */
+export function queue(name: string, depth: number, overrides: Record<string, Json> = {}) {
+  const consumers = (overrides.consumers as number | undefined) ?? 1
+  const bad = depth > 0 && consumers === 0
+  return {
+    name,
+    sources: ['worker'],
+    depth,
+    consumers,
+    consumers_from: 'workers',
+    workers: [],
+    by_priority: {},
+    measured_at: NOW,
+    attention: bad
+      ? { level: 'bad', label: 'No consumers', detail: `${depth} waiting, no worker consumes this queue.`, needs_attention: true }
+      : { level: depth ? 'ok' : 'quiet', label: depth ? 'Waiting' : 'Empty', detail: '', needs_attention: false },
+    ...overrides,
+  }
+}
+
+export function broker(overrides: Record<string, Json> = {}) {
+  return {
+    role: 'leader',
+    transport: 'redis',
+    available: true,
+    reason: null,
+    polled_at: NOW,
+    poll_interval_seconds: 10,
+    unacked_total: 0,
+    depth_meaning: 'The messages on Redis that no worker has taken yet, across every priority.',
+    ...overrides,
+  }
+}
+
+/** GET /api/queues/{name}: a row of the list with its depth history and task names. */
+export function queueDetail(row: Record<string, Json>, depths: Array<number | null> = [], taskNames: string[] = []) {
+  const end = Date.parse(NOW)
+  return {
+    ...row,
+    history: depths.map((depth, i) => ({ at: new Date(end - (depths.length - 1 - i) * 10_000).toISOString(), depth, unacked: 0, consumers: 0 })),
+    task_names: taskNames.map(name => ({ name, count: 3, last_seen: NOW })),
+    broker: broker(),
+  }
+}
+
+export function queues(rows: Json[] = []) {
+  return {
+    broker: broker(),
+    queues: rows,
+    untracked_queues: 0,
+  }
+}
+
+interface SeriesOptions {
+  values?: Array<number | null>
+  total?: number | null
+  history_days?: number
+  band?: Array<{ low: number, high: number, median: number } | null> | null
+  usual?: { low: number, high: number, median: number } | null
+}
+
+/**
+ * GET /api/tasks/overview for the 24h range (72 buckets of 20 minutes ending at NOW): nothing
+ * ran unless overridden. `band(low, high)` gives every bucket the same usual range. The 30d
+ * range has 30 day buckets, the last one NOW's date.
+ */
+export function overview(overrides: {
+  succeeded?: number[]
+  failed?: SeriesOptions
+  processed?: SeriesOptions
+  runtime_p95?: SeriesOptions
+  tasks?: Json[]
+  tasks_total?: number
+  range?: string
+} = {}) {
+  const days = overrides.range === '30d'
+  const n = days ? 30 : 72
+  const series = (options: SeriesOptions = {}) => ({
+    values: options.values ?? Array(n).fill(0),
+    total: options.total ?? 0,
+    history_days: options.history_days ?? 0,
+    band: options.band ?? null,
+    usual: options.usual ?? null,
+  })
+  return {
+    range: overrides.range ?? '24h',
+    start: days
+      ? new Date(Date.parse(NOW.slice(0, 10)) - 29 * 86_400_000).toISOString()
+      : new Date(Date.parse(NOW) - 71 * 20 * 60_000).toISOString(),
+    end: NOW,
+    bucket_minutes: days ? 1440 : 20,
+    timezone: 'UTC',
+    bucket_dates: days
+      ? Array.from({ length: n }, (_, i) => new Date(Date.parse(NOW.slice(0, 10)) - (29 - i) * 86_400_000).toISOString().slice(0, 10))
+      : null,
+    min_history_days: 3,
+    succeeded: overrides.succeeded ?? Array(n).fill(0),
+    failed: series(overrides.failed),
+    processed: series(overrides.processed),
+    runtime_p95: series({ values: Array(n).fill(null), total: null, ...overrides.runtime_p95 }),
+    tasks: overrides.tasks ?? [],
+    tasks_total: overrides.tasks_total ?? overrides.tasks?.length ?? 0,
+  }
+}
+
+export function band(low: number, high: number, median = (low + high) / 2) {
+  return Array(72).fill({ low, high, median })
+}
+
+/** One row of the overview's failing tasks. */
+export function failingTask(name: string, overrides: Record<string, Json> = {}) {
+  return {
+    task_name: name,
+    kind: 'failed',
+    count: 1,
+    unresolved: 1,
+    record: null,
+    first_at: NOW,
+    last_at: NOW,
+    latest_task_id: `${name}-latest`,
+    exception: 'ValueError(\'boom\')',
+    buckets: Array(72).fill(0),
+    unusual_since: null,
+    count_since: null,
     ...overrides,
   }
 }
@@ -77,11 +214,14 @@ export async function mockKanchi(page: Page, baseURL: string, overrides: Record<
     '/api/events/recent': emptyPage(),
     '/api/tasks/failed/recent': [],
     '/api/tasks/orphaned': [],
+    '/api/tasks/overview': overview(),
     '/api/workers': [],
+    '/api/queues': queues(),
     '/api/task-actions/config': { max_selection_size: 100 },
     '/api/task-actions': { data: [], max_selection_size: 100 },
     '/api/health': healthy({ last_event_at: null, workers_online: 0 }),
     '/api/logs/frontend': {},
+    '/api/action-configs': [],
     ...overrides,
   }))
   const counts = new Map<string, number>()

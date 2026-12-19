@@ -18,6 +18,8 @@ export interface UrlQueryState {
   startTime?: string | null
   endTime?: string | null
   environment?: string | null
+  /** The task list's open run. */
+  task?: string | null
 }
 
 export const useUrlQuerySync = () => {
@@ -40,6 +42,7 @@ export const useUrlQuerySync = () => {
       startTime: query.startTime as string | undefined,
       endTime: query.endTime as string | undefined,
       environment: query.environment as string | undefined,
+      task: query.task as string | undefined,
     }
   }
 
@@ -59,6 +62,7 @@ export const useUrlQuerySync = () => {
     if (state.startTime) query.startTime = state.startTime
     if (state.endTime) query.endTime = state.endTime
     if (state.environment) query.environment = state.environment
+    if (state.task) query.task = state.task
 
     return query
   }

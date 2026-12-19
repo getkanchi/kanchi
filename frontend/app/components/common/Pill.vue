@@ -15,15 +15,15 @@ export const pillVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-background-surface text-text-secondary border border-border',
-        shortcut: 'bg-background-surface text-text-secondary border border-border-subtle hover:bg-background-raised hover:border-border/80 transition-all duration-200 hover:scale-[1.02]',
-        accent: 'bg-background-surface text-text-primary border border-border-subtle shadow-sm',
-        subtle: 'bg-background-surface/60 text-text-muted border border-border',
+        default: 'bg-fill text-fg-muted',
+        shortcut: 'font-sans font-medium text-fg-subtle',
+        accent: 'bg-fill text-fg',
+        subtle: 'bg-fill text-fg-subtle',
       },
       size: {
-        sm: 'text-[12px] px-2 py-0.5 rounded-md max-w-16',
-        default: 'text-xs px-2 py-1 rounded-md',
-        lg: 'text-sm px-3 py-1.5 rounded-md',
+        sm: 'h-5 max-w-16 rounded-md px-1.5 text-2xs',
+        default: 'h-[22px] rounded-md px-2 text-xs',
+        lg: 'h-6 rounded-md px-2.5 text-xs',
       },
     },
     defaultVariants: {

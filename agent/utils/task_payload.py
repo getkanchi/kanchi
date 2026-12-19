@@ -36,7 +36,11 @@ marker itself for kwargs). A payload with any marker cannot be sent again withou
 Truncation is detected where Celery leaves a trace:
 
 1. a ``...`` element: Celery left out the rest of a container, or the container was nested
-   deeper than its depth limit (``[...]``, ``{...}``);
+   deeper than its depth limit (``[...]``, ``{...}``). In a mapping it becomes the entry
+   ``"..."`` (:data:`REST_KEY`) holding a marker, as it is an element of a list. Just before it
+   Celery may have written a key without its value (``'amount'``, ``'amount': ``), whose
+   value is then a marker, or part of a key (``'amou...'``), which the ``"..."`` entry stands
+   for. The entries before the cut are kept as they are, so a cut is always ``truncated``;
 2. the value just before a trailing ``...`` element, if its text ends with ``...``: the
    token Celery cut when it ran out of room (``'abc...'``, ``123...``,
    ``datetime.datetime(2024,...``);
@@ -65,6 +69,9 @@ TYPED_VALUE_TYPES = ("datetime", "date", "time", "uuid", "decimal", "bytes")
 
 REASON_TRUNCATED = "truncated"
 REASON_UNREADABLE = "unreadable"
+
+# The entry of a mapping Celery cut that stands for whatever followed the cut (Celery's "...").
+REST_KEY = "..."
 
 # Celery's argsrepr_maxsize and kwargsrepr_maxsize default to 1024 characters. A text this
 # long whose last value ends with "..." was probably cut there (rule 3 above).
@@ -199,7 +206,7 @@ def _decode(raw: Any, *, want: type) -> DecodedPayload:
         text = raw.strip()
         if not text:
             return DecodedPayload(empty, "empty", original)
-        value = _decode_text(text)
+        value = _decode_text(text, positional=want is list)
     else:
         value = encode_value(raw)
 
@@ -207,6 +214,9 @@ def _decode(raw: Any, *, want: type) -> DecodedPayload:
         value = list(value)
     elif want is dict and isinstance(value, dict) and not is_marker(value) and not is_typed(value):
         pass
+    elif want is dict and is_marker(value) and original is None:
+        # Keyword arguments stored as one marker: already what the branch below makes.
+        return DecodedPayload(value, "unreadable", None, tuple(find_issues(value)))
     else:
         # The whole text is not an argument list (or mapping): keep it, unread.
         text_form = original if original is not None else _safe_repr(raw)
@@ -224,13 +234,13 @@ def _decode(raw: Any, *, want: type) -> DecodedPayload:
     return DecodedPayload(value, status, original, issues)
 
 
-def _decode_text(text: str) -> Any:
+def _decode_text(text: str, *, positional: bool = False) -> Any:
     if text[0] in "[{" or text in ("true", "false", "null"):
         try:
             return encode_value(json.loads(text))
         except ValueError:
             pass
-    return _ReprReader(text).read()
+    return _ReprReader(text).read(positional=positional)
 
 
 def _safe_repr(value: Any) -> str:
@@ -254,7 +264,9 @@ def encode_value(value: Any) -> Any:
     if value is Ellipsis:
         return marker(REASON_TRUNCATED, "...")
     if isinstance(value, dict):
-        if is_marker(value) or is_typed(value):
+        if is_marker(value):
+            return _reread(value)
+        if is_typed(value):
             return dict(value)
         return {_json_key(key): encode_value(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -275,6 +287,25 @@ def encode_value(value: Any) -> Any:
         except UnicodeDecodeError:
             return marker(REASON_UNREADABLE, _safe_repr(value))
     return marker(REASON_UNREADABLE, _safe_repr(value))
+
+
+def _reread(node: dict[str, Any]) -> Any:
+    """A stored marker; one an earlier Kanchi made for a mapping Celery cut is read again.
+
+    Earlier versions kept such a mapping whole, as ``unreadable``. Read again from Celery's text
+    it keeps, it has its entries and says ``truncated``. Every other marker stays as it is.
+    """
+    original = node.get("original")
+    if (
+        marker_reason(node) == REASON_UNREADABLE
+        and isinstance(original, str)
+        and original.lstrip().startswith("{")
+        and "..." in original
+    ):
+        value = _ReprReader(original).read()
+        if not is_marker(value):
+            return value
+    return dict(node)
 
 
 def _json_key(key: Any) -> str:
@@ -352,9 +383,23 @@ class _ReprReader:
         self.text = text
         self.leaves: list[_Leaf] = []
 
-    def read(self) -> Any:
+    def read(self, *, positional: bool = False) -> Any:
         holder: list[Any] = [None]
-        holder[0] = self._read_fragment(self.text, holder, 0)
+        text = self.text.strip()
+        if positional and text.startswith("(") and "..." in text:
+            try:
+                tree = ast.parse(text, mode="eval")
+            except (SyntaxError, ValueError):
+                tree = None
+            if tree is not None and not isinstance(tree.body, ast.Tuple):
+                # Celery writes positional arguments as a tuple. "(['a...', ...])" is one it cut
+                # inside its first argument, so the comma that makes it a tuple never came.
+                items: list[Any] = [None]
+                items[0] = self._convert(tree.body, text, items, 0)
+                holder[0] = items
+                self._apply_truncation_rules()
+                return holder[0]
+        holder[0] = self._read_fragment(text, holder, 0)
         self._apply_truncation_rules()
         return holder[0]
 
@@ -398,13 +443,20 @@ class _ReprReader:
         if isinstance(node, ast.Set) and len(node.elts) == 1 and _is_ellipsis(node.elts[0]):
             # "{...}": a dict nested deeper than Celery's depth limit.
             return self._leaf(container, key, marker(REASON_TRUNCATED, segment), segment, "other")
+        if isinstance(node, ast.Set) and _is_ellipsis(node.elts[-1]):
+            # "{'amou...', ...}" or "{'amount', ...}": Python reads a set, but it is a mapping
+            # Celery cut in or just after its first key (or a set it cut).
+            return self._read_unparsed(segment, container, key)
         if isinstance(node, ast.Dict):
             return self._dict(node, source, segment, container, key)
         if isinstance(node, ast.Call):
             rebuilt = _rebuild_call(node)
             if rebuilt is not None:
                 return self._leaf(container, key, rebuilt, segment, "other")
-        return self._leaf(container, key, marker(REASON_UNREADABLE, segment), segment, "other")
+        # Text Python reads but Kanchi cannot rebuild; ending in "..." it is a token Celery cut
+        # ("-...", a negative number cut after its sign).
+        reason = REASON_TRUNCATED if _cut_token(segment) else REASON_UNREADABLE
+        return self._leaf(container, key, marker(reason, segment), segment, "other")
 
     def _constant(self, value: Any, segment: str, container: Any, key: Any) -> Any:
         if value is Ellipsis:
@@ -446,9 +498,11 @@ class _ReprReader:
         opener = text[:1]
         if opener in "([{":
             elements, closed = _split_elements(text)
-            if opener == "{" and elements and all(_split_key(e) is not None for e in elements):
-                return self._read_dict_elements(elements, closed)
-            if opener in "([":
+            if opener == "{":
+                mapping = self._read_dict_elements(elements, closed)
+                if mapping is not None:
+                    return mapping
+            else:
                 return self._read_list_elements(elements, closed)
         reason = REASON_TRUNCATED if _cut_token(text) else REASON_UNREADABLE
         return self._leaf(container, key, marker(reason, text), text, "other")
@@ -462,19 +516,39 @@ class _ReprReader:
             items[-1] = marker(REASON_TRUNCATED, elements[-1].strip())
         return items
 
-    def _read_dict_elements(self, elements: list[str], closed: bool) -> dict[str, Any]:
+    def _read_dict_elements(self, elements: list[str], closed: bool) -> dict[str, Any] | None:
+        """A mapping, entry by entry, cut or not (rule 1); None when the text is not one."""
+        parts = [element.strip() for element in elements]
+        # Celery's "..." ends the text it cut: everything after it is unknown.
+        cut = bool(parts) and parts[-1] == "..."
+        entries = parts[:-1] if cut else parts
         result: dict[str, Any] = {}
-        for element in elements:
-            key_text, value_text = _split_key(element) or ("", element)
-            try:
-                key_value = ast.literal_eval(key_text.strip())
-                dict_key = _json_key(key_value)
-            except (ValueError, SyntaxError, TypeError):
-                dict_key = key_text.strip()
+        for index, part in enumerate(entries):
+            at_cut = cut and index == len(entries) - 1
+            split = _split_key(part)
+            if split is None or not split[1].strip():
+                # A key without its value happens only where Celery stopped.
+                if not at_cut:
+                    return None
+                whole = _whole_key(split[0] if split else part)
+                if whole is not None:
+                    # The key was written whole and its value did not fit. Part of a key
+                    # ('amou...') is dropped: the "..." entry stands for it.
+                    result[whole] = self._leaf(
+                        result, whole, marker(REASON_TRUNCATED, ""), "", "other"
+                    )
+                continue
+            key_text, value_text = split
+            dict_key = _dict_key(key_text)
             result[dict_key] = None
             result[dict_key] = self._read_fragment(value_text, result, dict_key)
-        if not closed and result:
-            result[list(result)[-1]] = marker(REASON_TRUNCATED, elements[-1].strip())
+        if cut:
+            if REST_KEY in result:
+                return None
+            result[REST_KEY] = None
+            result[REST_KEY] = self._read_fragment("...", result, REST_KEY)
+        elif not closed and result:
+            result[list(result)[-1]] = marker(REASON_TRUNCATED, parts[-1])
         return result
 
     # -- truncation rules 2 and 3 (rule 1 is the ellipsis marker itself)
@@ -573,6 +647,27 @@ def _split_key(element: str) -> tuple[str, str] | None:
         if depth == 0 and char == ":":
             return element[:index], element[index + 1 :]
     return None
+
+
+def _dict_key(text: str) -> str:
+    """The JSON key for a key as Python wrote it; its text when it is not a literal."""
+    try:
+        return _json_key(ast.literal_eval(text.strip()))
+    except (ValueError, SyntaxError, TypeError):
+        return text.strip()
+
+
+def _whole_key(text: str) -> str | None:
+    """The JSON key for a key Celery wrote whole; None for part of one (``'amou...'``)."""
+    try:
+        value = ast.literal_eval(text.strip())
+    except (ValueError, SyntaxError, TypeError):
+        return None
+    if isinstance(value, str) and value.endswith("..."):
+        return None
+    if value is not None and not isinstance(value, (str, int, float, bool)):
+        return None
+    return _json_key(value)
 
 
 # Calls whose repr Kanchi can rebuild exactly, by the name as Celery's repr writes it.

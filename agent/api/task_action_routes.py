@@ -157,11 +157,12 @@ def create_router(app_state) -> APIRouter:
     def list_task_actions(
         limit: int = Query(default=20, ge=1, le=100),
         session: Session = Depends(get_db),
+        x_session_id: str | None = Header(None),
         active_env=Depends(get_active_env),
     ):
         service = build_service(session, active_env)
         return TaskActionListResponse(
-            data=service.list_actions(limit=limit),
+            data=service.list_actions(limit=limit, session_id=x_session_id),
             max_selection_size=config.task_action_max_selection,
         )
 
@@ -176,11 +177,12 @@ def create_router(app_state) -> APIRouter:
     def get_task_action(
         action_id: str,
         session: Session = Depends(get_db),
+        x_session_id: str | None = Header(None),
         active_env=Depends(get_active_env),
     ):
         service = build_service(session, active_env)
         try:
-            return service.get_action(action_id)
+            return service.get_action(action_id, session_id=x_session_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Task action not found") from exc
 

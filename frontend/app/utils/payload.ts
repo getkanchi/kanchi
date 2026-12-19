@@ -1,27 +1,5 @@
 export const PAYLOAD_PLACEHOLDER_KEY = '__kanchi_placeholder__'
 export const PAYLOAD_PLACEHOLDER_VALUE = 'celery_payload_truncated'
-export const DEFAULT_PLACEHOLDER_MESSAGE = 'Value truncated before reaching Kanchi.'
-
-/** Collections with more entries than this start collapsed in the value viewer. */
-export const COLLAPSE_COLLECTIONS_OVER = 10
-/** An expanded collection renders at most this many entries until asked for the rest. */
-export const RENDER_CHILDREN_LIMIT = 100
-
-export function containsTruncatedValue(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    return value.some(containsTruncatedValue)
-  }
-
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    if (record[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE) {
-      return true
-    }
-    return Object.values(record).some(containsTruncatedValue)
-  }
-
-  return false
-}
 
 /** A marker for a value Kanchi could not rebuild; it must be replaced before a rerun. */
 export function isPayloadPlaceholder(value: unknown): value is Record<string, unknown> {
@@ -30,39 +8,6 @@ export function isPayloadPlaceholder(value: unknown): value is Record<string, un
     && typeof value === 'object'
     && (value as Record<string, unknown>)[PAYLOAD_PLACEHOLDER_KEY] === PAYLOAD_PLACEHOLDER_VALUE,
   )
-}
-
-export function getPlaceholderMessage(value: unknown): string {
-  if (!isPayloadPlaceholder(value)) {
-    return DEFAULT_PLACEHOLDER_MESSAGE
-  }
-  const record = value as Record<string, unknown>
-  return typeof record.message === 'string' ? record.message : DEFAULT_PLACEHOLDER_MESSAGE
-}
-
-export function collectTruncationMessages(value: unknown): string[] {
-  const messages = new Set<string>()
-
-  function walk(node: unknown) {
-    if (Array.isArray(node)) {
-      node.forEach(walk)
-      return
-    }
-
-    if (node && typeof node === 'object') {
-      const record = node as Record<string, unknown>
-      if (isPayloadPlaceholder(record)) {
-        messages.add(getPlaceholderMessage(record))
-        return
-      }
-
-      Object.values(record).forEach(walk)
-    }
-  }
-
-  walk(value)
-
-  return Array.from(messages)
 }
 
 /**
@@ -87,10 +32,6 @@ export function isTypedValue(value: unknown): value is TypedValue {
     && '__value__' in record
 }
 
-export function typedValue(type: TypedValueType, text: string): TypedValue {
-  return { __type__: type, __value__: text }
-}
-
 /** An example of the text each typed value takes (Python's own formats). */
 export const TYPED_VALUE_EXAMPLES: Record<TypedValueType, string> = {
   datetime: '2024-01-02T03:04:05+00:00',
@@ -109,48 +50,20 @@ export function getPlaceholderReason(value: unknown): PlaceholderReason {
   return isPayloadPlaceholder(value) && value.reason === 'unreadable' ? 'unreadable' : 'truncated'
 }
 
+/**
+ * The entry of a dict Celery cut that stands for whatever followed the cut: Celery's `...`
+ * (agent/utils/task_payload.py, REST_KEY). The task never had an argument by this name.
+ */
+export const REST_KEY = '...'
+
+/** A dict's `...` entry: what followed Celery's cut, which Kanchi does not have. */
+export function isRestEntry(key: string | number | undefined, value: unknown): boolean {
+  return key === REST_KEY && isPayloadPlaceholder(value) && getPlaceholderReason(value) === 'truncated'
+}
+
 /** The text Celery reported for a value Kanchi could not rebuild, when it was kept. */
 export function getPlaceholderOriginal(value: unknown): string | null {
   return isPayloadPlaceholder(value) && typeof value.original === 'string' ? value.original : null
-}
-
-export const PLACEHOLDER_REASON_LABELS: Record<PlaceholderReason, string> = {
-  truncated: 'cut off by Celery',
-  unreadable: 'not readable',
-}
-
-/** Whether any placeholder in `value` has the given reason. */
-export function containsPlaceholderReason(value: unknown, reason: PlaceholderReason): boolean {
-  if (isPayloadPlaceholder(value)) return getPlaceholderReason(value) === reason
-  if (Array.isArray(value)) return value.some(item => containsPlaceholderReason(item, reason))
-  if (value && typeof value === 'object' && !isTypedValue(value)) {
-    return Object.values(value).some(item => containsPlaceholderReason(item, reason))
-  }
-  return false
-}
-
-const PYTHON_TYPED: Record<TypedValueType, (text: string) => string> = {
-  datetime: text => `datetime.datetime.fromisoformat(${JSON.stringify(text)})`,
-  date: text => `datetime.date.fromisoformat(${JSON.stringify(text)})`,
-  time: text => `datetime.time.fromisoformat(${JSON.stringify(text)})`,
-  uuid: text => `uuid.UUID(${JSON.stringify(text)})`,
-  decimal: text => `decimal.Decimal(${JSON.stringify(text)})`,
-  bytes: text => `${JSON.stringify(text)}.encode()`,
-}
-
-/** A Python expression for a payload value, for the copyable `send_task` snippet. */
-export function pythonLiteral(value: unknown): string {
-  if (value === null || value === undefined) return 'None'
-  if (typeof value === 'boolean') return value ? 'True' : 'False'
-  if (typeof value === 'string') return JSON.stringify(value)
-  if (typeof value === 'number') return String(value)
-  if (Array.isArray(value)) return `[${value.map(pythonLiteral).join(', ')}]`
-  if (isTypedValue(value)) return PYTHON_TYPED[value.__type__](String(value.__value__))
-  if (isPayloadPlaceholder(value)) return '...'
-  if (typeof value === 'object') {
-    return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${pythonLiteral(item)}`).join(', ')}}`
-  }
-  return JSON.stringify(value)
 }
 
 const LOOKS_LIKE: Record<TypedValueType, RegExp> = {
