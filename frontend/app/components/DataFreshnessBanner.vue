@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatClock } from '~/composables/useDateTimeFormatters'
 import { computed, watch } from 'vue'
-import { AlertTriangle, RefreshCw, WifiOff } from 'lucide-vue-next'
+import { CircleAlert, WifiOff } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import type { RequestErrorInfo } from '~/utils/requestError'
 
@@ -75,28 +75,28 @@ function retry() {
     :role="message.tone === 'error' ? 'alert' : 'status'"
     data-testid="freshness-banner"
     :data-kind="message.key"
-    class="mb-4 flex items-center gap-3 rounded-md border px-3 py-2 text-sm"
-    :class="message.tone === 'error'
-      ? 'border-status-error-border bg-status-error-bg text-status-error'
-      : 'border-status-warning-border bg-status-warning-bg text-status-warning'"
+    class="mb-4 flex items-center gap-2.5 rounded-xl py-1.5 pl-3.5 pr-1.5 text-sm text-fg shadow-ring"
   >
+    <!-- Red only when a request failed; a live connection that is reconnecting needs nobody. -->
     <WifiOff
       v-if="message.key === 'unreachable' || message.key === 'live-down'"
-      class="h-4 w-4 shrink-0"
+      class="size-4 shrink-0"
+      :class="message.tone === 'error' ? 'text-danger' : 'text-fg-subtle'"
       aria-hidden="true"
     />
-    <AlertTriangle
+    <CircleAlert
       v-else
-      class="h-4 w-4 shrink-0"
+      class="size-4 shrink-0"
+      :class="message.tone === 'error' ? 'text-danger' : 'text-fg-subtle'"
       aria-hidden="true"
     />
-    <span class="flex-1">{{ message.text }}</span>
+    <span class="min-w-0 flex-1 py-0.5">{{ message.text }}</span>
     <Button
-      variant="outline"
-      size="xs"
+      variant="ghost"
+      size="sm"
+      class="shrink-0"
       @click="retry"
     >
-      <RefreshCw class="h-3.5 w-3.5" />
       Retry now
     </Button>
   </div>
