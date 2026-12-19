@@ -210,8 +210,9 @@ function handleClearClick() {
   <div class="flex items-center ">
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
+        <!-- Quiet until a range is set; then filled, like a pressed status button. -->
         <Button
-          variant="default"
+          :variant="displayLabel ? 'default' : 'ghost'"
           class="justify-start text-left"
           @click="handleButtonClick"
         >
