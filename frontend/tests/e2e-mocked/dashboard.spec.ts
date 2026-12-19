@@ -105,7 +105,7 @@ test('the most unusual failing task opens the page, and the others follow with t
   await page.getByRole('button', { name: 'Rerun one sync.push' }).click()
   await expect(page).toHaveURL(/\/runs\?.*task=o-1/)
   await expect(page.getByTestId('task-run-panel').getByTestId('rerun-line')).toContainText(/by you, running\./)
-  expect(reruns).toEqual([{ action_type: 'rerun', task_ids: ['o-1'] }])
+  await expect.poll(() => reruns).toEqual([{ action_type: 'rerun', task_ids: ['o-1'] }])
 })
 
 test('without enough earlier days there is no band, but the named failure is red from when it began', async ({ page, baseURL }) => {
