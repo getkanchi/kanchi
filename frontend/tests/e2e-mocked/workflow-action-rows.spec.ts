@@ -76,3 +76,53 @@ test('one row is open at a time, and Esc closes it', async ({ page, baseURL }) =
   await expect(retry).toHaveCount(0)
   await expect(actions.first()).toContainText('Retry after 45 s')
 })
+
+test('the Slack action picks a saved webhook or adds one in place; Settings changes them', async ({ page, baseURL }) => {
+  const configs = [
+    { id: 'slack-1', name: '#ops', action_type: 'slack.notify', config: { webhook_url: 'https://hooks.slack.com/…ab9z', webhook_url_set: true } },
+  ]
+  const created: unknown[] = []
+  await page.route(`${baseURL}/api/**`, route => route.fulfill({ json: [] }))
+  await page.route('**/api/workflows/metadata', route => route.fulfill({ json: metadata }))
+  await page.route('**/api/action-configs**', async (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON()
+      created.push(body)
+      const config = { id: 'slack-2', ...body, config: { webhook_url: 'https://hooks.slack.com/…new1', webhook_url_set: true } }
+      configs.push(config)
+      return route.fulfill({ status: 201, json: config })
+    }
+    return route.fulfill({ json: configs })
+  })
+  await page.goto(`${baseURL}/workflows/new`)
+  await add(page, /^Slack notification/)
+  const slack = page.getByRole('group', { name: 'Slack notification' })
+  const webhook = slack.getByLabel('Slack webhook')
+
+  await expect(slack.getByRole('link', { name: 'Manage webhooks in Settings' })).toHaveAttribute('href', /\/settings\/workspace#slack$/)
+  await webhook.selectOption({ label: 'New webhook…' })
+  const form = slack.getByRole('form', { name: 'New Slack webhook' })
+  await expect(form.getByLabel('Name', { exact: true })).toBeFocused()
+  // Name and URL only; nothing opens over the page.
+  await expect(form.getByRole('textbox')).toHaveCount(2)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(form.getByRole('button', { name: 'Add webhook', exact: true })).toBeDisabled()
+
+  // Esc closes the new webhook's form, not the action's row.
+  await page.keyboard.press('Escape')
+  await expect(form).toHaveCount(0)
+  await expect(slack).toBeVisible()
+  await expect(webhook).toHaveValue('')
+
+  await webhook.selectOption({ label: 'New webhook…' })
+  await form.getByLabel('Name', { exact: true }).fill('#payments')
+  await form.getByLabel('Webhook URL').fill('https://hooks.slack.com/services/T/B/new1')
+  await form.getByRole('button', { name: 'Add webhook', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  expect(created).toEqual([{ name: '#payments', config: { webhook_url: 'https://hooks.slack.com/services/T/B/new1' }, action_type: 'slack.notify' }])
+  // Saving selects the new webhook for this action.
+  await expect(webhook).toHaveValue('slack-2')
+  await slack.getByLabel('Message').fill('{{task_name}} failed')
+  await slack.getByRole('button', { name: 'Add action', exact: true }).click()
+  await expect(page.getByTestId('workflow-action')).toHaveText([/Slack #payments/])
+})

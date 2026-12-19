@@ -15,7 +15,6 @@
       :configs="configsFor(param)"
       :trigger-type="triggerType"
       @update:model-value="setParam(param.name, $event)"
-      @manage="managedConfigType = param.config_type || null"
     />
 
     <details class="group">
@@ -52,7 +51,6 @@
           :configs="configsFor(param)"
           :trigger-type="triggerType"
           @update:model-value="setParam(param.name, $event)"
-          @manage="managedConfigType = param.config_type || null"
         />
       </div>
     </details>
@@ -99,14 +97,6 @@
         Cancel
       </Button>
     </div>
-
-    <WorkflowSlackConfigManager
-      v-if="managedConfigType === 'slack.notify'"
-      :open="true"
-      :enable-selection="true"
-      @close="managedConfigType = null"
-      @select="selectManagedConfig"
-    />
   </div>
 </template>
 
@@ -121,7 +111,6 @@ import { ChevronRight, Send } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Switch } from '~/components/ui/switch'
 import WorkflowActionParamField from '~/components/workflows/WorkflowActionParamField.vue'
-import WorkflowSlackConfigManager from '~/components/workflows/WorkflowSlackConfigManager.vue'
 import type { ActionConfig, ActionParamMetadata } from '~/types/workflow'
 import { useWorkflowsStore } from '~/stores/workflows'
 import { isParamMissing, withDefaults } from '~/components/workflows/actionParams'
@@ -159,7 +148,6 @@ watch(() => props.action, (action) => {
   if (toRaw(action) !== toRaw(localAction.value)) localAction.value = copy(action)
 })
 
-const managedConfigType = ref<string | null>(null)
 const testing = ref(false)
 const testResult = ref<{ ok: boolean, message: string } | null>(null)
 
@@ -180,12 +168,6 @@ function setParam(name: string, value: unknown) {
 function configsFor(param: ActionParamMetadata) {
   if (param.kind !== 'config') return []
   return workflowStore.actionConfigs.filter(config => config.action_type === param.config_type)
-}
-
-function selectManagedConfig(configId: string) {
-  const param = params.value.find(entry => entry.kind === 'config' && entry.config_type === managedConfigType.value)
-  managedConfigType.value = null
-  if (param && configId) setParam(param.name, configId)
 }
 
 async function sendTest() {

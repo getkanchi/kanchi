@@ -586,10 +586,7 @@ onMounted(async () => {
         <template #description>
           Workflows post to Slack through these webhooks.
         </template>
-        <WorkflowSlackConfigPanel
-          :active="true"
-          :enable-selection="false"
-        />
+        <WorkflowSlackConfigPanel />
       </SettingsSection>
 
       <SettingsSection
