@@ -163,6 +163,12 @@ def install_security_headers(app: FastAPI, *, connect_urls: Iterable[str] = ()) 
         if "content-security-policy" in headers:
             return response
 
+        # A 304 has no body and no content type: the browser keeps its cached page and
+        # updates that page's stored headers from this answer. The API's policy here
+        # would replace the page's own and block every script after a reload.
+        if response.status_code == 304:
+            return response
+
         if "text/html" not in headers.get("content-type", ""):
             headers["Content-Security-Policy"] = API_CSP
             return response

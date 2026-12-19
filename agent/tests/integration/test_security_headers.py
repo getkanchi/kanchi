@@ -71,6 +71,19 @@ def test_spa_loads_styles_and_fonts_only_from_kanchi(spa_client):
     assert re.search(r"font-src ([^;]*)", csp).group(1) == "'self' data:"
 
 
+def test_a_reload_answered_not_modified_keeps_the_pages_policy(spa_client):
+    # Browsers copy a 304's headers onto the cached page. The API's policy there would
+    # block every script of the page after a reload.
+    page = {"Accept": "text/html"}
+    for path in ("/ui/", "/ui/tasks/abc"):
+        first = spa_client.get(path, headers=page)
+        again = spa_client.get(path, headers={**page, "If-None-Match": first.headers["etag"]})
+
+        assert again.status_code == 304
+        assert "content-security-policy" not in again.headers
+        assert again.headers["x-content-type-options"] == "nosniff"
+
+
 def test_spa_connect_src_includes_configured_cross_origin_urls(make_client, tmp_path):
     ui = tmp_path / "ui2"
     ui.mkdir()
