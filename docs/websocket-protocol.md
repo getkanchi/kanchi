@@ -30,8 +30,9 @@ New clients should speak version 2.
 
 ## Connecting and authenticating (both versions)
 
-1. Open `ws(s)://<host><root path>/ws`. Browsers must connect from an allowed origin (the same
-   origin, or one listed in `ALLOWED_ORIGINS`); otherwise the handshake is refused.
+1. Open `ws(s)://<host><root path>/ws`. The server does not check the browser's `Origin`: a page
+   on another site can open the socket too. With authentication on (`AUTH_ENABLED`), such a page
+   still needs a token before it receives anything (step 3).
 2. If more than `MAX_WS_CLIENTS` clients are connected, the server accepts and immediately
    closes with code **1013**.
 3. If authentication is on (`AUTH_ENABLED`), the first message the client sends must be
