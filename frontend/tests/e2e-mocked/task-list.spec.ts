@@ -115,6 +115,12 @@ test('a failed run is resolved from its panel, and says who resolved it', async 
   await expect(panel.getByTestId('run-history')).toContainText(/Resolved by ops at \d\d:\d\d:\d\d\./)
   await expect(panel.getByRole('button', { name: 'Resolve' })).toHaveCount(0)
   expect(calls).toEqual(['POST'])
+
+  // Undo on the line takes the resolution back.
+  await panel.getByTestId('run-history').getByRole('button', { name: 'Undo' }).click()
+  await expect(panel.getByTestId('run-history')).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Resolve' })).toBeVisible()
+  expect(calls).toEqual(['POST', 'DELETE'])
 })
 
 test('a run that is one of many failures says so and folds its traceback; a lone one opens with it', async ({ page, baseURL }) => {

@@ -399,7 +399,13 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
           class="flex items-start gap-2"
         >
           <Check class="mt-0.5 size-4 shrink-0" />
-          <span>Resolved{{ shown.resolved_by ? ` by ${shown.resolved_by}` : '' }}<template v-if="shown.resolved_at"> at <span class="tabular-nums">{{ hms(shown.resolved_at) }}</span></template>.</span>
+          <span>Resolved{{ shown.resolved_by ? ` by ${shown.resolved_by}` : '' }}<template v-if="shown.resolved_at"> at <span class="tabular-nums">{{ hms(shown.resolved_at) }}</span></template>.
+            <button
+              type="button"
+              class="ml-0.5 whitespace-nowrap text-fg underline decoration-line underline-offset-[3px] disabled:opacity-50"
+              :disabled="resolution.busy.value"
+              @click="resolution.toggle(task)"
+            >Undo</button></span>
         </p>
       </div>
       <p
