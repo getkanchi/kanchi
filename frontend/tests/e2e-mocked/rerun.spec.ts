@@ -311,6 +311,21 @@ test('several selected runs: Rerun N counts them as they finish, and Kanchi says
   await expect(strip).toContainText('All 2 reruns succeeded')
 })
 
+test('a selection with one cut-off run says it is left out, in the singular', async ({ page, baseURL }) => {
+  const cut = { __kanchi_placeholder__: 'celery_payload_truncated', reason: 'truncated', original: '{\'id\': \'inv_9\', \'amo...' }
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': list(charge('t-1'), charge('t-2', { args: ['acct_1', [{ id: 'inv_8' }, cut]], kwargs: {} })),
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.negotiated()
+
+  await page.getByRole('checkbox', { name: 'Select visible tasks' }).click()
+  const bar = page.getByTestId('selection-bar')
+  await expect(bar).toContainText('1 has cut-off arguments and is left out of a rerun.')
+  await expect(bar.getByRole('button', { name: 'Rerun 1' })).toBeVisible()
+})
+
 test('several selected failures: Resolve N resolves them and runs nothing', async ({ page, baseURL }) => {
   const bodies: Array<{ action_type: string }> = []
   await mockKanchi(page, baseURL!, {

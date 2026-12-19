@@ -28,6 +28,13 @@ const leftOut = computed(() => props.selected.length - ready.value.length)
 const allCut = computed(() => props.selected.filter(needsInput).every(t => [...(t.args || []), ...Object.values(t.kwargs || {})].some(function cutIn(v: unknown): boolean {
   return isCut(v) || (Boolean(v) && typeof v === 'object' && Object.values(v as object).some(cutIn))
 })))
+const leftOutSentence = computed(() => {
+  const one = leftOut.value === 1
+  const why = allCut.value
+    ? (one ? 'has cut-off arguments' : 'have cut-off arguments')
+    : (one ? 'needs arguments filled in' : 'need arguments filled in')
+  return `${leftOut.value} ${why} and ${one ? 'is' : 'are'} left out of a rerun.`
+})
 const resolvable = computed(() => props.selected.filter(t => resolution.resolvable(t) && !resolution.view(t).resolved))
 const overLimit = computed(() => props.selectedCount > props.maxSelectionSize)
 const busy = computed(() => reruns.batch?.state === 'sending')
@@ -65,7 +72,7 @@ async function resolveAll() {
         v-else-if="leftOut"
         class="text-fg-subtle"
       >
-        {{ leftOut }} {{ allCut ? 'have cut-off arguments' : 'need arguments filled in' }} and {{ leftOut === 1 ? 'is' : 'are' }} left out of a rerun.
+        {{ leftOutSentence }}
       </p>
     </div>
 
