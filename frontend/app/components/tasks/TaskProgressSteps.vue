@@ -1,49 +1,30 @@
 <template>
-  <div
+  <ol
     v-if="stepItems.length"
-    class="space-y-2"
+    class="space-y-2.5"
   >
-    <div
+    <li
       v-for="item in stepItems"
       :key="item.step.key"
-      class="flex items-start gap-3"
+      class="flex items-start gap-3 text-sm"
+      :data-status="item.status"
     >
-      <div class="mt-0.5 flex h-4 w-4 items-center justify-center">
-        <Check
-          v-if="item.status === 'completed'"
-          class="h-4 w-4 text-status-success"
-        />
-        <div
-          v-else-if="item.status === 'active'"
-          class="relative h-2 w-2"
-        >
-          <div class="h-2 w-2 rounded-full bg-primary" />
-          <div
-            class="absolute inset-0 h-2 w-2 rounded-full bg-primary opacity-60 animate-ping motion-reduce:animate-none"
-          />
-        </div>
-        <div
-          v-else
-          class="h-2 w-2 rounded-full bg-border"
-        />
-      </div>
+      <!-- Still icons: a finished step is checked, the current one half drawn, the rest dashed. -->
+      <span class="mt-0.5 flex shrink-0"><StatusIcon :status="ICON[item.status]" /></span>
 
-      <div class="flex-1 min-w-0">
-        <p
-          class="text-sm font-medium"
-          :class="getTextColor(item.status)"
-        >
+      <div class="min-w-0 flex-1">
+        <p :class="item.status === 'pending' ? 'text-fg-muted' : 'text-fg'">
           {{ item.step.label }}
         </p>
         <p
           v-if="item.step.description"
-          class="text-xs text-text-muted"
+          class="text-fg-muted"
         >
           {{ item.step.description }}
         </p>
       </div>
 
-      <div class="text-[11px] font-mono text-text-muted whitespace-nowrap">
+      <p class="whitespace-nowrap tabular-nums text-fg-subtle">
         <template v-if="item.status === 'completed'">
           Done
         </template>
@@ -53,17 +34,20 @@
         <template v-else>
           Pending
         </template>
-      </div>
-    </div>
-  </div>
+      </p>
+    </li>
+  </ol>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check } from 'lucide-vue-next'
+import StatusIcon from '~/components/StatusIcon.vue'
+import type { TaskStatusKey } from '~/composables/useTaskStatus'
 import type { TaskProgressSnapshot, TaskProgressEvent } from '~/services/apiClient'
 
 type StepStatus = 'completed' | 'active' | 'pending'
+
+const ICON: Record<StepStatus, TaskStatusKey> = { completed: 'success', active: 'running', pending: 'pending' }
 
 const props = defineProps<{
   snapshot?: TaskProgressSnapshot | null
@@ -153,48 +137,4 @@ const stepItems = computed(() => {
     }
   })
 })
-
-const getTextColor = (status: string) => {
-  const textColor = 'text-text-muted'
-  if (status === 'completed') {
-    return 'text-text-primary'
-  } else if (status === 'active') {
-    return 'text-shimmer'
-  }
-  return textColor
-}
 </script>
-
-<style scoped>
-.text-shimmer {
-  display: inline-block;
-
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  -webkit-background-clip: text;
-
-  background-image: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.25) 0%,
-    rgba(255, 255, 255, 0.25) 40%,
-    rgba(255, 255, 255, 0.85) 50%,
-    rgba(255, 255, 255, 0.25) 60%,
-    rgba(255, 255, 255, 0.25) 100%
-  );
-  background-size: 300% 100%;
-  background-position: -150% 0;
-
-  animation: shimmer 3.2s linear reverse infinite;
-  will-change: background-position;
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: -150% 0;
-  }
-  100% {
-    background-position: 150% 0;
-  }
-}
-</style>
