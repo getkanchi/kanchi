@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { failingTask, mockKanchi, mockSocket, overview, taskEvent } from './support/kanchi'
+import { failingTask, mockKanchi, mockSocket, NOW, overview, taskEvent } from './support/kanchi'
 
 const page1 = (ids: string[]) => ({
   data: ids.map(id => taskEvent(id, { task_name: `jobs.${id}` })),
@@ -121,6 +121,38 @@ test('a failed run is resolved from its panel, and says who resolved it', async 
   await expect(panel.getByTestId('run-history')).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Resolve' })).toBeVisible()
   expect(calls).toEqual(['POST', 'DELETE'])
+})
+
+test('a task that reports progress shows it beside the list too', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockKanchi(page, baseURL!, {
+    '/api/events/recent': {
+      data: [
+        taskEvent('t-1', { task_name: 'imports.tasks.load_rows', event_type: 'task-started' }),
+        taskEvent('t-2', { task_name: 'mailer.tasks.notify', event_type: 'task-succeeded' }),
+      ],
+      pagination: { page: 0, limit: 10, total: 2, total_pages: 1, has_next: false, has_prev: false },
+    },
+    '/api/tasks/t-1/progress': {
+      task_id: 't-1',
+      latest: { task_id: 't-1', task_name: 't', progress: 40, timestamp: NOW, message: 'Importing rows', event_type: 'kanchi-task-progress' },
+      steps: [],
+      history: [],
+    },
+  })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.connected()
+
+  await page.getByRole('cell', { name: 'imports.tasks.load_rows', exact: true }).click()
+  const panel = page.getByTestId('task-run-panel')
+  await expect(panel.getByTestId('task-progress')).toContainText('40%')
+  await expect(panel.getByTestId('task-progress')).toContainText('Importing rows')
+
+  // A task that reports none shows no card.
+  await page.getByRole('cell', { name: 'mailer.tasks.notify', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'notify' })).toBeVisible()
+  await expect(panel.getByTestId('task-progress')).toHaveCount(0)
 })
 
 test('a run that is one of many failures says so and folds its traceback; a lone one opens with it', async ({ page, baseURL }) => {

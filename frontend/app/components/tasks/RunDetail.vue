@@ -3,7 +3,7 @@
  * One run, the same beside the task list and on its own page (the design's run panel, no tabs):
  * its state, task, time and worker, its ID; Rerun and Resolve with what happened already under
  * them; then in a developer's order its traceback (when it failed), its arguments, its attempts,
- * and what every run of the task shares. Kanchi shows what happened; whether to rerun is the
+ * its progress, and what every run of the task shares. Kanchi shows what happened; whether to rerun is the
  * developer's call (plans/run-page.md in the design repository).
  */
 import { computed, nextTick, ref, toRef, watch } from 'vue'
@@ -13,6 +13,7 @@ import { Button } from '~/components/ui/button'
 import TaskStatus from '~/components/TaskStatus.vue'
 import RunTraceback from '~/components/tasks/RunTraceback.vue'
 import RunArguments, { type RerunReview } from '~/components/tasks/RunArguments.vue'
+import RunProgress from '~/components/tasks/RunProgress.vue'
 import { taskListPath } from '~/components/shell/navigation'
 import { useCopy } from '~/composables/useCopy'
 import { formatRowTime, formatRuntime, formatShortTime, splitModule } from '~/utils/taskFormat'
@@ -519,8 +520,8 @@ const queue = computed(() => props.task.queue || props.task.routing_key || '')
           />
         </template>
 
-        <!-- Progress, on the run page, for a task that reports it -->
-        <slot name="after-timeline" />
+        <!-- Its progress, for a task that reports it -->
+        <RunProgress :task-id="task.task_id" />
 
         <!-- What every run of this task shares -->
         <div class="mb-2.5 mt-[22px] font-semibold text-fg">

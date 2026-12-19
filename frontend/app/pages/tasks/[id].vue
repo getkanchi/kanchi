@@ -24,46 +24,7 @@
         :events="allEvents"
         mode="page"
         @open="id => navigateTo(`/tasks/${id}`)"
-      >
-        <!-- Only for tasks that report progress; most never do. -->
-        <template
-          v-if="hasProgress"
-          #after-timeline
-        >
-          <section
-            aria-labelledby="run-progress"
-            data-testid="task-progress"
-          >
-            <div class="mb-2.5 mt-[22px] flex justify-between gap-3 font-semibold text-fg">
-              <h2 id="run-progress">
-                Progress
-              </h2>
-              <span class="font-normal tabular-nums text-fg-subtle">
-                <template v-if="currentProgress !== null">{{ Math.round(currentProgress) }}%</template>
-                <template v-else>No updates</template>
-              </span>
-            </div>
-            <div class="h-1.5 overflow-hidden rounded-full bg-fill">
-              <div
-                class="h-full rounded-full bg-fg-muted"
-                :style="{ width: `${currentProgress || 0}%` }"
-              />
-            </div>
-            <p
-              v-if="currentMessage || currentProgress === null"
-              class="mt-2 text-fg-muted"
-            >
-              {{ currentMessage || 'Awaiting first progress update' }}
-            </p>
-            <div
-              v-if="progressSnapshot?.steps?.length"
-              class="mt-4"
-            >
-              <TaskProgressSteps :snapshot="progressSnapshot" />
-            </div>
-          </section>
-        </template>
-      </RunDetail>
+      />
     </div>
 
     <!-- Loading: a quiet line, nothing pulses -->
@@ -113,7 +74,6 @@ import { ChevronLeft } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import RunDetail from '~/components/tasks/RunDetail.vue'
 import { taskListPath } from '~/components/shell/navigation'
-import TaskProgressSteps from '~/components/tasks/TaskProgressSteps.vue'
 import type { TaskEvent } from '~/services/apiClient'
 import DataFreshnessBanner from '~/components/DataFreshnessBanner.vue'
 import { describeRequestError, type RequestErrorInfo, type RequestErrorKind } from '~/utils/requestError'
@@ -132,15 +92,6 @@ const refreshError = ref<RequestErrorInfo | null>(null)
 const loadedAt = ref<Date | null>(null)
 
 const taskId = computed(() => route.params.id as string)
-const progressSnapshot = computed(() => tasksStore.getProgressSnapshot(taskId.value))
-const currentProgress = computed(() => progressSnapshot.value?.latest?.progress ?? null)
-const currentMessage = computed(() => progressSnapshot.value?.latest?.message ?? '')
-/** The task has sent progress or step events (most tasks never do). */
-const hasProgress = computed(() => {
-  const snapshot = progressSnapshot.value
-  return Boolean(snapshot && (snapshot.latest || snapshot.history?.length || snapshot.steps?.length))
-})
-
 function sortNewestFirst(events: TaskEvent[]) {
   return [...events].sort((a, b) => compareEvents(b, a))
 }
@@ -170,12 +121,7 @@ async function fetchTaskData(options: { quiet?: boolean } = {}) {
   try {
     if (!options.quiet) isLoading.value = true
 
-    const [events] = await Promise.all([
-      tasksStore.getTaskEvents(id),
-      tasksStore.getTaskProgress(id).catch(() => {
-        // No progress for most tasks; the section stays hidden.
-      }),
-    ])
+    const events = await tasksStore.getTaskEvents(id)
 
     if (!events || events.length === 0) {
       loadError.value = { kind: 'not-found', title: 'Task not found', detail: `Kanchi has no events for task ${id}.` }
