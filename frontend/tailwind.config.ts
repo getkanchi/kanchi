@@ -1,7 +1,6 @@
 /**
  * Tailwind reads every value from the design tokens in app/assets/css/tokens.css, so the CSS
- * variables stay the one place a value is set. The older colour names (background-*, text-*,
- * status-*, primary) point at the same tokens through app/assets/css/variables.css.
+ * variables stay the one place a value is set.
  */
 
 /**
@@ -120,59 +119,15 @@ export default {
         'accent': token('accent'),
         'highlight': token('bg-highlight'),
         'backdrop': token('bg-backdrop'),
-
-        // The names older components use (variables.css maps them to the tokens).
-        'background': {
-          'base': token('bg-base'),
-          'surface': token('bg-surface'),
-          'raised': token('bg-raised'),
-          'overlay': token('bg-overlay'),
-          'hover': token('bg-hover'),
-          'hover-subtle': token('bg-hover-subtle'),
-          'active': token('bg-active'),
-          'selected': token('bg-selected'),
-        },
-        'text': {
-          primary: token('text-primary'),
-          secondary: token('text-secondary'),
-          muted: token('text-muted'),
-          disabled: token('text-disabled'),
-        },
-        'card': {
-          base: token('bg-surface'),
-          border: token('border'),
-        },
-        'border': {
-          DEFAULT: token('border'),
-          highlight: token('highlight'),
-          subtle: token('border-subtle'),
-        },
-        'primary': {
-          DEFAULT: token('primary'),
-          hover: token('primary-hover'),
-          bg: token('primary-bg'),
-          border: token('primary-border'),
-        },
-        'status': Object.fromEntries(
-          ['success', 'error', 'warning', 'info', 'retry', 'neutral', 'special'].map(name => [name, {
-            DEFAULT: token(`status-${name}`),
-            bg: token(`status-${name}-bg`),
-            border: token(`status-${name}-border`),
-            hover: token(`status-${name}-hover`),
-          }]),
-        ),
       },
       // Focus is blue (the accent), whatever colour name a ring class uses.
       ringColor: {
         primary: token('accent'),
       },
       boxShadow: {
-        'ring': 'var(--shadow-ring)',
-        'raised': 'var(--shadow-raised)',
-        'overlay': 'var(--shadow-overlay)',
-        'glow-sm': 'var(--shadow-ring)',
-        'glow-md': 'var(--shadow-ring)',
-        'glow-lg': 'var(--shadow-ring)',
+        ring: 'var(--shadow-ring)',
+        raised: 'var(--shadow-raised)',
+        overlay: 'var(--shadow-overlay)',
       },
       transitionDuration: {
         fast: 'var(--duration-fast)',

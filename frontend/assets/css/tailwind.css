@@ -1,9 +1,8 @@
 /* Fonts, self-hosted: Inter with its optical-size axis, and JetBrains Mono. */
 @import '@fontsource-variable/inter/opsz.css';
 @import '@fontsource-variable/jetbrains-mono/index.css';
-/* Design tokens, then the older colour names that point at them. */
+/* Design tokens. */
 @import '~/assets/css/tokens.css';
-@import '~/assets/css/variables.css';
 
 @tailwind base;
 @tailwind components;
@@ -12,6 +11,11 @@
 @layer base {
   html {
     background: var(--bg-sunken);
+  }
+
+  ::selection {
+    background-color: var(--bg-highlight);
+    color: var(--fg-default);
   }
 
   /* Body text: Inter at 13/20, regular, with optical sizing. Figures stay proportional here:

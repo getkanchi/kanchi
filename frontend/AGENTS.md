@@ -169,4 +169,7 @@ writes them to its log file.
   next to `<script setup>` (see `components/common/Pill.vue`).
 - Tailwind 3 through `@nuxtjs/tailwindcss`; theme in `tailwind.config.ts`.
   The entry stylesheet is `assets/css/tailwind.css` (outside `app/`), which
-  imports the colour variables from `app/assets/css/variables.css`.
+  imports the design tokens from `app/assets/css/tokens.css`. Colours come
+  only from the token classes (`text-fg`, `bg-raised`, `border-line-subtle`,
+  `text-danger` ...); the old names (`text-text-*`, `bg-background-*`,
+  `status-*`, `primary`) are gone.

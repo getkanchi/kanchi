@@ -88,129 +88,6 @@ export const useTaskStatus = () => {
     return ['PENDING', 'RECEIVED', 'RUNNING', 'SUCCESS', 'FAILED', 'RETRY', 'REVOKED', 'ORPHANED']
   }
 
-  const getStatusColor = (status: string) => {
-    const statusLower = status.toLowerCase()
-
-    const colorMap: Record<string, { pill: string, dot: string, ring?: string }> = {
-      // Success states
-      success: {
-        pill: 'bg-status-success/10 border-status-success/20 text-status-success',
-        dot: 'bg-status-success',
-        ring: 'ring-status-success/40',
-      },
-      completed: {
-        pill: 'bg-status-success/10 border-status-success/20 text-status-success',
-        dot: 'bg-status-success',
-        ring: 'ring-status-success/40',
-      },
-
-      // Error states
-      error: {
-        pill: 'bg-status-error/10 border-status-error/20 text-status-error',
-        dot: 'bg-status-error',
-        ring: 'ring-status-error/40',
-      },
-      failed: {
-        pill: 'bg-status-error/10 border-status-error/20 text-status-error',
-        dot: 'bg-status-error',
-        ring: 'ring-status-error/40',
-      },
-      failure: {
-        pill: 'bg-status-error/10 border-status-error/20 text-status-error',
-        dot: 'bg-status-error',
-        ring: 'ring-status-error/40',
-      },
-
-      // Running states
-      running: {
-        pill: 'bg-status-info/10 border-status-info/20 text-status-info',
-        dot: 'bg-status-info',
-        ring: 'ring-status-info/40',
-      },
-      processing: {
-        pill: 'bg-status-info/10 border-status-info/20 text-status-info',
-        dot: 'bg-status-info',
-        ring: 'ring-status-info/40',
-      },
-      started: {
-        pill: 'bg-status-info/10 border-status-info/20 text-status-info',
-        dot: 'bg-status-info',
-        ring: 'ring-status-info/40',
-      },
-
-      // Pending states
-      pending: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-      waiting: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-
-      // Special states
-      received: {
-        pill: 'bg-status-special/10 border-status-special/20 text-status-special',
-        dot: 'bg-status-special',
-        ring: 'ring-status-special/40',
-      },
-
-      // Retry states
-      retry: {
-        pill: 'bg-status-retry/10 border-status-retry/20 text-status-retry',
-        dot: 'bg-status-retry',
-        ring: 'ring-status-retry/40',
-      },
-      retrying: {
-        pill: 'bg-status-retry/10 border-status-retry/20 text-status-retry',
-        dot: 'bg-status-retry',
-        ring: 'ring-status-retry/40',
-      },
-
-      // Neutral states
-      cancelled: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-      revoked: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-      ignored: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-      rejected: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-      orphaned: {
-        pill: 'bg-status-error/10 border-status-error/20 text-status-error',
-        dot: 'bg-status-error',
-        ring: 'ring-status-error/40',
-      },
-
-      // Default
-      unknown: {
-        pill: 'bg-status-neutral/10 border-status-neutral/20 text-status-neutral',
-        dot: 'bg-status-neutral',
-        ring: 'ring-status-neutral/40',
-      },
-    }
-
-    return colorMap[statusLower] || colorMap.unknown!
-  }
-
-  const isAnimatedStatus = (status: string): boolean => {
-    return ['running', 'processing', 'pending'].includes(status.toLowerCase())
-  }
-
   const getDotColorClass = (status: string): string => {
     // Being online is the normal state: grey. Only what needs a person is red.
     const colors: Record<string, string> = {
@@ -231,8 +108,6 @@ export const useTaskStatus = () => {
     getStatusVariant,
     formatStatus,
     getAllStatuses,
-    getStatusColor,
-    isAnimatedStatus,
     getDotColorClass,
   }
 }
