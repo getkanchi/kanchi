@@ -290,6 +290,79 @@ CASES = [
         "incomplete",
         [("$.k", T)],
     ),
+    # A mapping Celery cut keeps its entries, wherever the cut lands; "..." stands for the rest
+    (
+        "mapping cut in a value",
+        decode_kwargs,
+        "{'account': 'acc_8f2k...', ...}",
+        {"account": M(T, "'acc_8f2k...'"), "...": M(T, "...")},
+        "incomplete",
+        [("$.account", T), ("$....", T)],
+    ),
+    (
+        "mapping cut in a key",
+        decode_kwargs,
+        "{'account': 'acc_8f2k', 'amou...', ...}",
+        {"account": "acc_8f2k", "...": M(T, "...")},
+        "incomplete",
+        [("$....", T)],
+    ),
+    (
+        "mapping cut after a key",
+        decode_kwargs,
+        "{'account': 'acc_8f2k', 'amount', ...}",
+        {"account": "acc_8f2k", "amount": M(T, ""), "...": M(T, "...")},
+        "incomplete",
+        [("$.amount", T), ("$....", T)],
+    ),
+    (
+        "mapping cut before a value",
+        decode_kwargs,
+        "{'account': 'acc_8f2k', 'amount': , ...}",
+        {"account": "acc_8f2k", "amount": M(T, ""), "...": M(T, "...")},
+        "incomplete",
+        [("$.amount", T), ("$....", T)],
+    ),
+    (
+        "mapping cut in its first key",
+        decode_kwargs,
+        "{'acc...', ...}",
+        {"...": M(T, "...")},
+        "incomplete",
+        [("$....", T)],
+    ),
+    (
+        "nested mapping cut in its first key",
+        decode_args,
+        "(4900, {'curr...', ...})",
+        [4900, {"...": M(T, "...")}],
+        "incomplete",
+        [("$[1]....", T)],
+    ),
+    (
+        "first argument cut",
+        decode_args,
+        "(['aaaa...', ...])",
+        [[M(T, "'aaaa...'"), M(T, "...")]],
+        "incomplete",
+        [("$[0][0]", T), ("$[0][1]", T)],
+    ),
+    (
+        "negative number cut after its sign",
+        decode_kwargs,
+        "{'a': 1, 'n': -...}",
+        {"a": 1, "n": M(T, "-...")},
+        "incomplete",
+        [("$.n", T)],
+    ),
+    (
+        "a set Celery cut",
+        decode_args,
+        "({1, 2, ...},)",
+        [M(T, "{1, 2, ...}")],
+        "incomplete",
+        [("$[0]", T)],
+    ),
 ]
 
 
@@ -408,3 +481,74 @@ def test_task_event_keeps_arguments_it_cannot_parse():
     assert event.args[0] == {"__type__": "datetime", "__value__": "2024-01-02T00:00:00"}
     assert event.args[1]["original"] == "<Foo>"
     assert event.kwargs["original"] == "<redacted>"
+
+
+# Arguments Celery cuts at every length up to their whole repr: a mapping, and a tuple whose first
+# argument holds one.
+CUT_KWARGS = {
+    "account": "acc_8f2k",
+    "amount": -4900,
+    "currency": "EUR",
+    "timeout": 10.5,
+    "metadata": {"order": "o_1", "tags": ["a", "b"], "source_system": "web"},
+}
+CUT_ARGS = ({"currency": "EUR", "timeout": 10}, ["x", "yy", "zzz"], "acc_8f2k")
+
+
+def _fits(decoded, original):
+    """``decoded`` holds what was sent, with markers where Celery cut it."""
+    if is_marker(decoded):
+        return True
+    if isinstance(original, dict):
+        return isinstance(decoded, dict) and all(
+            (key == "..." and is_marker(value)) or (key in original and _fits(value, original[key]))
+            for key, value in decoded.items()
+        )
+    if isinstance(original, (list, tuple)):
+        return isinstance(decoded, list) and all(
+            is_marker(value) if index >= len(original) else _fits(value, original[index])
+            for index, value in enumerate(decoded)
+        )
+    if isinstance(decoded, str) and isinstance(original, str) and decoded.endswith("..."):
+        # The last value, cut with nothing left out after it: rule 3 needs a long text.
+        return original.startswith(decoded[:-3])
+    return decoded == original
+
+
+@pytest.mark.parametrize(
+    ("value", "decoder"),
+    [(CUT_KWARGS, decode_kwargs), (CUT_ARGS, decode_args)],
+    ids=["kwargs", "args"],
+)
+def test_every_cut_celery_makes_is_a_cut(value, decoder):
+    whole = saferepr(value)
+    for limit in range(1, len(whole) + 1):
+        text = saferepr(value, limit)
+        decoded = decoder(text)
+
+        assert [issue.reason for issue in decoded.issues if issue.reason != T] == [], text
+        assert decoded.status in ("complete", "incomplete"), text
+        assert _fits(decoded.value, value), (text, decoded.value)
+
+
+def test_a_mapping_an_earlier_version_kept_as_unreadable_is_read_again_as_cut():
+    stored = {
+        "__kanchi_placeholder__": "celery_payload_truncated",
+        "reason": U,
+        "message": "Kanchi could not read these keyword arguments.",
+        "original": "{'account': 'acc_8f2k', 'amou...', ...}",
+    }
+
+    decoded = decode_kwargs(stored)
+
+    assert matches(decoded.value, {"account": "acc_8f2k", "...": M(T, "...")})
+    assert [(issue.path, issue.reason) for issue in decoded.issues] == [("$....", T)]
+
+
+def test_keyword_arguments_stored_as_one_marker_are_read_back_as_they_are():
+    stored = decode_kwargs("<redacted>").value
+
+    decoded = decode_kwargs(stored)
+
+    assert decoded.value == stored
+    assert decoded.status == "unreadable"
