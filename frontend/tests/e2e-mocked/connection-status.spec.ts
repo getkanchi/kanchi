@@ -7,7 +7,7 @@ test('with the socket down the page never shows a green Live', async ({ page, ba
   await page.goto(`${baseURL}/runs`)
   await socket.connected()
   await expect(page.getByTestId('live-toggle')).toHaveAttribute('data-state', 'live')
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'ok')
+  await expect(page.getByTestId('connection-status')).toHaveCount(0)
 
   socket.accept(false)
   await socket.closeAll()

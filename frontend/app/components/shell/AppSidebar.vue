@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * The sidebar from 1024 px: the mark with the environment, search (the command palette),
- * the pages, and the live line at the bottom. 228 px wide, on the sunken background beside
- * the page's panel.
+ * the pages, and at the bottom the theme and the account, with a connection line beside them
+ * only when the connection needs a look. 228 px wide, on the sunken background beside the
+ * page's panel.
  */
 import EnvironmentSwitcher from '~/components/EnvironmentSwitcher.vue'
 import UserControls from '~/components/UserControls.vue'
@@ -59,10 +60,10 @@ const stranded = computed(() => queuesStore.stranded.length)
     </NuxtLink>
 
     <div class="mt-auto flex items-center gap-0.5 pt-2">
-      <ConnectionStatus class="mr-auto" />
+      <ConnectionStatus class="min-w-0" />
       <button
         type="button"
-        class="inline-flex size-control-md flex-none items-center justify-center rounded-lg text-fg-muted transition-colors duration-fast hover:bg-hover hover:text-fg"
+        class="ml-auto inline-flex size-control-md flex-none items-center justify-center rounded-lg text-fg-muted transition-colors duration-fast hover:bg-hover hover:text-fg"
         :aria-label="`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`"
         @click="toggleTheme"
       >

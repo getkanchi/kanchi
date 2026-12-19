@@ -17,7 +17,8 @@ export default defineNuxtConfig({
   // Only .vue files are components. The index.ts barrels next to the shadcn
   // components would otherwise register a second component under the same name.
   components: [{ path: '~/components', extensions: ['.vue'] }],
-  devtools: { enabled: true },
+  // Off: the floating button sat over the sidebar's foot in every dev and sandbox run.
+  devtools: { enabled: false },
   app: {
     baseURL,
     head: {

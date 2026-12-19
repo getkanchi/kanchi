@@ -25,7 +25,8 @@ test('before the first answer the dashboard shows loading, not zero', async ({ p
   await expect(page.getByTestId('dashboard-headline')).toHaveCount(0)
   await expect(page.getByText('No results.')).toHaveCount(0)
   await expect(page.getByText('No task events recorded yet.')).toHaveCount(0)
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'checking')
+  // The first check before anything answered is not worth a line.
+  await expect(page.getByTestId('connection-status')).toHaveCount(0)
 
   // The task list says the same while its first answer is outstanding.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' }).click()
@@ -79,7 +80,8 @@ test('a rejected request is told apart from an unreachable backend', async ({ pa
   const banner = page.getByTestId('freshness-banner')
   await expect(banner).toHaveAttribute('data-kind', 'rejected')
   await expect(banner).toContainText('rejected the request')
-  await expect(page.getByTestId('connection-status')).not.toHaveAttribute('data-status', 'kanchi-unreachable')
+  // Kanchi answered, so the connection is fine and says nothing.
+  await expect(page.locator('[data-testid=connection-status][data-status=kanchi-unreachable]')).toHaveCount(0)
 })
 
 test('with only the live connection down the page says live updates are down, and since when', async ({ page, baseURL }) => {

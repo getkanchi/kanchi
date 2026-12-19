@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The compact bar below 1024 px: the mark with the environment, the pages (icons, with their
- * names from 640 px), and on the right the live line, search and the account.
+ * names from 640 px), and on the right search and the account, after a connection line when the
+ * connection needs a look.
  */
 import EnvironmentSwitcher from '~/components/EnvironmentSwitcher.vue'
 import UserControls from '~/components/UserControls.vue'

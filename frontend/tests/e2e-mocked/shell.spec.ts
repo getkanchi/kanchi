@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { healthy, mockKanchi, mockSocket } from './support/kanchi'
 
-test('from 1024 px the sidebar holds the pages, search and the live line', async ({ page, baseURL }) => {
+test('from 1024 px the sidebar holds the pages and search; live says nothing', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await mockKanchi(page, baseURL!, { '/api/health': healthy(), '/api/workflows': [], '/api/registry/tasks': [], '/api/registry/tags': [] })
   const socket = await mockSocket(page)
@@ -28,8 +28,9 @@ test('from 1024 px the sidebar holds the pages, search and the live line', async
   await expect(page).toHaveURL(/\/tasks$/)
   await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page')
 
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'ok')
-  await expect(page.getByTestId('connection-status')).toContainText('Live')
+  // Live is the normal state: no line for it.
+  await expect(page.getByTestId('connection-status')).toHaveCount(0)
+  await expect(nav.getByRole('button', { name: /^Switch to/ })).toBeVisible()
 })
 
 test('below 1024 px a compact bar replaces the sidebar and fits a phone', async ({ page, baseURL }) => {
@@ -39,14 +40,12 @@ test('below 1024 px a compact bar replaces the sidebar and fits a phone', async 
   await page.goto(`${baseURL}/`)
   await socket.connected()
 
-  // One live line on the page, in the bar.
-  await expect(page.getByTestId('connection-status')).toHaveCount(1)
+  // Live: no connection line in the bar either.
+  await expect(page.getByTestId('connection-status')).toHaveCount(0)
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('link', { name: 'Tasks' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
-  // Six pages and the live mark fit; the mark keeps its words for a screen reader.
   await expect(nav.getByRole('link')).toHaveCount(6)
-  await expect(page.getByTestId('connection-status')).toHaveAttribute('aria-label', /^Connection: Live/)
   const header = await page.locator('header').first().evaluate(el => el.scrollWidth - el.clientWidth)
   expect(header).toBe(0)
 })
