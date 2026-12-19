@@ -18,26 +18,26 @@
     <PopoverContent
       align="end"
       :collision-padding="16"
-      class="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--reka-popover-content-available-height)] overflow-y-auto border-border bg-background-surface text-text-primary"
+      class="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--reka-popover-content-available-height)] overflow-y-auto"
     >
       <form
         class="space-y-4"
         @submit.prevent="applyFilter"
       >
         <!-- Reka names the popover by its trigger, Add filter. -->
-        <p class="text-sm font-medium">
+        <p class="text-sm font-medium text-fg">
           {{ editingIndex === null ? 'Add filter' : 'Edit filter' }}
         </p>
         <div class="grid grid-cols-2 gap-3">
-          <div class="space-y-1.5">
+          <div>
             <label
               :for="id + '-field'"
-              class="text-xs text-text-secondary"
+              :class="LABEL"
             >Field</label>
             <Select
               :id="id + '-field'"
               :model-value="field"
-              class="h-10 w-full"
+              class="w-full"
               @update:model-value="changeField"
             >
               <option
@@ -49,15 +49,15 @@
               </option>
             </Select>
           </div>
-          <div class="space-y-1.5">
+          <div>
             <label
               :for="id + '-operator'"
-              class="text-xs text-text-secondary"
+              :class="LABEL"
             >Condition</label>
             <Select
               :id="id + '-operator'"
               v-model="operator"
-              class="h-10 w-full"
+              class="w-full"
             >
               <option
                 v-for="item in operators"
@@ -70,47 +70,36 @@
           </div>
         </div>
 
-        <fieldset
-          v-if="field === 'state' && isMultiple"
-          class="space-y-2"
-        >
-          <legend class="text-xs text-text-secondary">
+        <fieldset v-if="field === 'state' && isMultiple">
+          <legend :class="LABEL">
             States
           </legend>
-          <div class="grid grid-cols-2 gap-1">
+          <div class="-mx-2 grid grid-cols-2">
             <label
               v-for="state in states"
               :key="state"
-              class="flex min-h-10 cursor-pointer items-center gap-2 rounded-md px-2 hover:bg-background-hover"
+              class="flex h-control-md cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-hover"
             >
-              <input
-                v-model="selectedStates"
-                type="checkbox"
-                :value="state"
-                class="h-4 w-4 accent-primary"
-              >
-              <Badge
-                :variant="getStatusVariant(state)"
-                class="normal-case"
-              >{{ formatStatus(state) }}</Badge>
+              <Checkbox
+                :checked="selectedStates.includes(state)"
+                @update:checked="toggleState(state, $event === true)"
+              />
+              <TaskStatus :status="state" />
             </label>
           </div>
-          <p class="text-xs text-text-muted">
+          <p class="mt-1.5 text-xs text-fg-subtle">
             Choose one or more states, then apply.
           </p>
         </fieldset>
-        <div
-          v-else-if="field === 'state'"
-          class="space-y-1.5"
-        >
+        <div v-else-if="field === 'state'">
           <label
             :for="id + '-state'"
-            class="text-xs text-text-secondary"
+            :class="LABEL"
           >State</label>
           <Select
             :id="id + '-state'"
             :model-value="selectedStates[0] || ''"
-            class="h-10 w-full"
+            class="w-full"
             @update:model-value="selectedStates = [String($event)]"
           >
             <option
@@ -127,21 +116,11 @@
               {{ formatStatus(state) }}
             </option>
           </Select>
-          <Badge
-            v-if="selectedStates[0]"
-            :variant="getStatusVariant(selectedStates[0])"
-            class="normal-case"
-          >
-            {{ formatStatus(selectedStates[0]) }}
-          </Badge>
         </div>
-        <div
-          v-else
-          class="space-y-1.5"
-        >
+        <div v-else>
           <label
             :for="id + '-value'"
-            class="text-xs text-text-secondary"
+            :class="LABEL"
           >{{ isMultiple ? 'Values' : 'Value' }}</label>
           <Input
             :id="id + '-value'"
@@ -149,11 +128,10 @@
             :placeholder="valuePlaceholder"
             :aria-describedby="valueError ? id + '-hint ' + id + '-error' : id + '-hint'"
             :aria-invalid="Boolean(valueError)"
-            class="h-10"
           />
           <p
             :id="id + '-hint'"
-            class="text-xs text-text-muted"
+            class="mt-1 text-xs text-fg-subtle"
           >
             {{ isMultiple ? 'Separate values with commas.' : operatorLabels[operator].description }}
           </p>
@@ -161,24 +139,22 @@
             v-if="valueError"
             :id="id + '-error'"
             role="alert"
-            class="text-xs text-status-error"
+            class="mt-1 text-xs text-danger"
           >
             {{ valueError }}
           </p>
         </div>
 
-        <div class="flex justify-end gap-2 border-t border-border pt-3">
+        <div class="flex justify-end gap-2">
           <Button
             type="button"
             variant="ghost"
-            class="h-10"
             @click="editorOpen = false"
           >
             Cancel
           </Button>
           <Button
             type="submit"
-            class="h-10"
             :disabled="!canApply"
           >
             Apply filter
@@ -193,7 +169,7 @@
 import { computed, ref, useId } from 'vue'
 import { ListFilter } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
-import { Badge } from '~/components/ui/badge'
+import { Checkbox } from '~/components/ui/checkbox'
 import { Input } from '~/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover'
 import { Select } from '~/components/common'
@@ -202,7 +178,8 @@ import type { ParsedFilter, FilterField, FilterOperator } from '~/composables/us
 const props = defineProps<{ filters: ParsedFilter[] }>()
 const emit = defineEmits<{ 'update:filters': [filters: ParsedFilter[]] }>()
 const { filterFields, operatorLabels, getOperatorsForField, serializeFilter } = useFilterParser()
-const { getAllStatuses, formatStatus, getStatusVariant } = useTaskStatus()
+const { getAllStatuses, formatStatus } = useTaskStatus()
+const LABEL = 'mb-1.5 block text-sm text-fg'
 const id = useId()
 const editorOpen = ref(false)
 /** The filter being edited (its place in `filters`); null while adding one. */
@@ -227,6 +204,12 @@ const valueError = computed(() => {
 })
 const canApply = computed(() => !valueError.value && values.value.length > 0 && values.value.every(value => value.trim()))
 const valuePlaceholder = computed(() => ({ worker: 'e.g. worker-prod', task: 'e.g. process_payment', queue: 'e.g. celery', id: 'Task ID', state: '' })[field.value])
+
+function toggleState(state: string, on: boolean) {
+  selectedStates.value = on
+    ? states.filter(item => item === state || selectedStates.value.includes(item))
+    : selectedStates.value.filter(item => item !== state)
+}
 
 function changeField(value: string | number) {
   field.value = value as FilterField
