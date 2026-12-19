@@ -3,7 +3,7 @@
  * Changing a workflow: the editor, plus "Try it on an event", which checks the saved workflow's
  * conditions against an event (its latest run's, when it has one) without recording a run.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ChevronLeft } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
 import { Textarea } from '~/components/ui/textarea'
@@ -144,6 +144,11 @@ async function runTry() {
     trying.value = false
   }
 }
+
+// Back while the try-out is open asks about unsaved changes: that question replaces it.
+watch(leaveGuard.asking, (asking) => {
+  if (asking) tryOpen.value = false
+})
 
 const tryWords = computed(() => {
   const result = tryResult.value

@@ -155,9 +155,19 @@ watch(open, (isOpen) => {
   void loadTypes()
 })
 
+/**
+ * A dialog, sheet or alert covers the page: the palette does not open over it. Menus and
+ * popovers do not count; they close when the palette takes the focus.
+ */
+function overlayOpen() {
+  return [...document.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')]
+    .some(element => !element.closest('[data-reka-popper-content-wrapper]'))
+}
+
 function handleKeydown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
+    if (!open.value && overlayOpen()) return
     open.value = !open.value
     return
   }

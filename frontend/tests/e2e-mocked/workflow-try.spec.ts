@@ -67,3 +67,32 @@ test('a change not saved yet is named in the try-out, and Save sends it', async 
     conditions: [{ field: 'exception_type', operator: 'contains', value: 'Operational' }],
   })
 })
+
+test('nothing opens over the try-out: ⌘K waits, and Back asks in its place', async ({ page, baseURL }) => {
+  await page.route(`${baseURL}/api/**`, route => route.fulfill({ json: [] }))
+  await page.route('**/api/workflows/metadata', route => route.fulfill({ json: metadata }))
+  await page.route('**/api/workflows/wf', route => route.fulfill({ json: workflow }))
+  await page.goto(`${baseURL}/workflows/wf`)
+  await page.getByRole('link', { name: 'Edit', exact: true }).click()
+  await expect(page).toHaveURL(/\/workflows\/wf\/edit$/)
+  await page.getByLabel('Name', { exact: true }).fill('Retry the accounting sync twice')
+
+  await page.getByRole('button', { name: 'Try it on an event', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Try it on an event' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.getByTestId('command-palette')).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+
+  // Back with an unsaved change: the question about it takes the try-out's place.
+  await page.goBack()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('will be lost')
+  await expect(dialog).toHaveCount(0)
+  await ask.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(page).toHaveURL(/\/workflows\/wf\/edit$/)
+
+  // With nothing over the page, ⌘K opens the palette as usual.
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.getByTestId('command-palette')).toBeVisible()
+})
