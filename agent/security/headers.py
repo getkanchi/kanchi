@@ -78,7 +78,6 @@ def spa_csp(script_hashes: list[str], extra_connect: list[str]) -> str:
     - style-src 'unsafe-inline': the UI libraries set inline style attributes and inject
       <style> elements at run time (see the security section of README.md). Styles cannot
       run script, and frame-ancestors, base-uri and form-action stay locked down.
-    - fonts.googleapis.com / fonts.gstatic.com: the navbar imports a Google font.
     - img-src https: sign-in avatars come from the OAuth provider's image hosts.
     - connect-src: same-origin API, the WebSocket on this host (named explicitly because
       older browsers do not let 'self' match ws: and wss:), and any API or WebSocket URL
@@ -89,8 +88,8 @@ def spa_csp(script_hashes: list[str], extra_connect: list[str]) -> str:
         [
             "default-src 'self'",
             f"script-src 'self' {' '.join(script_hashes)}".strip(),
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "font-src 'self' data: https://fonts.gstatic.com",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self' data:",
             "img-src 'self' data: https:",
             f"connect-src {connect}",
             "object-src 'none'",

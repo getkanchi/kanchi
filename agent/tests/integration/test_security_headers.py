@@ -63,6 +63,14 @@ def test_spa_policy_allows_exactly_its_inline_scripts(spa_client):
     assert "ws://testserver" in csp
 
 
+def test_spa_loads_styles_and_fonts_only_from_kanchi(spa_client):
+    # The UI ships its own fonts; no third-party style or font host is allowed.
+    csp = spa_client.get("/ui/").headers["content-security-policy"]
+
+    assert re.search(r"style-src ([^;]*)", csp).group(1) == "'self' 'unsafe-inline'"
+    assert re.search(r"font-src ([^;]*)", csp).group(1) == "'self' data:"
+
+
 def test_spa_connect_src_includes_configured_cross_origin_urls(make_client, tmp_path):
     ui = tmp_path / "ui2"
     ui.mkdir()
