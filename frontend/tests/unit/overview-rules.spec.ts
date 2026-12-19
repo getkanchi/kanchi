@@ -127,7 +127,7 @@ describe('judgedRow', () => {
     range: '6h',
     start: '2026-12-16T08:00:00Z',
     tasks: [
-      task({ task_name: 'billing.invoices', unusual_since: '2026-12-16T13:10:00Z' }),
+      task({ task_name: 'billing.invoices', count: 11, unusual_since: '2026-12-16T13:10:00Z', count_since: 4 }),
       task({ task_name: 'mail.receipts', record: 9 }),
       task({ task_name: 'jobs.cleanup', unresolved: 0 }),
     ],
@@ -136,21 +136,21 @@ describe('judgedRow', () => {
   it('takes the state and the since from the judged range, whatever the shown range counted', () => {
     // A month counts more and has no record: on its own it would be unusual since it began.
     const month = (name: string) => task({ task_name: name, count: 300, record: null, first_at: '2026-12-01T09:00:00Z', unusual_since: '2026-12-01T09:00:00Z' })
-    expect(judgedRow(month('billing.invoices'), judged)).toEqual({ state: 'unusual', since: '2026-12-16T13:10:00Z' })
-    expect(judgedRow(month('mail.receipts'), judged)).toEqual({ state: 'usual', since: null })
-    expect(judgedRow(month('jobs.cleanup'), judged)).toEqual({ state: 'resolved', since: null })
+    expect(judgedRow(month('billing.invoices'), judged)).toEqual({ state: 'unusual', since: '2026-12-16T13:10:00Z', sinceCount: 4 })
+    expect(judgedRow(month('mail.receipts'), judged)).toEqual({ state: 'usual', since: null, sinceCount: null })
+    expect(judgedRow(month('jobs.cleanup'), judged)).toEqual({ state: 'resolved', since: null, sinceCount: null })
   })
 
   it('falls back to when it began, as the headline does', () => {
     const plain = overview({ tasks: [task({ task_name: 'jobs.a', first_at: '2026-12-16T12:00:00Z', unusual_since: null })] })
-    expect(judgedRow(task({ task_name: 'jobs.a' }), plain)).toEqual({ state: 'unusual', since: '2026-12-16T12:00:00Z' })
+    expect(judgedRow(task({ task_name: 'jobs.a' }), plain)).toEqual({ state: 'unusual', since: '2026-12-16T12:00:00Z', sinceCount: 5 })
   })
 
   it('keeps a task that did not fail in the judged range grey: earlier, or resolved', () => {
-    expect(judgedRow(task({ task_name: 'reports.quarterly', record: null }), judged)).toEqual({ state: 'earlier', since: null })
-    expect(judgedRow(task({ task_name: 'reports.quarterly', unresolved: 0 }), judged)).toEqual({ state: 'resolved', since: null })
+    expect(judgedRow(task({ task_name: 'reports.quarterly', record: null }), judged)).toEqual({ state: 'earlier', since: null, sinceCount: null })
+    expect(judgedRow(task({ task_name: 'reports.quarterly', unresolved: 0 }), judged)).toEqual({ state: 'resolved', since: null, sinceCount: null })
     // An orphaned run is another row than a failure of the same task.
-    expect(judgedRow(task({ task_name: 'mail.receipts', kind: 'orphaned' }), judged)).toEqual({ state: 'earlier', since: null })
+    expect(judgedRow(task({ task_name: 'mail.receipts', kind: 'orphaned' }), judged)).toEqual({ state: 'earlier', since: null, sinceCount: null })
   })
 
   it('matches a task by name and kind', () => {

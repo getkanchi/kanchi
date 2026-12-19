@@ -343,6 +343,37 @@ test('what is unusual is judged on the last 6 hours: every range names the same 
   expect(seen['7d']!.rows['jobs.cleanup']).toEqual(['quiet', 'resolved'])
 })
 
+test('on a wider range a red row counts from its "since", as the headline does', async ({ page, baseURL }) => {
+  const minutes = (n: number) => new Date(Date.parse(NOW) - n * 60_000).toISOString()
+  // Judged on the last 6 hours: invoices are named; exports fail unusually too, 9 times since
+  // 30 minutes ago. Over 7 days exports failed 80 times, mostly before that.
+  const invoices = failingTask('billing.sync_invoices', { count: 40, first_at: minutes(50), unusual_since: minutes(50), count_since: 34 })
+  const exports = (count: number) => failingTask('reports.build_export', { count, first_at: minutes(300), unusual_since: minutes(30), count_since: 9 })
+  const perRange: Record<string, ReturnType<typeof overview>> = {
+    '6h': overview({ range: '6h', failed: { total: 52 }, tasks: [invoices, exports(12)] }),
+    '7d': overview({ range: '7d', failed: { total: 140 }, tasks: [invoices, exports(80)] }),
+  }
+  await mockKanchi(page, baseURL!, {
+    '/api/health': healthy(),
+    '/api/events/recent': oneRun,
+    '/api/tasks/overview': async (route: Route) => {
+      const range = new URL(route.request().url()).searchParams.get('range') ?? ''
+      await route.fulfill({ json: perRange[range] ?? overview({ range }) })
+    },
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/`)
+
+  const row = page.getByTestId('failing-tasks').getByTestId('failing-task').filter({ hasText: 'build_export' })
+  for (const range of ['6h', '7d']) {
+    await page.getByRole('group', { name: 'Time range' }).getByRole('button', { name: range }).click()
+    await expect(page.getByTestId('failing-tasks')).toContainText(`last ${range === '6h' ? '6 hours' : '7 days'}`)
+    await expect(row).toHaveAttribute('data-state', 'unusual')
+    await expect(row).toContainText('9 failures')
+    await expect(row).toContainText(/since (\d\d:\d\d|\d+ \w+)/)
+  }
+})
+
 test('a failure arriving live brings the overview up to date', async ({ page, baseURL }) => {
   const api = await mockKanchi(page, baseURL!, { '/api/health': healthy(), '/api/events/recent': oneRun })
   const socket = await mockSocket(page)

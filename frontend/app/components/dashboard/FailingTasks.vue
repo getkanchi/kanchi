@@ -3,7 +3,8 @@
  * Tasks with failed or orphaned runs in the shown range, with their counts there. Each row's
  * state is judged on the judged overview, the same whatever range is shown
  * (overviewRules.judgedRow): a red row is outside what Kanchi has seen at this time of day (or
- * has nothing to compare with), says since when, and ends in "Rerun one", the inline action of
+ * has nothing to compare with), counts its failures since when it became so and says since
+ * when, as the headline does, and ends in "Rerun one", the inline action of
  * design rule 20. A grey row says why it is grey: "as usual", "resolved", or, for a task that
  * failed in the shown range but not in the judged one, when it last failed. Red rows come
  * first. The list is never cut off silently: when there are more failing tasks than rows (the
@@ -50,8 +51,10 @@ const rows = computed(() => props.tasks
   // Red first; otherwise the order the backend sent. (sort is stable)
   .sort((a, b) => Number(b.state === 'unusual') - Number(a.state === 'unusual'))
   .slice(0, props.limit)
-  .map(({ task, state, since }) => {
+  .map(({ task, state, since, sinceCount }) => {
     const orphaned = task.kind === 'orphaned'
+    // A red row counts from its "since"; a grey one counts the shown range.
+    const count = state === 'unusual' ? sinceCount! : task.count
     const { short } = splitModule(task.task_name)
     return {
       key: `${task.kind}:${task.task_name}`,
@@ -69,7 +72,8 @@ const rows = computed(() => props.tasks
       trailingTitle: state === 'unusual'
         ? `since ${formatShortTime(since!)}`
         : state === 'earlier' ? earlierTitle(task) : undefined,
-      countLabel: `${formatCount(task.count)} ${orphaned ? (task.count === 1 ? 'orphaned run' : 'orphaned runs') : (task.count === 1 ? 'failure' : 'failures')}`,
+      count,
+      countLabel: `${formatCount(count)} ${orphaned ? (count === 1 ? 'orphaned run' : 'orphaned runs') : (count === 1 ? 'failure' : 'failures')}`,
       to: {
         path: taskListPath,
         query: { filters: `state:${orphaned ? 'ORPHANED' : 'FAILED'};task:${task.task_name}`, task: task.latest_task_id },
@@ -187,7 +191,7 @@ const more = computed(() => {
         <span
           class="text-right font-medium tabular-nums"
           :class="row.red ? 'text-fg' : 'text-fg-muted'"
-        ><span aria-hidden="true">{{ formatCount(row.task.count) }}</span><span class="sr-only">{{ row.countLabel }}</span></span>
+        ><span aria-hidden="true">{{ formatCount(row.count) }}</span><span class="sr-only">{{ row.countLabel }}</span></span>
         <span
           class="hidden whitespace-nowrap text-right text-sm text-fg-subtle md:block"
           :title="row.trailingTitle"

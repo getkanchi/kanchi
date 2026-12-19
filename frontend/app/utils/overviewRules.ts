@@ -167,17 +167,24 @@ export type RowState = FailingState | 'earlier'
 
 /**
  * A failing task's row on the shown range, judged on the judged overview (rule above):
- * - the task is there: its state there (failingState), and when unusual, its "since" there;
+ * - the task is there: its state there (failingState), and when unusual, its "since" there and
+ *   how many failed since then (the headline's count), so a red row's number and time agree
+ *   whatever range is shown;
  * - it is not (it failed in the shown range, but not in the judged one): grey, "earlier", or
  *   "resolved" when every failure in the shown range is resolved.
  */
-export function judgedRow(task: FailingTaskOverview, judged: DashboardOverview): { state: RowState, since: string | null } {
+export function judgedRow(task: FailingTaskOverview, judged: DashboardOverview): { state: RowState, since: string | null, sinceCount: number | null } {
   const there = judged.tasks.find(t => t.task_name === task.task_name && t.kind === task.kind)
   if (there) {
     const state = failingState(there)
-    return { state, since: state === 'unusual' ? there.unusual_since ?? there.first_at : null }
+    if (state !== 'unusual') return { state, since: null, sinceCount: null }
+    return {
+      state,
+      since: there.unusual_since ?? there.first_at,
+      sinceCount: there.unusual_since ? (there.count_since ?? there.count) : there.count,
+    }
   }
-  return { state: task.unresolved === 0 ? 'resolved' : 'earlier', since: null }
+  return { state: task.unresolved === 0 ? 'resolved' : 'earlier', since: null, sinceCount: null }
 }
 
 /** The same task in another overview: its name and kind (failed or orphaned). */
