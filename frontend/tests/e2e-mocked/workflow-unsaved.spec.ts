@@ -140,8 +140,8 @@ test('a new workflow asks once it has something in it, and not after Create', as
 
   await page.getByLabel('The event that sets it off').selectOption('task.failed')
   await page.getByRole('button', { name: 'Add an action' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /Retry/ }).first().click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Add action', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Retry/ }).click()
+  await page.getByRole('group', { name: 'Retry task' }).getByRole('button', { name: 'Add action', exact: true }).click()
   await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
   await expect(page).toHaveURL(/\/workflows\/test$/)
   await expect(dialog).toHaveCount(0)

@@ -57,16 +57,16 @@ test('a workflow can be built with each action, and a Slack action tested', asyn
 
   // Retry
   await page.getByRole('button', { name: 'Add an action', exact: true }).click()
-  await page.getByRole('button', { name: /^Retry task/ }).click()
-  const retry = page.getByRole('dialog', { name: 'Retry task' })
+  await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+  const retry = page.getByRole('group', { name: 'Retry task' })
   await expect(retry.getByRole('button', { name: /Send test/ })).toHaveCount(0)
   await retry.getByLabel('Delay (seconds)').fill('60')
   await retry.getByRole('button', { name: 'Add action', exact: true }).click()
 
   // Slack
   await page.getByRole('button', { name: 'Add an action', exact: true }).click()
-  await page.getByRole('button', { name: /^Slack notification/ }).click()
-  const slack = page.getByRole('dialog', { name: 'Slack notification' })
+  await page.getByRole('menuitem', { name: /^Slack notification/ }).click()
+  const slack = page.getByRole('group', { name: 'Slack notification' })
   await slack.getByLabel('Slack webhook').selectOption('slack-1')
   await slack.getByLabel('Message').fill('{{task_name}} failed: {{exception}}')
   await slack.getByRole('button', { name: 'Send test', exact: true }).click()
@@ -103,8 +103,8 @@ test('the reason a save was refused is shown', async ({ page, baseURL }) => {
   await page.getByLabel('Name', { exact: true }).fill('Bad')
   await page.getByRole('combobox', { name: 'The event that sets it off' }).selectOption('task.failed')
   await page.getByRole('button', { name: 'Add an action', exact: true }).click()
-  await page.getByRole('button', { name: /^Retry task/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Add action', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+  await page.getByRole('group', { name: 'Retry task' }).getByRole('button', { name: 'Add action', exact: true }).click()
   await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
   await expect(page.getByText('Action 1: Retry Task: Delay (seconds) must be at least 0')).toBeVisible()
 })

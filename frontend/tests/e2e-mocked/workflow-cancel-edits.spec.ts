@@ -18,8 +18,8 @@ for (const action of [
     await page.route('**/api/workflows/test', route => route.fulfill({ json: workflow }))
     await page.goto(`${baseURL}/workflows/test/edit`)
 
-    const dialog = page.getByRole('dialog')
     const isRetry = action.type === 'task.retry'
+    const dialog = page.getByRole('group', { name: isRetry ? 'Retry task' : 'Slack notification' })
     const field = isRetry ? dialog.getByLabel('Delay (seconds)') : dialog.getByLabel('Channel')
     const original = isRetry ? '10' : '#original'
     const changed = isRetry ? '50' : '#changed'

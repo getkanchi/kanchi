@@ -14,6 +14,7 @@ import WorkflowConditionBuilder from '~/components/workflows/WorkflowConditionBu
 import WorkflowActionsList from '~/components/workflows/WorkflowActionsList.vue'
 import WorkflowCircuitBreakerConfig from '~/components/workflows/WorkflowCircuitBreakerConfig.vue'
 import WorkflowDefinitionList from '~/components/workflows/WorkflowDefinitionList.vue'
+import { missingParamWords } from '~/components/workflows/actionParams'
 import { missingWords, triggerWords, type WorkflowDraft } from '~/utils/workflowRules'
 
 const props = defineProps<{
@@ -39,7 +40,14 @@ const groups = computed(() => [
 ].filter(group => group.triggers.length))
 const triggerHelp = computed(() => store.triggerCatalog.find(t => t.type === draft.value.trigger.type)?.description ?? null)
 
-const missing = computed(() => missingWords(draft.value))
+// What the API would refuse: the form's own gaps, then each action's required parameters.
+const missing = computed(() => [
+  ...missingWords(draft.value),
+  ...draft.value.actions.flatMap((action, index) => {
+    const words = missingParamWords(action, store.actionCatalog)
+    return words.length ? [`Action ${index + 1}: its ${words.join(' and ')}`] : []
+  }),
+])
 
 function set<K extends keyof WorkflowDraft>(key: K, value: WorkflowDraft[K]) {
   draft.value = { ...draft.value, [key]: value }

@@ -26,14 +26,14 @@ for (const mode of ['new', 'edit']) {
       await page.getByLabel('Name', { exact: true }).fill(workflow.name)
       await page.getByRole('combobox', { name: 'The event that sets it off' }).selectOption('task.failed')
       await page.getByRole('button', { name: 'Add an action', exact: true }).click()
-      await page.getByRole('button', { name: /^Retry task/ }).click()
-      // Retry has no required parameter, so closing its dialog keeps it.
+      await page.getByRole('menuitem', { name: /^Retry task/ }).click()
+      // Retry has no required parameter, so closing its row keeps it.
       await page.keyboard.press('Escape')
       await expect(page.getByTestId('workflow-action')).toHaveCount(1)
     } else {
       for (let index = 0; index < actions.length; index++) {
         await page.getByRole('button', { name: `Change action ${index + 1}`, exact: true }).click()
-        const dialog = page.getByRole('dialog')
+        const dialog = page.getByRole('group', { name: index === 0 ? 'Retry task' : 'Slack notification' })
         await dialog.getByText('More options', { exact: true }).click()
         const toggle = dialog.getByRole('switch', { name: 'Run the next action if this one fails' })
         await expect(toggle).toBeChecked()
