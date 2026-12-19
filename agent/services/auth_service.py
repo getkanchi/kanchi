@@ -17,6 +17,7 @@ from security.auth import (
     AuthError,
     AuthManager,
 )
+from services.environment_service import default_environment_id
 
 logger = logging.getLogger(__name__)
 
@@ -322,6 +323,7 @@ class AuthService:
         if session_db is None:
             session_db = UserSessionDB(
                 session_id=session_id or str(uuid4()),
+                active_environment_id=default_environment_id(self.session),
                 preferences={},
                 created_at=now,
                 last_active=now,

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from database import UserSessionDB
 from models import UserSessionResponse, UserSessionUpdate
+from services.environment_service import default_environment_id
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ class SessionService:
         else:
             session_db = UserSessionDB(
                 session_id=session_id,
-                active_environment_id=None,
+                active_environment_id=default_environment_id(self.session),
                 preferences={},
                 created_at=datetime.now(UTC),
                 last_active=datetime.now(UTC),
