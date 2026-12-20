@@ -138,7 +138,7 @@ class SlackActionHandler(ActionHandler):
         async with aiohttp.ClientSession(timeout=timeout) as session:
             # The response body is never read into the result, which the API shows.
             async with session.post(webhook_url, json=payload) as response:
-                if response.status != 200:
+                if not 200 <= response.status < 300:
                     return False, f"Slack returned HTTP {response.status}"
         return True, None
 
