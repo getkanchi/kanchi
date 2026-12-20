@@ -244,3 +244,8 @@ export interface ActionTestRequest {
   params: ActionConfig['params']
   trigger_type?: string
 }
+
+export interface SlackWebhookTestRequest {
+  webhook_url?: string
+  config_id?: string
+}

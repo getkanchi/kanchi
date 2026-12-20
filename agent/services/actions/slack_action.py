@@ -60,17 +60,14 @@ class SlackActionHandler(ActionHandler):
                 context=context if params.get("include_context", True) else None,
             )
 
-            timeout = aiohttp.ClientTimeout(total=10)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                # The response body is never read into the result, which the API shows.
-                async with session.post(webhook_url, json=payload) as response:
-                    if response.status != 200:
-                        return ActionResult(
-                            action_type="slack.notify",
-                            status="failed",
-                            error_message=f"Slack returned HTTP {response.status}",
-                            duration_ms=int((datetime.now() - start_time).total_seconds() * 1000),
-                        )
+            delivered, error = await self._send(webhook_url, payload)
+            if not delivered:
+                return ActionResult(
+                    action_type="slack.notify",
+                    status="failed",
+                    error_message=error,
+                    duration_ms=int((datetime.now() - start_time).total_seconds() * 1000),
+                )
 
             config_service.increment_usage(config.id)
 
@@ -96,6 +93,54 @@ class SlackActionHandler(ActionHandler):
                 error_message=f"Slack request failed ({type(e).__name__})",
                 duration_ms=duration,
             )
+
+    async def send_test(self, webhook_url: str) -> ActionResult:
+        """Send the fixed test message to a webhook before it is saved."""
+        start_time = datetime.now()
+        message = "Hello I am Kanchi"
+        try:
+            payload = self._build_slack_payload(
+                message=message,
+                username="Kanchi",
+                include_context=False,
+            )
+            delivered, error = await self._send(webhook_url, payload)
+        except Exception as e:
+            logger.error("Slack webhook test failed: %s", type(e).__name__)
+            return ActionResult(
+                action_type="slack.notify",
+                status="failed",
+                error_message=f"Slack request failed ({type(e).__name__})",
+                duration_ms=int((datetime.now() - start_time).total_seconds() * 1000),
+            )
+
+        duration = int((datetime.now() - start_time).total_seconds() * 1000)
+        if not delivered:
+            return ActionResult(
+                action_type="slack.notify",
+                status="failed",
+                error_message=error,
+                duration_ms=duration,
+            )
+        return ActionResult(
+            action_type="slack.notify",
+            status="success",
+            result={
+                "message": message,
+                "webhook_url": mask_webhook_url(webhook_url),
+            },
+            duration_ms=duration,
+        )
+
+    async def _send(self, webhook_url: str, payload: dict[str, Any]) -> tuple[bool, str | None]:
+        """Post a payload to Slack; return whether it was delivered and the error."""
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            # The response body is never read into the result, which the API shows.
+            async with session.post(webhook_url, json=payload) as response:
+                if not 200 <= response.status < 300:
+                    return False, f"Slack returned HTTP {response.status}"
+        return True, None
 
     def validate_params(self, params: dict[str, Any]) -> tuple[bool, str]:
         """Validate Slack action parameters."""

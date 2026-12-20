@@ -7,7 +7,7 @@
  */
 import type { AxiosRequestConfig } from 'axios'
 import { Api } from '../src/types/api'
-import type { ActionResult, ActionTestRequest } from '~/types/workflow'
+import type { ActionResult, ActionTestRequest, SlackWebhookTestRequest } from '~/types/workflow'
 import type {
   AppConfigSnapshot,
   AppSetting,
@@ -576,6 +576,15 @@ export class ApiService {
   async testWorkflowAction(data: ActionTestRequest): Promise<ActionResult> {
     const response = await this.api.request({
       path: '/api/workflows/actions/test',
+      method: 'POST',
+      body: data,
+    })
+    return response.data
+  }
+
+  async testSlackWebhook(data: SlackWebhookTestRequest): Promise<ActionResult> {
+    const response = await this.api.request({
+      path: '/api/action-configs/test',
       method: 'POST',
       body: data,
     })

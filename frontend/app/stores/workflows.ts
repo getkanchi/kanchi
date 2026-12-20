@@ -12,6 +12,7 @@ import type {
   ActionConfigUpdateRequest,
   ActionResult,
   ActionTestRequest,
+  SlackWebhookTestRequest,
   ActionTypeMetadata,
   ConditionFieldMetadata,
   ConditionOperator,
@@ -241,6 +242,15 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     }
   }
 
+  /** Send a test message to a Slack webhook before it is saved. */
+  async function testSlackWebhook(request: SlackWebhookTestRequest): Promise<ActionResult> {
+    try {
+      return await apiService.testSlackWebhook(request)
+    } catch (err) {
+      throw new Error(errorMessage(err, 'Failed to send the test'), { cause: err })
+    }
+  }
+
   function conditionFieldsFor(triggerType: string | undefined): ConditionFieldMetadata[] {
     if (!triggerType) return []
     return conditionFields.value.filter(field => field.triggers.includes(triggerType))
@@ -382,6 +392,7 @@ export const useWorkflowsStore = defineStore('workflows', () => {
     onRuns,
     testWorkflow,
     testAction,
+    testSlackWebhook,
     conditionFieldsFor,
     fetchActionConfigs,
     createActionConfig,

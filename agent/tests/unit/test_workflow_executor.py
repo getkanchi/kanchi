@@ -242,6 +242,31 @@ class TestSlackHandler(DatabaseTestCase):
         )
         assert "not found" in result.error_message
 
+    def send_status(self, status):
+        fake = FakeSlack(status)
+        original = slack_module.aiohttp.ClientSession
+        slack_module.aiohttp.ClientSession = fake
+        try:
+            delivered, error = asyncio.run(
+                SlackActionHandler(self.session, None)._send(self.URL, {"text": "x"})
+            )
+        finally:
+            slack_module.aiohttp.ClientSession = original
+        return delivered, error, fake
+
+    def test_send_accepts_any_2xx_status(self):
+        for status in (200, 201, 202, 204):
+            delivered, error, fake = self.send_status(status)
+            assert delivered is True
+            assert error is None
+            assert fake.posts[0][0] == self.URL
+
+    def test_send_fails_on_any_non_2xx_status(self):
+        for status in (301, 400, 500):
+            delivered, error, _ = self.send_status(status)
+            assert delivered is False
+            assert error == f"Slack returned HTTP {status}"
+
     def test_non_200_is_a_failure(self):
         result, _ = self.send({"template": "x"}, status=404)
         assert (result.status, result.error_message) == ("failed", "Slack returned HTTP 404")

@@ -1280,3 +1280,10 @@ class ActionConfigUpdateRequest(BaseModel):
     name: str | None = None
     description: str | None = None
     config: dict[str, Any] | None = None
+
+
+class SlackWebhookTestRequest(BaseModel):
+    """Send a test message to a Slack webhook before saving it."""
+
+    webhook_url: str | None = None
+    config_id: str | None = None
