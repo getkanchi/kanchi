@@ -155,6 +155,7 @@ const testing = ref(false)
 const problem = ref<string | null>(null)
 const testResult = ref<{ ok: boolean, message: string } | null>(null)
 const nameInput = ref<InstanceType<typeof Input> | null>(null)
+const testRevision = ref(0)
 
 const title = computed(() => (props.config?.id ? `Edit ${props.config.name}` : 'New Slack webhook'))
 const currentMaskedUrl = computed<string | null>(() => {
@@ -175,6 +176,7 @@ function updateName(value: string) {
 
 function updateWebhookUrl(value: string) {
   form.webhook_url = value
+  testRevision.value += 1
   testResult.value = null
 }
 
@@ -223,15 +225,18 @@ async function sendTest() {
   }
   if (!request) return
 
+  const revision = testRevision.value
   testing.value = true
   testResult.value = null
   problem.value = null
   try {
     const result = await workflowStore.testSlackWebhook(request)
+    if (revision !== testRevision.value) return
     testResult.value = result.status === 'success'
       ? { ok: true, message: 'Delivered' }
       : { ok: false, message: result.error_message || 'It was not delivered.' }
   } catch (err) {
+    if (revision !== testRevision.value) return
     testResult.value = { ok: false, message: err instanceof Error ? err.message : 'The test failed' }
   } finally {
     testing.value = false
