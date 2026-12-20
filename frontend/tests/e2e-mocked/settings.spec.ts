@@ -183,3 +183,19 @@ test('an environment is added in place, says what its patterns match, and is del
   await expect(section.getByTestId('environment-row')).toHaveCount(1)
   await expect(section.getByTestId('environment-row')).toContainText('Production')
 })
+
+test('a long database URL stays inside the mobile connection card', async ({ page, baseURL }) => {
+  const database = 'sqlite:////home/agent/Developer/kanchi/.local/dev/kanchi.db'
+  await page.setViewportSize({ width: 382, height: 578 })
+  await mockKanchi(page, baseURL!, {
+    '/api/config': snapshot(),
+    '/api/health/details': { database_url: database },
+  })
+  await mockSocket(page)
+  await page.goto(`${baseURL}/settings/workspace`)
+
+  const value = page.getByText(database)
+  await expect(value).toBeVisible()
+  expect(await value.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  expect(await value.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(382)
+})

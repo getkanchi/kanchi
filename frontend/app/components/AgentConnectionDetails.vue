@@ -91,7 +91,7 @@ const stores = computed(() => {
 </script>
 
 <template>
-  <div :class="wide ? 'grid gap-x-10 gap-y-5 sm:grid-cols-2' : 'space-y-4'">
+  <div :class="wide ? 'grid grid-cols-1 gap-x-10 gap-y-5 sm:grid-cols-2' : 'space-y-4'">
     <div>
       <h4 class="mb-1.5 text-xs font-medium text-fg-subtle">
         Health
