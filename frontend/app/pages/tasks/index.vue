@@ -5,7 +5,10 @@
         <h1 class="text-base font-semibold tracking-title text-fg">
           Tasks
         </h1>
-        <TasksNav />
+        <div class="flex items-center gap-2">
+          <TasksNav />
+          <LiveToggle disabled />
+        </div>
       </div>
       <p class="mt-3 text-sm text-fg-muted">
         {{ headline }}
@@ -191,6 +194,7 @@ import { ChevronDown, Check } from 'lucide-vue-next'
 import { useResizeObserver } from '@vueuse/core'
 import TaskTypeRow from '~/components/tasks/TaskTypeRow.vue'
 import TaskDetailSheet from '~/components/tasks/TaskDetailSheet.vue'
+import LiveToggle from '~/components/tasks/LiveToggle.vue'
 import TasksNav from '~/components/tasks/TasksNav.vue'
 import Tag from '~/components/common/Tag.vue'
 import SearchField from '~/components/common/SearchField.vue'
