@@ -1,19 +1,29 @@
 import { test, expect } from '@playwright/test'
 import { healthy, mockKanchi, mockSocket } from './support/kanchi'
 
-test('with the socket down the page never shows a green Live', async ({ page, baseURL }) => {
+test('the live toggle stays in place and usable while the socket reconnects', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 382, height: 578 })
   await mockKanchi(page, baseURL!, { '/api/health': healthy() })
   const socket = await mockSocket(page)
   await page.goto(`${baseURL}/runs`)
   await socket.connected()
-  await expect(page.getByTestId('live-toggle')).toHaveAttribute('data-state', 'live')
+  const toggle = page.getByTestId('live-toggle')
+  await expect(toggle).toHaveAttribute('data-state', 'live')
+  await page.evaluate(() => document.fonts.ready)
+  const width = () => toggle.evaluate(button => button.offsetWidth)
+  const liveWidth = await width()
   await expect(page.getByTestId('connection-status')).toHaveCount(0)
 
   socket.accept(false)
   await socket.closeAll()
-  await expect(page.getByTestId('live-toggle')).toHaveAttribute('data-state', 'interrupted')
-  await expect(page.getByTestId('live-toggle')).toContainText('Live paused: reconnecting')
+  await expect(toggle).toHaveAttribute('data-state', 'interrupted')
+  await expect(toggle).toHaveAccessibleName('Pause')
+  expect(await width()).toBe(liveWidth)
   await expect(page.getByTestId('connection-status')).toContainText('Live updates down')
+
+  await toggle.click()
+  await expect(toggle).toHaveAccessibleName('Resume')
+  expect(await width()).toBe(liveWidth)
 })
 
 test('the connection pill tells an unreachable backend from a broker problem from a quiet install', async ({ page, baseURL }) => {

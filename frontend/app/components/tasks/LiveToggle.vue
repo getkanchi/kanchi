@@ -1,8 +1,4 @@
 <script setup lang="ts">
-/**
- * Pause and Resume for the task list, in its title bar as the design has it. The list follows
- * events only while the socket is really open; while it reconnects the button says so.
- */
 import { computed } from 'vue'
 import { Pause, Play } from 'lucide-vue-next'
 import { Button } from '~/components/ui/button'
@@ -29,15 +25,12 @@ const title = computed(() => ({
     data-testid="live-toggle"
     :data-state="state"
     :title="title"
-    :class="state === 'interrupted' ? 'text-fg' : ''"
+    class="w-24 shrink-0"
     @click="emit('toggle')"
   >
-    <template v-if="state === 'live'">
+    <template v-if="isLiveMode">
       <Pause />
       Pause
-    </template>
-    <template v-else-if="state === 'interrupted'">
-      Live paused: reconnecting
     </template>
     <template v-else>
       <Play />
