@@ -53,3 +53,27 @@ test('an older backend without the new health fields is not shown as all good', 
   await pill.click()
   await expect(page.getByTestId('check-Kanchi to broker')).toContainText('Not known')
 })
+
+test('switching between Runs and Task types keeps the tabs in place', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 382, height: 578 })
+  await mockKanchi(page, baseURL!, { '/api/health': healthy(), '/api/registry/tasks': [], '/api/registry/tags': [] })
+  const socket = await mockSocket(page)
+  await page.goto(`${baseURL}/runs`)
+  await socket.connected()
+
+  const tabs = page.getByRole('navigation', { name: 'Tasks' })
+  const pause = page.getByRole('button', { name: 'Pause', exact: true })
+  await expect(pause).toBeEnabled()
+  await page.evaluate(() => document.fonts.ready)
+  const bounds = await tabs.boundingBox()
+
+  await tabs.getByText('Task types').click()
+  await expect(page).toHaveURL(/\/tasks$/)
+  await expect(tabs).toBeVisible()
+  expect(await tabs.boundingBox()).toEqual(bounds)
+  await expect(pause).toBeDisabled()
+
+  await tabs.getByText('Runs').click()
+  await expect(pause).toBeEnabled()
+  expect(await tabs.boundingBox()).toEqual(bounds)
+})
