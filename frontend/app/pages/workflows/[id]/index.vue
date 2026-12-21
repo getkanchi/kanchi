@@ -234,7 +234,9 @@ async function remove() {
             <NuxtLink :to="`/workflows/${workflow.id}/edit`">Edit</NuxtLink>
           </Button>
           <Button as-child>
-            <NuxtLink :to="{ path: '/workflows/new', query: { copy: workflow.id } }">Copy</NuxtLink>
+            <NuxtLink :to="{ path: '/workflows/new', query: { copy: workflow.id } }">
+              Copy
+            </NuxtLink>
           </Button>
           <Button
             variant="ghost"
