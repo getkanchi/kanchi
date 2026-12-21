@@ -21,7 +21,7 @@ import UnsavedChangesDialog from '~/components/common/UnsavedChangesDialog.vue'
 import { useUnsavedChanges } from '~/composables/useUnsavedChanges'
 import type { WorkflowDefinition, WorkflowTestResponse } from '~/types/workflow'
 import { describeRequestError } from '~/utils/requestError'
-import { actionWords, type WorkflowDraft } from '~/utils/workflowRules'
+import { actionWords, workflowDraft, type WorkflowDraft } from '~/utils/workflowRules'
 
 /** Used when the workflow has not run yet: the fields a failed task's event carries. */
 const SAMPLE_EVENT = {
@@ -44,23 +44,8 @@ const loadProblem = ref<string | null>(null)
 const saving = ref(false)
 const error = ref<string | null>(null)
 
-function toDraft(w: WorkflowDefinition): WorkflowDraft {
-  return {
-    name: w.name,
-    description: w.description ?? '',
-    enabled: w.enabled,
-    trigger: w.trigger,
-    conditions: w.conditions ?? null,
-    actions: w.actions,
-    priority: w.priority,
-    max_executions_per_hour: w.max_executions_per_hour ?? undefined,
-    cooldown_seconds: w.cooldown_seconds,
-    circuit_breaker: w.circuit_breaker ?? undefined,
-  }
-}
-
 /** Unsaved changes: the try-out runs the saved workflow, so it says so. */
-const changed = computed(() => !!saved.value && !!draft.value && JSON.stringify(toDraft(saved.value)) !== JSON.stringify(draft.value))
+const changed = computed(() => !!saved.value && !!draft.value && JSON.stringify(workflowDraft(saved.value)) !== JSON.stringify(draft.value))
 
 // Leaving with unsaved changes asks first; after a save it does not.
 const leaveGuard = useUnsavedChanges(() => changed.value)
@@ -90,7 +75,7 @@ onMounted(async () => {
     const loadedWorkflow = await store.fetchWorkflow(id.value)
     if (loadedWorkflow) {
       saved.value = loadedWorkflow
-      draft.value = toDraft(loadedWorkflow)
+      draft.value = workflowDraft(loadedWorkflow)
     }
   } catch (err) {
     const info = describeRequestError(err)

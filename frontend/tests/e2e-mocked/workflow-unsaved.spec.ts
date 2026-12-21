@@ -41,7 +41,7 @@ async function mockApi(page: Page, baseURL: string, served: Record<string, unkno
   await page.route('**/api/workflows', async (route) => {
     if (route.request().method() === 'POST') {
       writes.push('POST')
-      await route.fulfill({ json: { ...workflow, ...route.request().postDataJSON(), id: 'test' } })
+      await route.fulfill({ json: { ...workflow, ...route.request().postDataJSON(), id: 'created' } })
       return
     }
     await route.fulfill({ json: [workflow] })
@@ -143,7 +143,25 @@ test('a new workflow asks once it has something in it, and not after Create', as
   await page.getByRole('menuitem', { name: /Retry/ }).click()
   await page.getByRole('group', { name: 'Retry task' }).getByRole('button', { name: 'Add action', exact: true }).click()
   await page.getByRole('button', { name: 'Create workflow', exact: true }).click()
-  await expect(page).toHaveURL(/\/workflows\/test$/)
+  await expect(page).toHaveURL(/\/workflows\/created$/)
   await expect(dialog).toHaveCount(0)
+  expect(writes).toEqual(['POST'])
+})
+
+test('Copy opens an independent, disabled draft and creates only on save', async ({ page, baseURL }) => {
+  const writes = await mockApi(page, baseURL!, { ...fullWorkflow, execution_count: 7 })
+  await page.goto(`${baseURL}/workflows/test`)
+  await page.getByRole('link', { name: 'Copy', exact: true }).click()
+  const name = page.getByLabel('Name', { exact: true })
+  await expect(name).toHaveValue('Copy of Retry timeouts')
+  await expect(page.locator('#workflow-enabled')).toHaveAttribute('aria-checked', 'false')
+  expect(writes).toEqual([])
+
+  await name.fill('Retry payments')
+  const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/workflows'))
+  await page.getByRole('button', { name: 'Create workflow' }).click()
+  const { id: _id, ...definition } = fullWorkflow
+  expect((await request).postDataJSON()).toEqual({ ...definition, name: 'Retry payments', enabled: false })
+  await expect(page).toHaveURL(`${baseURL}/workflows/created`)
   expect(writes).toEqual(['POST'])
 })

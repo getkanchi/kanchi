@@ -5,9 +5,12 @@ import { ChevronLeft } from 'lucide-vue-next'
 import WorkflowEditor from '~/components/workflows/WorkflowEditor.vue'
 import UnsavedChangesDialog from '~/components/common/UnsavedChangesDialog.vue'
 import { useUnsavedChanges } from '~/composables/useUnsavedChanges'
-import type { WorkflowDraft } from '~/utils/workflowRules'
+import { workflowDraft, type WorkflowDraft } from '~/utils/workflowRules'
 
 const store = useWorkflowsStore()
+const source = useRoute().query.copy
+const copying = ref(!!source)
+const loadError = ref('')
 const saving = ref(false)
 const error = ref<string | null>(null)
 
@@ -24,9 +27,8 @@ const blank = (): WorkflowDraft => ({
 })
 const draft = ref<WorkflowDraft>(blank())
 
-// A new workflow is unsaved once it differs from the blank form; leaving then asks first.
-const untouched = JSON.stringify(blank())
-const leaveGuard = useUnsavedChanges(() => JSON.stringify(draft.value) !== untouched)
+const untouched = ref(JSON.stringify(draft.value))
+const leaveGuard = useUnsavedChanges(() => JSON.stringify(draft.value) !== untouched.value)
 const lostWords = computed(() => draft.value.name.trim()
   ? `The new workflow “${draft.value.name.trim()}” will be lost.`
   : 'The new workflow will be lost.')
@@ -46,10 +48,20 @@ async function save() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   store.clearError()
   store.fetchWorkflowMetadata().catch(() => {})
   store.fetchActionConfigs().catch(() => {})
+  if (!source) return
+  try {
+    const original = await store.fetchWorkflow(encodeURIComponent(String(source)))
+    draft.value = { ...workflowDraft(original), name: `Copy of ${original.name}`, enabled: false }
+    untouched.value = JSON.stringify(draft.value)
+  } catch {
+    loadError.value = 'Could not load the workflow to copy.'
+  } finally {
+    copying.value = false
+  }
 })
 </script>
 
@@ -63,9 +75,19 @@ onMounted(() => {
       Workflows
     </NuxtLink>
     <h1 class="mb-6 text-xl font-semibold tracking-heading text-fg sm:text-2xl">
-      New workflow
+      {{ source ? 'Copy workflow' : 'New workflow' }}
     </h1>
+    <p v-if="copying">
+      Loading workflow…
+    </p>
+    <p
+      v-else-if="loadError"
+      role="alert"
+    >
+      {{ loadError }}
+    </p>
     <WorkflowEditor
+      v-else
       v-model="draft"
       save-label="Create workflow"
       cancel-to="/workflows"
