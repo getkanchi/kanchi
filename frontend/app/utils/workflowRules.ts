@@ -322,6 +322,21 @@ export interface WorkflowDraft {
   circuit_breaker?: WorkflowDefinition['circuit_breaker']
 }
 
+export function workflowDraft(w: WorkflowDefinition): WorkflowDraft {
+  return {
+    name: w.name,
+    description: w.description ?? '',
+    enabled: w.enabled,
+    trigger: w.trigger,
+    conditions: w.conditions ?? null,
+    actions: w.actions,
+    priority: w.priority,
+    max_executions_per_hour: w.max_executions_per_hour ?? undefined,
+    cooldown_seconds: w.cooldown_seconds,
+    circuit_breaker: w.circuit_breaker ?? undefined,
+  }
+}
+
 /**
  * What a draft still needs before Kanchi can save it, in words, in the order of the form. A
  * condition without a value is listed too: "name is (nothing)" never matches, so the workflow

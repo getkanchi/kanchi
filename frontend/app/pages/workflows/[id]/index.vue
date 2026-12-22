@@ -2,7 +2,7 @@
 /**
  * One workflow: one sentence on how its latest run went (rule 20), what it does in words (when,
  * if, then, limits), and its runs. `?run=<id>` opens that run, which is where "Show the run" on
- * the list lands. On, off, Edit and Delete are here; the list only switches.
+ * the list lands. On, off, Edit, Copy and Delete are here; the list only switches.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronLeft } from 'lucide-vue-next'
@@ -232,6 +232,11 @@ async function remove() {
             variant="default"
           >
             <NuxtLink :to="`/workflows/${workflow.id}/edit`">Edit</NuxtLink>
+          </Button>
+          <Button as-child>
+            <NuxtLink :to="{ path: '/workflows/new', query: { copy: workflow.id } }">
+              Copy
+            </NuxtLink>
           </Button>
           <Button
             variant="ghost"
